@@ -7,7 +7,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from repository import ROOT, build_inputs
+from repository import ROOT, build_inputs, verify_pair
 
 
 def digest(path):
@@ -36,6 +36,7 @@ def main():
             continue  # The portable build adds toolchain paths and target flags.
         if not (build / name).exists() or digest(build / name) != digest(source):
             raise RuntimeError("Build input mismatch: " + name)
+    verify_pair(build)
     out = ROOT / "dist/current"
     out.mkdir(parents=True, exist_ok=True)
     hashes = {}

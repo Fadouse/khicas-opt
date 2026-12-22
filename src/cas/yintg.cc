@@ -1,6 +1,7 @@
 // -*- mode:C++ ; compile-command: "g++ -I.. -g -c intg.cc -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC " -*-
 int confirm(const char * msg1, const char * msg2, bool acexit = false);
 #include "giacPCH.h"
+#include "hyper.h"
 // #define LOGINT
 #if defined(FXCG) || defined(KHICAS_TEST_INTEGRATION_LIMITS)
 #include "integration_guard.h"
@@ -2300,7 +2301,7 @@ namespace giac {
   }
 
   static gen int_tanh(const gen & x, GIAC_CONTEXT) {
-    return -ln(cosh(x, contextptr), contextptr);
+    return ln(cosh(x, contextptr), contextptr);
   }
 
   static gen int_asin(const gen & x, GIAC_CONTEXT) {
@@ -3230,6 +3231,10 @@ namespace giac {
     }
     if (op == at_division && v.size() == 2)
       return v[0] * integration_syntax(symbolic(at_inv, v[1]), contextptr);
+    // The calculator parser retains binary subtraction in quoted integrands.
+    // Present the same sum to whole-expression convergence checks as a+(-b).
+    if (op == at_binary_minus && v.size() == 2)
+      return v[0] - v[1];
     if (op == at_prod || op == at_plus) {
       gen r = op == at_prod ? 1 : 0;
       for (unsigned i = 0; i < v.size(); ++i)
@@ -12182,6 +12187,14 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
     }
     if (s == 1)
       return gentoofewargs("integrate");
+    if ((s == 2 || s == 4) && v[1].type == _IDNT) {
+      v[0] = integral_radicands(v[0], contextptr);
+      gen name = v[1];
+      if (bind_integral(v, contextptr)) {
+        gen value = _integrate_(gen(v, _SEQ__VECT), contextptr);
+        return integral_name(value, v[1], name);
+      }
+    }
     if (s == 2) {
       gen v0 = eval(v[0], 1, contextptr);
       gen v1 = eval(v[1], 1, contextptr);
@@ -12297,6 +12310,14 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
 	ggb_num_coeff(v[3]);
     }
 #endif
+    if (s == 4 && v[1] == x) {
+      gen value;
+      if (bounded_integral(v, value, contextptr)) {
+        if (x._IDNTptr->quoted)
+          *x._IDNTptr->quoted = quoted;
+        return value;
+      }
+    }
     if (s >= 4) { // take care of boundaries when evaluating
       if (v.back() == at_assume) {
         --s;
@@ -12405,6 +12426,24 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
       return intnum(gen(v, _SEQ__VECT), false, contextptr, true);
     }
     gen rem, borne_inf, borne_sup, res, v0orig, aorig, borig;
+    if (s == 2 && has_num_coeff(v[0])) {
+      vecteur exact_args = makevecteur(exact(v[0], contextptr), x);
+      if (integrate_hyper(exact_args, res, contextptr) ||
+          integrate_school(exact_args, res, contextptr))
+        return evalf(res, 1, contextptr);
+    }
+    if (exact_lesson(v, res, false, contextptr))
+      return res;
+    if (!step_infolevel(contextptr) && fold_exp_powers(v[0], res, contextptr))
+      v[0] = res;
+    if (integrate_hyper(v, res, contextptr) || integrate_school(v, res, contextptr)) {
+      if (s == 4 && !is_undef(res) && !is_inf(res)) {
+        gen checked = ck_int_numerically(v[0], x, v[2], v[3], res, contextptr);
+        if (checked.type == _VECT || is_undef(checked))
+          return checked;
+      }
+      return res;
+    }
     if (s == 4) {
 #ifndef POCKETCAS
       if ((has_num_coeff(v[0]) || v[2].type == _FLOAT_ || v[2].type == _DOUBLE_ ||
@@ -12873,6 +12912,39 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
       }
     }
     gen res = _integrate_(args, contextptr);
+    // Keep small definite values in a usable exact form. The beta-integral
+    // path can leave products of sqrt(pi), and partial fractions may leave
+    // several logs of positive rationals after evaluating the bounds.
+    if (args.type == _VECT && args._VECTptr->size() == 4 && res.type == _SYMB && !is_inf(res) &&
+        taille(res, 48) < 48 && !has_num_coeff(res) && !has_op(res, *at_integrate) && !has_i(res)) {
+      bool collect = false;
+      if (res.is_symb_of_sommet(at_plus) && contains(res, cst_pi) && !has_op(res, *at_pow) &&
+          !has_op(res, *at_ln)) {
+        gen shorter = ratnormal(res, contextptr);
+        if (!is_undef(shorter) && taille(shorter, 48) < taille(res, 48))
+          res = shorter;
+      } else if (contains(res, cst_pi) && has_op(res, *at_pow)) {
+        vecteur powers = lop(res, at_pow);
+        for (unsigned i = 0; i < powers.size(); ++i) {
+          const gen & f = powers[i]._SYMBptr->feuille;
+          if (f.type == _VECT && f._VECTptr->size() == 2 && f._VECTptr->front() == cst_pi &&
+              f._VECTptr->back() == plus_one_half)
+            collect = true;
+        }
+      } else if (has_op(res, *at_ln)) {
+        vecteur logs = lop(res, at_ln);
+        collect = logs.size() > 1;
+        for (unsigned i = 0; collect && i < logs.size(); ++i) {
+          const gen & q = logs[i]._SYMBptr->feuille;
+          collect = (q.is_integer() || q.type == _FRAC) && is_strictly_positive(q, contextptr);
+        }
+      }
+      if (collect) {
+        gen shorter = _simplify(res, contextptr);
+        if (!is_undef(shorter) && taille(shorter, 48) <= taille(res, 48))
+          res = shorter;
+      }
+    }
     if (0) {
       for (int i = 0; i < ass.size(); ++i) {
         purgenoassume(ass[i], contextptr);

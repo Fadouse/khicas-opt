@@ -29,6 +29,9 @@ sources = [
     for n in [
         "yintg.cc",
         "zintgab.cc",
+        "circular.cc",
+        "zhyper.cc",
+        "zschool.cc",
         "normalize.cc",
         "simplify.cc",
         "derivative.cc",
@@ -44,7 +47,7 @@ sources += [
 headers = b"".join(
     p.read_bytes()
     for directory in [a.core_dir, ROOT / "tests"]
-    for p in sorted(directory.glob("*.h"))
+    for p in sorted([*directory.glob("*.h"), *directory.glob("school_*.inc")])
 )
 
 

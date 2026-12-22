@@ -1530,7 +1530,7 @@ int Console_Output(const unsigned char * str) {
 }
 
 void dConsolePut(const char * S) {
-  if (!dconsole_mode)
+  if (!dconsole_mode || !Line || !Edit_Line)
     return;
   int l = strlen(S);
   char s[l + 1];
@@ -1552,7 +1552,7 @@ void dPuts(const char * s) {
 static char putchar_buf[PUTCHAR_LEN + 2];
 static int putchar_pos = 0;
 void dConsolePutChar(const char ch) {
-  if (!dconsole_mode)
+  if (!dconsole_mode || !Line || !Edit_Line)
     return;
   if (putchar_pos == PUTCHAR_LEN)
     dConsolePutChar('\n');
@@ -2489,7 +2489,8 @@ int Console_GetKey() {
     string menu, shiftmenu, alphamenu;
     int menucolorbg = 12345;
     get_current_console_menu(menu, shiftmenu, alphamenu, menucolorbg, 0);
-    in_ckgetkey(&key, 1, menu.c_str(), shiftmenu.c_str(), alphamenu.c_str(), menucolorbg);
+    if (in_ckgetkey(&key, 1, menu.c_str(), shiftmenu.c_str(), alphamenu.c_str(), menucolorbg) != 1)
+      return CONSOLE_NO_EVENT;
     bool alph = oldalphastate;
     // if (key==30006) OS_InnerWait_ms(1000); // key='6';
     if (key != KEY_CHAR_FRAC)
@@ -2947,7 +2948,7 @@ int Console_GetKey() {
   return CONSOLE_NO_EVENT;
 }
 
-static unsigned char * original_cfg = 0;
+static const unsigned char * original_cfg = 0;
 const char conf_standard[] =
     "F1 algb\nsimplify(\nfactor(\npartfrac(\ntcollect(\ntexpand(\nsum(\noo\nproduct(\nF2 "
     "calc\n'\ndiff(\nintegrate(\nlimit(\nseries(\nsolve(\ndesolve(\nrsolve(\nF3 "
@@ -3004,8 +3005,10 @@ const char python_conf_standard[] =
     "\nreversed(\n"; // "F1 misc\n:\n;\nchar table\n#\ntime()\nfrom time import *\n\ncaseval(\"\")\nfrom cas import *\nF2 math\nfloor(\nceil(\nround(\nmin(\nmax(\nabs(\nfrom math import *\ndef f(x): return \nF4 menu\nreserved\nF5 A<>a\nreserved\nF6 none\nF7 arit\npow(\nisprime(\nnextprime(\nifactor(\ngcd(\nlcm(\niegcd(\nfrom arit import *\nF8 math\nfloor(\nceil(\nround(\nmin(\nmax(\nabs(\nfrom math import *\ndef f(x): return \nF9 cmath\n.real\n.imag\nphase(\nfrom cmath import *;i=1j\nabs(\nfrom math import *\nF: plot\nclf()\nplot(\ntext(\narrow(\nscatter(\nbar(\nshow()\nfrom matplotl import *\nF; draw\nclear_screen();\nshow_screen();\nset_pixel(\ndraw_line(\ndraw_rectangle(\n\ndraw_circle(\ndraw_string(\nfrom graphic import *\nFB prog\nprint(\ninput(\n|\n&\nhex(\nbin(\ndebug(\nxcas\nF> numpy\narray(\nreshape(\narange(\nlinspace(\nsolve(\neig(\ninv(\nfrom numpy import *;i=1j\nF< logo\nforward(\nbackward(\nleft(\nright(\npencolor(\ncircle(\nreset()\nfrom turtle import *\nF? color\nred\nblue\ngreen\ncyan\nyellow\nmagenta\nblack\nwhite\nF@ rand\nrandint(\nrandom()\nchoice(\nfrom random import *\nFA misc\n:\n;\nchar table\n#\ntime()\nfrom time import *\n\ncaseval(\"\")\nfrom cas import *\nF= linalg\nmatrix(\nadd(\nsub(\nmul(\ninv(\nrref(\ntranspose(\nfrom linalg import *;i=1j\nFC list\nlist(\nrange(\nlen(\nappend(\nzip(\nsorted(\nmap(\nreversed(\n";
 
 int Console_FMenu(int key) {
-  const char *s = console_menu(
-                 key, xcas_python_eval ? (unsigned char *)python_conf_standard : original_cfg, 0),
+  const char *s = console_menu(key,
+                               xcas_python_eval == 1 ? (const unsigned char *)python_conf_standard
+                                                     : original_cfg,
+                               0),
              *ptr = 0;
   if (!s) {
     //cout << "console " << unsigned(s) << endl;
@@ -3019,76 +3022,10 @@ int Console_FMenu(int key) {
 }
 
 const char * console_menu(int key, int active_app) {
-  return console_menu(key,
-                      xcas_python_eval == 1 ? (unsigned char *)python_conf_standard : original_cfg,
-                      active_app);
+  return console_menu(
+      key, xcas_python_eval == 1 ? (const unsigned char *)python_conf_standard : original_cfg,
+      active_app);
 }
-
-const char * console_menu(int key, unsigned char * cfg_, int active_app) {
-  unsigned char * cfg = cfg_;
-  if (key >= KEY_CTRL_F7 && key <= KEY_CTRL_F20)
-    key -= 9900;
-  int i, matched = 0;
-  const char * ret = 0;
-  const int maxentry_size = 64;
-  static char console_buf[maxentry_size];
-  char temp[maxentry_size], menu1[maxentry_size], menu2[maxentry_size], menu3[maxentry_size],
-      menu4[maxentry_size], menu5[maxentry_size], menu6[maxentry_size], menu7[maxentry_size],
-      menu8[maxentry_size];
-  char * tabmenu[8] = {menu1, menu2, menu3, menu4, menu5, menu6, menu7, menu8};
-  struct FMenu entry = {0, tabmenu, 0};
-  // char* cfg = (char *)memory_load((char *)"\\\\fls0\\FMENU.py");
-
-  while (*cfg) {
-    //Get each line
-    for (i = 0; i < maxentry_size - 1 && *cfg && *cfg != '\r' && *cfg != '\n'; i++, cfg++) {
-      temp[i] = *cfg;
-    }
-    temp[i] = 0;
-    //If starting by 'F' followed by the right number, start filling the structure.
-    if (temp[0] == 'F' && temp[1] == (key - KEY_CTRL_F1) + '1') {
-      matched = 1;
-      continue;
-    }
-    if (temp[0] == 'F' && temp[1] != (key - KEY_CTRL_F1) + '0') {
-      matched = 0;
-      continue;
-    }
-    //Fill the structure
-    if (matched && temp[0] && entry.count < 8) {
-      strcpy(tabmenu[entry.count], temp);
-      entry.count++;
-    }
-    cfg++;
-  }
-  if (entry.count > 0) {
-    ret = Console_Draw_FMenu(key, &entry, cfg, active_app);
-    // cout << "console0 " << (unsigned) ret << endl;
-    if (!ret)
-      return ret;
-    if (strcmp(ret, "char table") == 0) {
-      int key = chartab();
-      if (key < 0)
-        return 0;
-      char buf[] = {key, 0};
-      strcpy(console_buf, buf);
-    } else
-      strcpy(console_buf, ret);
-    return console_buf;
-  }
-  return 0;
-}
-
-#if 0
-char *Console_Make_Entry(const unsigned char* str)
-{
-  char* entry = NULL;
-  entry = (char*)calloc((strlen((const char *)str)+1), sizeof(unsigned char*));
-  if(entry) memcpy(entry, (const char *)str, strlen((const char *)str)+1);
-
-  return entry;
-}
-#endif
 
 void PrintMini(int x, int y, const char * s, int mode) {
   x *= 3;
@@ -3096,80 +3033,136 @@ void PrintMini(int x, int y, const char * s, int mode) {
   PrintMini(&x, &y, (unsigned char *)s, mode, 0xFFFFFFFF, 0, 0, COLOR_BLACK, COLOR_WHITE, 1, 0);
 }
 
-//Draws and runs the asked for menu.
-const char * Console_Draw_FMenu(int key, struct FMenu * menu, unsigned char * cfg, int active_app) {
-  int i, nb_entries = 0, selector = 0, position_number, position_x, ret, longest = 0;
-  int input_key;
-  char quick[] = "*: ";
-  int quick_len = 2;
-  char ** entries;
-  DISPBOX box, box3;
-
-  position_number = key - KEY_CTRL_F1;
-  if (position_number < 0 || position_number > 5)
-    position_number = 4;
-
-  entries = menu->str;
-  nb_entries = menu->count;
-
-  for (i = 0; i < nb_entries; i++)
-    if (strlen(entries[i]) > longest)
-      longest = strlen(entries[i]);
-
-  // screen resolution Graph90 384x(216-24), Graph35 128x64
-  // factor 3x3
-  position_x = 21 * position_number;
-  if (position_x + longest * 4 + quick_len * 4 > 115)
-    position_x = 115 - longest * 4 - quick_len * 4;
-
-  box.left = position_x;
-  box.right = position_x + longest * 4 + quick_len * 4 + 6;
-  box.bottom = 63 - 7;
-  box.top = 63 - 7 - nb_entries * 7;
-  box3.left = 3 * box.left;
-  box3.right = 3 * box.right;
-  box3.bottom = 3 * box.bottom + 24;
-  box3.top = 3 * box.top + 24;
-
-  drawRectangle(box3.left, box3.top, box3.right - box3.left, box3.bottom - box3.top, COLOR_WHITE);
-  drawLine(box3.left, box3.bottom, box3.left, box3.top, COLOR_BLACK);
-  drawLine(box3.right, box3.bottom, box3.right, box3.top, COLOR_BLACK);
-
-  Cursor_SetFlashOff();
-
-  for (;;) {
-    for (i = 0; i < nb_entries; i++) {
-      quick[0] = '0' + (i + 1);
-      PrintMini(3 + position_x, box.bottom - 7 * (i + 1), quick, 0);
-      PrintMini(3 + position_x + quick_len * 4, box.bottom - 7 * (i + 1), entries[i], 0);
+namespace {
+  // A line is a view into the immutable menu configuration. Skip both CRLF
+  // and LF, and never advance beyond an unterminated final line.
+  struct MenuLine {
+    const unsigned char * text;
+    unsigned length;
+    bool next(const unsigned char *& p) {
+      if (!p)
+        return false;
+      while (*p == '\r' || *p == '\n')
+        ++p;
+      if (!*p)
+        return false;
+      text = p;
+      while (*p && *p != '\r' && *p != '\n')
+        ++p;
+      length = p - text;
+      return true;
     }
-    PrintMini(3 + position_x + quick_len * 4, box.bottom - 7 * (selector + 1), entries[selector],
-              4);
-    ck_getkey(&input_key);
-    if (input_key == KEY_CTRL_EXIT || input_key == KEY_CTRL_AC)
+    int header() const {
+      return length >= 2 && text[0] == 'F' && text[1] >= '1' && text[1] <= 'D' &&
+                     (length == 2 || text[2] == ' ')
+                 ? text[1] - '1'
+                 : -1;
+    }
+    void copy(char * dest, unsigned capacity) const {
+      unsigned n = length < capacity ? length : capacity - 1;
+      memcpy(dest, text, n);
+      dest[n] = 0;
+    }
+  };
+
+  int function_index(int key) {
+    if (key >= KEY_CTRL_F1 && key <= KEY_CTRL_F6)
+      return key - KEY_CTRL_F1;
+    if (key >= KEY_CTRL_F7 && key <= KEY_CTRL_F20)
+      return 6 + key - KEY_CTRL_F7;
+    return -1;
+  }
+
+  const int menu_text_width = 26;
+  const int menu_entry_size = 64;
+
+  void draw_menu_item(int x, int index, const MenuLine & entry, int mode) {
+    char label[menu_text_width + 1];
+    entry.copy(label, sizeof(label));
+    PrintMini(x + 11, 56 - 7 * (index + 1), label, mode);
+  }
+} // namespace
+
+const char * console_menu(int key, const unsigned char * config, int active_app) {
+  static char command[menu_entry_size];
+  int index = function_index(key);
+  while (index >= 0) {
+    MenuLine line, entries[8];
+    const unsigned char * cursor = config;
+    int count = 0, width = 0;
+    bool matched = false;
+    while (count < 8 && line.next(cursor)) {
+      int header = line.header();
+      if (header >= 0) {
+        if (matched)
+          break;
+        matched = header == index;
+      } else if (matched && line.length < sizeof(command)) {
+        entries[count++] = line;
+        if (int(line.length) > width)
+          width = line.length;
+      }
+    }
+    if (!count)
       return 0;
-    if (input_key == KEY_CTRL_UP && selector < nb_entries - 1)
-      selector++;
-    if (input_key == KEY_CTRL_DOWN && selector > 0)
-      selector--;
-
-    if (input_key == KEY_CTRL_EXE)
-      return entries[selector];
-
-    if (input_key >= KEY_CHAR_1 && input_key < KEY_CHAR_1 + nb_entries)
-      return entries[input_key - KEY_CHAR_1];
-
-    translate_fkey(input_key);
-
-    if (active_app == 0 && ((input_key >= KEY_CTRL_F1 && input_key <= KEY_CTRL_F6) ||
-                            (input_key >= KEY_CTRL_F7 && input_key <= KEY_CTRL_F12))) {
-      Console_Disp();
-      key = input_key;
-      return console_menu(key, cfg, active_app);
+    if (width > menu_text_width)
+      width = menu_text_width;
+    int x = 21 * (index < 6 ? index : 4);
+    if (x + 4 * width + 8 > 115)
+      x = 115 - 4 * width - 8;
+    const int left = 3 * x, top = 24 + 3 * (56 - count * 7), span = 3 * (width * 4 + 14),
+              height = 21 * count;
+    drawRectangle(left, top, span, height, COLOR_WHITE);
+    drawLine(left, top + height, left, top, COLOR_BLACK);
+    drawLine(left + span, top + height, left + span, top, COLOR_BLACK);
+#ifdef CURSOR
+    Cursor_SetFlashOff();
+#endif
+    for (int i = 0; i < count; ++i) {
+      char quick[] = "1: ";
+      quick[0] += i;
+      PrintMini(x + 3, 56 - 7 * (i + 1), quick, 0);
+      draw_menu_item(x, i, entries[i], i == 0 ? 4 : 0);
     }
-  } // end while input_key!=EXE/EXIT
-
-  return 0; // never reached
+    int selected = 0;
+    for (;;) {
+      int input = 0;
+      if (ck_getkey(&input) != 1 || input == KEY_CTRL_EXIT || input == KEY_CTRL_AC)
+        return 0;
+      if (input == KEY_CTRL_EXE || (input >= KEY_CHAR_1 && input < KEY_CHAR_1 + count)) {
+        if (input != KEY_CTRL_EXE)
+          selected = input - KEY_CHAR_1;
+        entries[selected].copy(command, sizeof(command));
+        if (!strcmp(command, "char table")) {
+          int ch = chartab();
+          if (ch < 0)
+            return 0;
+          command[0] = char(ch);
+          command[1] = 0;
+        }
+        return command;
+      }
+      int previous = selected;
+      if (input == KEY_CTRL_UP && selected + 1 < count)
+        ++selected;
+      if (input == KEY_CTRL_DOWN && selected > 0)
+        --selected;
+      if (previous != selected) {
+        draw_menu_item(x, previous, entries[previous], 0);
+        draw_menu_item(x, selected, entries[selected], 4);
+      }
+      translate_fkey(input);
+      int next = function_index(input);
+      if (!active_app && next >= 0 && next < 12) {
+        Console_Disp();
+        if (next == index)
+          return 0;
+        index = next;
+        break;
+      }
+    }
+  }
+  return 0;
 }
 
 /*
@@ -3181,6 +3174,8 @@ int Console_Init() {
   int i;
   if (!Line) {
     Line = new console_line[LINE_MAX];
+    if (!Line)
+      return CONSOLE_MEM_ERR;
     for (i = 0; i < LINE_MAX; i++) {
       Line[i].str = 0;
     }
@@ -3222,51 +3217,34 @@ int Console_Init() {
   return CONSOLE_SUCCEEDED;
 }
 
-// Loads the FMenus' data into memory, from a cfg file
+// Keep the original script buffer for the life of the console.
 void Console_FMenu_Init() {
   if (!original_cfg) {
-    ustl::string cfg_s;
-    // Does the file exists ?
-    if (load_script((char *)"\\\\fls0\\FMENU.py", cfg_s)) {
-      char * ptr = new char[cfg_s.size() + 1];
-      strcpy(ptr, cfg_s.c_str());
-      original_cfg = (unsigned char *)ptr;
-    }
-    if (!original_cfg) {
-      save_script((const char *)"\\\\fls0\\FMENU.py", conf_standard);
-      original_cfg = (unsigned char *)conf_standard;
+    const char * file = "\\\\fls0\\FMENU.py";
+    char * loaded = c_load_script(file);
+    if (loaded && *loaded)
+      original_cfg = (const unsigned char *)loaded;
+    else {
+      if (!loaded && !inexammode)
+        save_script(file, conf_standard);
+      free(loaded);
+      original_cfg = (const unsigned char *)conf_standard;
     }
   }
-
-  unsigned char * cfg = original_cfg;
-  if (xcas_python_eval == 1)
-    cfg = (unsigned char *)python_conf_standard;
-  update_fmenu(cfg);
+  update_fmenu(xcas_python_eval == 1 ? (const unsigned char *)python_conf_standard : original_cfg);
 }
 
 void update_fmenu(const unsigned char * cfg) {
-  int i, number = 0;
-  unsigned char temp[64] = {'\0'};
-  while (*cfg) {
-    //Get each line
-    for (i = 0; i + 1 < sizeof(temp) / sizeof(char) && (*cfg && *cfg != '\r' && *cfg != '\n');
-         i++, cfg++) {
-      temp[i] = *cfg;
-    }
-    temp[i] = 0;
-    //If starting by 'F', adjust the number and eventually set the name of the menu
-    if (temp[0] == 'F' && temp[1] >= '1' && temp[1] <= ('0' + 18)) {
-      number = temp[1] - '0' - 1;
-      if (temp[3]) {
-        strncpy(FMenu_entries_name[number], (char *)temp + 3, maxfmenusize);
-        //FMenu_entries[number].name[4] = '\0';
-      }
-    }
-
-    memset(temp, '\0', 20);
-    cfg++;
+  MenuLine line;
+  while (line.next(cfg)) {
+    int index = line.header();
+    if (index < 0 || unsigned(index) >= sizeof(FMenu_entries_name) / sizeof(*FMenu_entries_name) ||
+        line.length <= 3)
+      continue;
+    line.text += 3;
+    line.length -= 3;
+    line.copy(FMenu_entries_name[index], maxfmenusize);
   }
-  //free(original_cfg);
 }
 
 /*

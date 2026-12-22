@@ -158,7 +158,7 @@ namespace giac {
 #endif
 
   static int PRGM_GetKey_() {
-    unsigned char buffer[12];
+    unsigned char buffer[12] = {0};
     PRGM_GetKey_OS(buffer);
     return ((buffer[1] & 0x0F) * 10 + ((buffer[2] & 0xF0) >> 4));
   }
@@ -170,8 +170,6 @@ namespace giac {
       HourGlass();
       short unsigned int key = PRGM_GetKey_();
       if (key == KEY_PRGM_ACON) {
-        if (!ctrl_c)
-          cout << "ACON pressed\n";
         esc_flag = 1;
         ctrl_c = kbd_interrupted = interrupted = true;
       }
@@ -179,17 +177,23 @@ namespace giac {
   }
 
   static int aborttimer = 0;
+  static unsigned abort_depth = 0;
   void set_abort() {
-    aborttimer = Timer_Install(0, check_execution_abort, 100);
-    if (aborttimer > 0) {
+    if (abort_depth++)
+      return;
+    aborttimer = Timer_Install(0, (void *)check_execution_abort, 100);
+    if (aborttimer > 0)
       Timer_Start(aborttimer);
-    }
   }
 
   void clear_abort() {
-    if (aborttimer > 0) {
-      Timer_Stop(aborttimer);
-      Timer_Deinstall(aborttimer);
+    if (!abort_depth || --abort_depth)
+      return;
+    int timer = aborttimer;
+    aborttimer = 0;
+    if (timer > 0) {
+      Timer_Stop(timer);
+      Timer_Deinstall(timer);
     }
   }
 
@@ -200,8 +204,6 @@ namespace giac {
     // int i=IsKeyDown(32) ; // KeyPressed(); // check for EXIT key pressed?
 #endif
     if (esc_flag) {
-      if (!ctrl_c)
-        cout << "Interrupt requested" << endl;
       ctrl_c = true;
       interrupted = true;
     }
@@ -2703,55 +2705,30 @@ static void newlinestobr(string & s, const string & add) {
 	}
       }
 #endif
-    // The input name remains alive throughout lookup; no string copy is needed.
-    ustl::pair<charptr_gen *, charptr_gen *> p =
-        ustl::equal_range(builtin_lexer_functions_begin(), builtin_lexer_functions_end(),
-                          std::pair<const char *, gen>(s.c_str(), 0), tri);
-    if (p.first != p.second && p.first != builtin_lexer_functions_end()) {
-      if (p.first->second.subtype == T_TO - 256)
-        res = plus_one;
-      else
-        res = p.first->second;
-      res.subtype = 1;
-      if (1) {
-#if 0 // ndef NSPIRE_NEWLIB
-	  res=0;
-	  int pos=int(p.first-builtin_lexer_functions_begin());
-	  size_t val=builtin_lexer_functions_[pos];
-	  unary_function_ptr * at_val=(unary_function_ptr *)val;
-	  res=at_val;
-	  if (builtin_lexer_functions[pos]._FUNC_%2){
-	    res._FUNC_ +=1;
-	  }
-#else // keep this code, required for the nspire otherwise evalf(pi)=reboot
-        int pos = p.first - builtin_lexer_functions_begin();
-        // References bind to the at_* pointer variables at link time.
-        // This preserves the NSPIRE pointer conversion without a per-call
-        // pointer table or dynamic/static-guard initialization.
-        struct builtin_pointer_reference {
-          const unary_function_ptr * const & pointer;
-        };
-        static const builtin_pointer_reference tab[] = {
+    // Bind references at link time. Only touch the matching entry during lookup.
+    struct builtin_pointer_reference {
+      const unary_function_ptr * const & pointer;
+    };
+    static const builtin_pointer_reference functions[] = {
 #include "static_lexer_.h"
-        };
-        res = gen(tab[pos].pointer);
-        if (builtin_lexer_functions[pos]._FUNC_ % 2) {
-          res._FUNC_ += 1;
-        }
-        //size_t val=(*builtin_lexer_functions_())[pos];
-        //res=gen(int(builtin_lexer_functions_[p.first-builtin_lexer_functions_begin()]+p.first->second.val));
-        //res=gen(*res._FUNCptr);
-        //res=gen(int(val+p.first->second.val));
-        //res=gen(*res._FUNCptr);
-#endif
-        //printf("func %d %d %d\n",res.val,res.type,pos);
-        //const unary_function_eval * ptr=(const unary_function_eval *)at_factor->_ptr;
-        //printf("factor %u %u %s %u\n",(size_t) at_factor,at_factor->_ptr,ptr->s,(size_t) ptr->op);
+    };
+    unsigned lo = 0, hi = sizeof(functions) / sizeof(*functions);
+    while (lo < hi) {
+      unsigned mid = lo + (hi - lo) / 2;
+      const charptr_gen_unary & entry = builtin_lexer_functions[mid];
+      int cmp = strcmp(s.c_str(), entry.s);
+      if (cmp < 0)
+        hi = mid;
+      else if (cmp > 0)
+        lo = mid + 1;
+      else {
+        res = gen(functions[mid].pointer);
+        if (entry._FUNC_ & 1)
+          res._FUNC_ |= 1;
+        int token = entry.subtype;
+        index_status(contextptr) = (token == T_UNARY_OP - 256);
+        return token + (token < 0 ? 512 : 256);
       }
-      index_status(contextptr) = (p.first->second.subtype == T_UNARY_OP - 256);
-      int token = p.first->second.subtype;
-      token += (token < 0) ? 512 : 256;
-      return token;
     }
     lexer_tab_int_type tst = {s.c_str(), 0, 0, 0, 0};
 #ifdef USTL

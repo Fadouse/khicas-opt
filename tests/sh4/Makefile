@@ -1,0 +1,26 @@
+# Run from .build/optimized with -f Makefile -f ../../tests/sh4/Makefile vm.
+VM_DIR := ../../tests/sh4
+VM_TARGET := khicas50
+VM_ELF := khicasen.elf
+VM_NAME = vm-$(VM_TARGET)
+
+vm-start.o: $(VM_DIR)/start.S $(VM_DIR)/Makefile Makefile
+	$(CC) -mb $(FP) -c $< -o $@
+
+vm-driver.o: $(VM_DIR)/driver.cc $(VM_DIR)/Makefile Makefile
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+vm-os.o: $(VM_DIR)/os.c $(VM_DIR)/Makefile Makefile
+	$(CC) -mb $(FP) -mhitachi -O2 -ffreestanding -ffunction-sections -c $< -o $@
+
+$(VM_NAME).elf: vm-start.o vm-driver.o vm-os.o $(VM_ELF) $(VM_DIR)/r2d.ld
+	$(CXX) -static -nostdlib -T$(VM_DIR)/r2d.ld -Wl,--gc-sections,--just-symbols=$(VM_ELF) $(filter %.o,$^) -o $@
+
+$(VM_NAME).bin: $(VM_NAME).elf
+	$(OBJCOPY) -O binary -R .syscall $< $@
+
+$(VM_NAME).os.bin: $(VM_NAME).elf
+	$(OBJCOPY) -O binary -j .syscall $< $@
+
+.PHONY: vm
+vm: $(VM_TARGET).g3a $(VM_TARGET).ac2 $(VM_NAME).bin $(VM_NAME).os.bin

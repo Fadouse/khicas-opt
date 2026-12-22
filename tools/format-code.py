@@ -21,7 +21,7 @@ def main():
         str(path)
         for path in sorted((ROOT / "src").rglob("*"))
         if (
-            path.suffix in (".c", ".cc", ".cpp", ".h", ".hpp")
+            path.suffix in (".c", ".cc", ".cpp", ".h", ".hpp", ".inc")
             or path.name == "iostream.new"
         )
         and "generated" not in path.parts

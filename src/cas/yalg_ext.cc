@@ -2035,10 +2035,39 @@ static void rootof_unlock() {}
     //eval_abs(absb,contextptr);
   }
 
+  // A nonconstant affine function of one unrestricted real variable
+  // takes both signs. Do not run polynomial conversion and a root count
+  // just to establish this. Respect assumptions and assigned constants.
+  static bool free_affine(const gen & g, GIAC_CONTEXT) {
+    const gen * x = &g;
+    if (g.is_symb_of_sommet(at_plus) && g._SYMBptr->feuille.type == _VECT) {
+      const vecteur & v = *g._SYMBptr->feuille._VECTptr;
+      if (v.size() != 2)
+        return false;
+      int i = v[0].type == _INT_ ? 0 : 1;
+      if (v[i].type != _INT_ || v[i].subtype)
+        return false;
+      x = &v[1 - i];
+    }
+    if (x->is_symb_of_sommet(at_neg))
+      x = &x->_SYMBptr->feuille;
+    if (x->is_symb_of_sommet(at_prod) && x->_SYMBptr->feuille.type == _VECT) {
+      const vecteur & v = *x->_SYMBptr->feuille._VECTptr;
+      if (v.size() != 2 || v[0].type != _INT_ || v[0].subtype || !v[0].val)
+        return false;
+      x = &v[1];
+    }
+    return x->type == _IDNT && !is_constant_idnt(*x) && !is_inf(*x) && !is_undef(*x) &&
+           !complex_variables(contextptr) && !complex_mode(contextptr) &&
+           x->_IDNTptr->eval(1, *x, contextptr) == *x;
+  }
+
   int sturmsign(const gen & g0, bool strict, GIAC_CONTEXT) {
     int fs = fastsign(g0, contextptr);
     if (fs)
       return fs;
+    if (free_affine(g0, contextptr))
+      return 0;
     gen g = simplifier(g0, contextptr);
     // first check some operators inv, *, exp, sqrt
     int tmp;

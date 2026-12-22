@@ -1,3 +1,4 @@
+#include "raster_line.h"
 #include <fxcg/display.h>
 #include <fxcg/file.h>
 #include <fxcg/keyboard.h>
@@ -407,81 +408,14 @@ void drawRectangle(int x, int y, int width, int height, unsigned short color) {
   }
 }
 
-//Uses the Bresenham line algorithm
 void drawLine(int x1, int y1, int x2, int y2, int color) {
-  int w = (color & 0x00070000) >> 16;
-  ++w;
-  int type_line = (color & 0x01c00000) >> 22, mask = 0xffff; // 3 bits
-  switch (type_line) {
-  case 1:
-    mask = 0xff00;
-    break;
-  case 2:
-    mask = 0xf0f0;
-    break;
-  case 3:
-    mask = 0xcccc;
-    break;
-  case 4:
-    mask = 0xaaaa;
-    break;
-  case 5:
-    mask = 0xfff0;
-    break;
-  case 6:
-    mask = 0xf000;
-    break;
-  case 7:
-    mask = 0xc0c0;
-    break;
+  // Thin solid borders only need one VRAM lookup.
+  if (!(color & 0x01c70000) && (x1 == x2 || y1 == y2) && unsigned(x1) < LCD_WIDTH_PX &&
+      unsigned(x2) < LCD_WIDTH_PX && unsigned(y1) < LCD_HEIGHT_PX && unsigned(y2) < LCD_HEIGHT_PX) {
+    drawRectangle(x1 < x2 ? x1 : x2, y1 < y2 ? y1 : y2, abs(x2 - x1) + 1, abs(y2 - y1) + 1, color);
+    return;
   }
-
-  color &= 0xffff;
-  signed char ix;
-  signed char iy;
-
-  // if x1 == x2 or y1 == y2, then it does not matter what we set here
-  int delta_x = (x2 > x1 ? (ix = 1, x2 - x1) : (ix = -1, x1 - x2)) << 1;
-  int delta_y = (y2 > y1 ? (iy = 1, y2 - y1) : (iy = -1, y1 - y2)) << 1;
-  int count = 0;
-  plot(x1, y1, color);
-  if (delta_x >= delta_y) {
-    int error = delta_y - (delta_x >> 1); // error may go below zero
-    while (x1 != x2) {
-      if (error >= 0) {
-        if (error || (ix > 0)) {
-          y1 += iy;
-          error -= delta_x;
-        } // else do nothing
-      } // else do nothing
-      x1 += ix;
-      error += delta_y;
-      int y__ = y1 + (w + 1) / 2;
-      ++count;
-      if (mask & (1 << (count % 16)))
-        for (int y_ = y1 - w / 2; y_ < y__; ++y_) {
-          plot(x1, y_, color);
-        }
-    }
-  } else {
-    int error = delta_x - (delta_y >> 1); // error may go below zero
-    while (y1 != y2) {
-      if (error >= 0) {
-        if (error || (iy > 0)) {
-          x1 += ix;
-          error -= delta_y;
-        } // else do nothing
-      } // else do nothing
-      y1 += iy;
-      error += delta_x;
-      int x__ = x1 + (w + 1) / 2;
-      ++count;
-      if (mask & (1 << (count % 16)))
-        for (int x_ = x1 - w / 2; x_ < x__; ++x_) {
-          plot(x_, y1, color);
-        }
-    }
-  }
+  raster_line<plot>(x1, y1, x2, y2, color);
 }
 
 void printCentered(char * text, int y, int FGC, int BGC) {

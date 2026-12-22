@@ -3640,8 +3640,10 @@ YY_BUFFER_STATE giac_yy_scan_buffer  (char * base, yy_size_t  size , yyscan_t yy
 
 	b = (YY_BUFFER_STATE) giac_yyalloc(sizeof( struct yy_buffer_state ) ,yyscanner );
 	if ( ! b )
-		YY_FATAL_ERROR( "out of dynamic memory in giac_yy_scan_buffer()" );
+		return NULL;
 
+	b->yy_bs_lineno = 1;
+	b->yy_bs_column = 0;
 	b->yy_buf_size = size - 2;	/* "- 2" to take care of EOB's */
 	b->yy_buf_pos = b->yy_ch_buf = base;
 	b->yy_is_our_buffer = 0;
@@ -3689,16 +3691,15 @@ YY_BUFFER_STATE giac_yy_scan_bytes  (yyconst char * yybytes, int  _yybytes_len ,
 	n = (yy_size_t) (_yybytes_len + 2);
 	buf = (char *) giac_yyalloc(n ,yyscanner );
 	if ( ! buf )
-		YY_FATAL_ERROR( "out of dynamic memory in giac_yy_scan_bytes()" );
+		return NULL;
 
-	for ( i = 0; i < _yybytes_len; ++i )
-		buf[i] = yybytes[i];
+	memcpy(buf,yybytes,_yybytes_len);
 
 	buf[_yybytes_len] = buf[_yybytes_len+1] = YY_END_OF_BUFFER_CHAR;
 
 	b = giac_yy_scan_buffer(buf,n ,yyscanner);
 	if ( ! b )
-		YY_FATAL_ERROR( "bad buffer in giac_yy_scan_bytes()" );
+		{ giac_yyfree(buf,yyscanner); return NULL; }
 
 	/* It's okay to grow etc. this buffer, and we should throw it
 	 * away when we're done.
@@ -4095,23 +4096,16 @@ int confirm(const char * msg1,const char * msg2,bool acexit=false);
     // Set the input string
     // export GIAC_DEBUG=-2 to renew static_lexer.h/static_extern.h
     YY_BUFFER_STATE set_lexer_string(const std::string &s_orig,yyscan_t & scanner,GIAC_CONTEXT,int maxsize){
-      const unsigned lexer_capacity=8192;
-      giac_yylex_init(&scanner);
-      giac_yyset_extra(contextptr,scanner);
-      currently_scanned(contextptr)="1";
+      const unsigned capacity=8192;
+      if (s_orig.size()>=(maxsize>0 ? unsigned(maxsize) : capacity*3/4))
+        return 0;
+      if (giac_yylex_init_extra(contextptr,&scanner)) return 0;
       index_status(contextptr)=0;
       opened_quote(contextptr)=0;
       in_rpn(contextptr)=0;
       lexer_line_number(contextptr)=1;
       first_error_line(contextptr)=0;
       spread_formula(contextptr)=0;
-      if (s_orig.size()>=(maxsize?maxsize:lexer_capacity*3/4)){
-	//giac_yyerror(scanner,s.c_str());
-	confirm("Parse_string_too_long","",true);
-	YY_BUFFER_STATE state=giac_yy_scan_string("1",scanner);
-        currently_scanned(contextptr)=state->yy_ch_buf;
-	return state;
-      }
       {
 	string s; s.reserve(s_orig.size()+128);
 	s=s_orig;
@@ -4197,7 +4191,7 @@ int confirm(const char * msg1,const char * msg2,bool acexit=false);
 	  --i;
 	  ++nb;
 	}
-	s=s.substr(0,i);
+	if (i<l) s=s.substr(0,i);
 	if (nb>0){
 	  *logptr(contextptr) << "Warning adding " << nb << " ] at end of input" << endl;
 	  s += string(nb,']');
@@ -4230,26 +4224,26 @@ int confirm(const char * msg1,const char * msg2,bool acexit=false);
 	  l=m+2;
 	}
       }
-      s=s.substr(0,l);
+      if (unsigned(l)<s.size()) s=s.substr(0,l);
       /* if (l && ( (s[l-1]==';') || (s[l-1]==':')))
 	 l--; */
       string ss;
-      ss.reserve(s.size()*1.1);
+      ss.reserve(s.size()+s.size()/8+8);
       for (int i=0;i<l;++i){
-	if (s[i]=='\\' && s[i+1]=='\n'){
+	if (s[i]=='\\' && i+1<l && s[i+1]=='\n'){
 	  ++i;
 	  continue;
 	}
-	if (i && (unsigned char)s[i]==0xc2 && (unsigned char)s[i+1]!=0xb0)
+	if (i && i+1<l && (unsigned char)s[i]==0xc2 && (unsigned char)s[i+1]!=0xb0)
 	  ss += ' ';
-	if ( (unsigned char)s[i]==0xef && i<l-3 ){
+	if ( (unsigned char)s[i]==0xef && i+2<l ){
           if ((unsigned char)s[i+1]==0x80 && (unsigned char)s[i+2]==0x80 ){  
 	    ss+='e';
 	    i+=2;
 	    continue;
 	  }
 	}
-	if ( (unsigned char)s[i]==0xe2 && i<l-3 ){
+	if ( (unsigned char)s[i]==0xe2 && i+2<l ){
 	  if ((unsigned char)s[i+1]==134 && (unsigned char)s[i+2]==146){
 	    // 0xe2 0x86 0x92
 	    ss += ' ';
@@ -4352,12 +4346,9 @@ int confirm(const char * msg1,const char * msg2,bool acexit=false);
 	CERR << "lexer " << ss << endl;
       s.clear();
       ss += " \n ÿ";
-      if (ss.size()>=lexer_capacity)
-	ss ="Parse_string_too_long";
-      // Flex owns a copy until delete_lexer_string: no 8 KiB stack buffer,
-      // redundant strcpy, or dangling pointer in parser error reporting.
-      YY_BUFFER_STATE state=giac_yy_scan_string(ss.c_str(),scanner);
-      currently_scanned(contextptr)=state->yy_ch_buf;
+      YY_BUFFER_STATE state=ss.size()<capacity ?
+        giac_yy_scan_bytes(ss.c_str(),int(ss.size()),scanner) : 0;
+      if (!state) giac_yylex_destroy(scanner);
       return state;
       }
     }

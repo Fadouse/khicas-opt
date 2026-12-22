@@ -1,0 +1,14 @@
+--- a/hw/sh4/r2d.c
++++ b/hw/sh4/r2d.c
+@@ -262,6 +262,11 @@
+     /* Allocate memory space */
+     memory_region_init_ram(sdram, NULL, "r2d.sdram", SDRAM_SIZE, &error_fatal);
+     memory_region_add_subregion(address_space_mem, SDRAM_BASE, sdram);
++    /* Mirror the user RAM window from KhiCAS prizm.ld. */
++    MemoryRegion *user_ram = g_new(MemoryRegion, 1);
++    memory_region_init_alias(user_ram, NULL, "r2d.fxcg-ram", sdram,
++                             0x160000, 0x70000);
++    memory_region_add_subregion(address_space_mem, 0x08100000, user_ram);
+     /* Register peripherals */
+     s = sh7750_init(cpu, address_space_mem);
+     fpga = r2d_fpga_init(address_space_mem, 0x04000000, sh7750_irl(s));

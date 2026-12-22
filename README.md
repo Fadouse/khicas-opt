@@ -3,6 +3,7 @@
 Casio fx-CG50 的符号计算程序，基于官方源码；当前版本 **2026a / 1.8.0**，菜单名称 **Cas50**。
 
 - 符号与数值积分、导数、化简、方程求解、矩阵和精确算术。
+- `intsteps` 显示 A-Level 常用积分变形、原函数及定积分值，支持向量、换元、分部积分与降幂递推。
 - 普通方程、参数方程、极坐标方程的六向转换；极坐标优先显示 `r=…`，参数结果显示 `x(t)=…`、`y(t)=…`。
 - 有界积分规则、表达式展开限制、实数定义域与复数分支处理。
 - `Li2`、`EllipticF(phi,m)` 等特殊函数；椭圆积分第二参数采用 Legendre 参数 `m`。
@@ -25,6 +26,53 @@ param2cart([cos(t),sin(t)],t,[x,y])
 polar2param(r=1+cos(theta),[r,theta],t)
 ```
 
+### 查看积分步骤
+
+在微积分目录中选择 `intsteps`，也可以直接键入命令。建议使用实数、弧度制和精确分数。比如先输入 `1/2`，最后用 `approx` 查看小数。下例用空闲变量 `res1` 存放结果。
+
+```xcas
+res1:=intsteps(x*exp(x),x,0,1)
+res1[0]
+res1[1]
+res1[2]
+```
+
+| 默认索引 | 可以看到的内容 | 本例 |
+| --- | --- | --- |
+| `[0]` | 关键变形、换元或分部积分 | `x*exp(x)-integrate(exp(x),x)` |
+| `[1]` | 一个原函数，书写不定积分时另加常数 | `(x-1)*exp(x)` |
+| `[2]` | 有上下限时的积分值 | `1` |
+
+`intsteps(f,x)` 只返回前两项。换元时第一项可以是含新变量、导数和新上下限的列表。没有匹配到教学步骤时，第一项可能仍是原积分。可用 `diff(res1[1],x)` 检查原函数。遇到奇点还需分别判断左右极限。只需答案时输入 `int(f,x)` 或 `int(f,x,a,b)`。
+
+### 极坐标面积
+
+用 `x` 表示极角。两曲线相交时，令 `u=sinh(x)`，得到 `u^2-4*u+3=0`。两端的 `u` 分别是 1 和 3，在中间第一条曲线的半径更大。可分别查看半径积分和实际面积。
+
+```xcas
+int((4*sinh(x)-2)/cosh(x),x)
+res1:=intsteps((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))
+res1[0]
+res1[1]
+res1[2]
+approx(res1[2])
+```
+
+第一条曲线半径的原函数是 `4*ln(cosh(x))-2*atan(sinh(x))`。面积的被积式是两个半径平方差的二分之一。展开后先用 `tanh(x)^2=1-sech(x)^2` 和 `cosh(x)^2=(1+cosh(2*x))/2`，再积分。第一项中的三步可用 `res1[0][0]`、`res1[0][1]`、`res1[0][2]` 分别查看。
+
+```text
+31*x/4-6*tanh(x)+8*sech(x)-sinh(x)*cosh(x)/4
+31/4*ln((3+sqrt(10))/(1+sqrt(2)))-7*sqrt(10)/4-3*sqrt(2)/4
+```
+
+面积约为 `0.667668683`。
+
+### 矩阵、对数和参数
+
+- `simplify([[x+x,ln(4)],[sqrt(8),sin(x)^2+cos(x)^2]])` 得到 `[[2*x,2*ln(2)],[2*sqrt(2),1]]`。
+- `simplify(ln(x^2))` 在实变量模式下得到 `2*ln(abs(x))`。当参数符号未知时，两个对数可能需要保留。
+- 题设若给出 `k>0` 和 `a>=2`，依次输入 `assume(k>0)`、`assume(a>=2)`、`intsteps(96/(5*x+k)^2,x,2,a)`，末项为 `96*(a-2)/((10+k)*(5*a+k))`。没有条件时需先判断分母在区间内是否为零。请在空闲变量上设置假设，做完题后用 `purge(k)` 和 `purge(a)` 清除这些假设。
+
 ## 构建与检查
 
 需要 Python 3.12+、make、SH4 工具链及 `mkg3a`。主机数学测试另需 C++ 编译器、Giac、GMP、MPFR 和 SymPy。
@@ -36,6 +84,21 @@ python3 tools/check-signatures.py HEAD
 ```
 
 构建产物为 `.build/optimized/khicas50.g3a` 和 `khicas50.ac2`，须成对使用。已签名源码可用 `python3 tools/package.py` 打包到 `dist/current/`。
+
+### 在 macOS 上运行大端 SH4 虚拟机
+
+首次构建需要 Xcode 命令行工具和 Homebrew 的 `make gmp libpng glib pixman dtc pkgconf python@3.12 xz`。环境脚本校验下载文件，将工具链放到 `toolchain/macos/`。已有工具链时可直接构建。
+
+```bash
+bash tools/setup-macos.sh
+python3.12 tools/build.py --vm optimized
+python3.12 -B tests/sh4/run.py 'intsteps(x*exp(x),x,0,1)'
+python3.12 -B tests/sh4/tests.py
+python3.12 -B tests/sh4/oxfordaqa.py --out .build/oxford
+python3.12 -B tests/sh4/cambridge.py --csv .build/cambridge.csv
+```
+
+此入口运行实际安装文件，系统按键、屏幕、文件和定时器使用测试实现。完整系统 ROM 的验证入口见 [CG50 QEMU](tools/vm/README.md)。测试驱动和 `.882` 只用于开发。真机只复制同一次构建的 `khicas50.g3a` 和 `khicas50.ac2`，替换前请备份这两个文件。不要覆盖个人脚本、会话和 `FMENU.py`。
 
 ## 维护要求
 

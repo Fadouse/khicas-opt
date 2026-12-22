@@ -7076,13 +7076,17 @@ const int rand_max2 = RAND_MAX;
     if (g.type == _STRNG && g.subtype == -1)
       return g;
     gen args(g);
-    if (g.type == _DOUBLE_)
+    if (g.type == _DOUBLE_) {
+      if (!(g._DOUBLE_val >= -BUFFER_SIZE && g._DOUBLE_val <= BUFFER_SIZE))
+        return gensizeerr(contextptr);
       args = int(g._DOUBLE_val);
+    }
     if (args.type != _INT_)
       return decimal_digits(contextptr);
+    if (args.val < -BUFFER_SIZE || args.val > BUFFER_SIZE)
+      return gensizeerr(contextptr);
     set_decimal_digits(args.val, contextptr);
-    bf_global_prec =
-        (int(std::ceil(3.3219280948873623 * giacmax(absint(args.val), 1))) + 31) / 32 * 32;
+    bf_global_prec = ((digits2bits(decimal_digits(contextptr)) + 31) / 32) * 32;
     _cas_setup(cas_setup(contextptr), contextptr);
     return decimal_digits(contextptr);
   }

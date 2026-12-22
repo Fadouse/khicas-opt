@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++-3.4 -I.. -I../include -g -c usual.cc -Wall -D_I386_ -DHAVE_CONFIG_H -DIN_GIAC -msse" -*-
 #include "giacPCH.h"
+#include "hyper.h"
 
 /*
  *  Copyright (C) 2000,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
@@ -451,8 +452,13 @@ static define_unary_function_eval3_index(4, __neg, &_neg, D_at_neg, _neg_s);
       return 0;
     if (is_minus_one(e))
       return cst_ipi();
-    if (is_integer(e) && is_strictly_positive(-e, contextptr))
+    if ((is_integer(e) ||
+         (e.type == _FRAC && e._FRACptr->num.is_integer() && e._FRACptr->den.is_integer())) &&
+        is_strictly_positive(-e, contextptr)) {
+      if (!complex_mode(contextptr) && !escape_real(contextptr))
+        return gensizeerr(contextptr);
       return cst_ipi() + ln(-e, contextptr);
+    }
     if (is_undef(e))
       return e;
     if ((e == unsigned_inf) || (e == plus_inf))
@@ -462,8 +468,14 @@ static define_unary_function_eval3_index(4, __neg, &_neg, D_at_neg, _neg_s);
     if (is_equal(e))
       return apply_to_equal(e, ln, contextptr);
     if (e.type == _SYMB) {
-      if (e._SYMBptr->sommet == at_inv && e._SYMBptr->feuille.type != _VECT)
-        return -ln(e._SYMBptr->feuille, contextptr);
+      if (e._SYMBptr->sommet == at_inv && e._SYMBptr->feuille.type != _VECT) {
+        const gen & d = e._SYMBptr->feuille;
+        // Principal log is discontinuous on the negative real axis.
+        if ((!complex_mode(contextptr) && !complex_variables(contextptr) && !has_i(d) &&
+             is_real(d, contextptr)) ||
+            (is_real(d, contextptr) && is_strictly_positive(d, contextptr)))
+          return -ln(d, contextptr);
+      }
       if (e._SYMBptr->sommet == at_exp) {
         if (is_real(e._SYMBptr->feuille, contextptr))
           return e._SYMBptr->feuille;
@@ -478,8 +490,8 @@ static define_unary_function_eval3_index(4, __neg, &_neg, D_at_neg, _neg_s);
         e._SYMBptr->feuille._VECTptr->size() == 2) {
       gen a = e._SYMBptr->feuille._VECTptr->front();
       gen b = e._SYMBptr->feuille._VECTptr->back();
-      // ln(a^b)
-      if (is_positive(a, contextptr))
+      // An imaginary component of the exponent can wrap by 2*pi.
+      if (is_real(b, contextptr) && is_real(a, contextptr) && is_strictly_positive(a, contextptr))
         return b * ln(a, contextptr);
     }
     return symb_ln(e);
@@ -670,7 +682,7 @@ static define_unary_function_eval3(__log10, &log10, D_at_log10, _log10_s);
       else
         return -50;
     }
-    if (e == plus_sqrt3_3) {
+    if (e == plus_sqrt3_3 || (e.is_symb_of_sommet(at_inv) && e._SYMBptr->feuille == plus_sqrt3)) {
       if (angle_radian(contextptr))
         return rdiv(cst_pi, 6, contextptr);
       else if (angle_degree(contextptr))
@@ -713,6 +725,19 @@ static define_unary_function_eval3(__log10, &log10, D_at_log10, _log10_s);
     gen a, b;
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, atan(b, contextptr));
+    if (e == tan_pi_12 || e == tan_5pi_12) {
+      int m = e == tan_pi_12 ? 1 : 5;
+      if (angle_radian(contextptr))
+        return m * cst_pi / 12;
+      return angle_degree(contextptr) ? gen(15 * m) : gen(50 * m) / 3;
+    }
+    if (e.type == _IDNT)
+      return symb_atan(e);
+    // The only rational tangents of rational multiples of pi are 0, +/-1,
+    // all handled above. Preserve the existing negative-argument convention.
+    if (e.is_integer() ||
+        (e.type == _FRAC && e._FRACptr->num.is_integer() && e._FRACptr->den.is_integer()))
+      return is_strictly_positive(e, contextptr) ? symb_atan(e) : -symb_atan(-e);
     gen tmp = evalf_double(e, 0, contextptr);
     if (tmp.type == _DOUBLE_) {
       double ed = tmp._DOUBLE_val;
@@ -731,7 +756,10 @@ static define_unary_function_eval3(__log10, &log10, D_at_log10, _log10_s);
                                            : (angle_degree(contextptr) ? gen(36) : gen(40))); //grad
       }
       edh = horner(makevecteur(-3, 55, -198, 198, -55, 3), tmp * tmp);
-      if (absdouble(edh._DOUBLE_val) < 1e-7) {
+      // A nearby rational must not be snapped to an exact angle. Verify
+      // the candidate by the same exact polynomial test as the other tables.
+      if (absdouble(edh._DOUBLE_val) < 1e-7 &&
+          normal(horner(makevecteur(-3, 55, -198, 198, -55, 3), e * e), contextptr) == 0) {
         int res = int(std::floor(std::atan(absdouble(ed)) * 12 / M_PI + .5));
         int den = 12;
         int g = gcd(res, den);
@@ -788,6 +816,8 @@ static define_unary_function_eval3(__log10, &log10, D_at_log10, _log10_s);
 #endif
       return operator_minus(e._SYMBptr->feuille, tmp2 * tmp, contextptr);
     }
+    if (e.type != _SYMB || (!has_op(e, *at_inv) && !has_op(e, *at_pow)))
+      return symb_atan(e);
     vecteur ve = lvar(e);
     if (ve.size() == 1) {
       // atan((1+t)/(1-t))=atan((tan(pi/4)+t)/(1-tan(pi/4+t)))=atan(tan(pi/4+atan(t)))
@@ -1574,6 +1604,8 @@ static define_unary_function_eval3_index(158, __sq, (const gen_op_context)_sq, D
       return symb_prog3(a, 0, cos(b, contextptr));
     bool doit = false, est_multiple;
     if (angle_radian(contextptr)) {
+      if (simplify_sincosexp_pi && (e.type == _SYMB || e == cst_pi) && school_turn(e, k))
+        return *table_cos[k];
       if (simplify_sincosexp_pi && contains(e, cst_pi) &&
           is_linear_wrt(e, cst_pi, a, b, contextptr)) {
         if (is_zero(a)) {
@@ -1832,6 +1864,8 @@ static define_unary_function_eval3_index(34, __cos, &cos, D_at_cos, _cos_s);
       return symb_prog3(a, 0, sin(b, contextptr));
     bool doit = false, est_multiple;
     if (angle_radian(contextptr)) {
+      if (simplify_sincosexp_pi && (e.type == _SYMB || e == cst_pi) && school_turn(e, k))
+        return *table_cos[(k + 18) % 24];
       if (simplify_sincosexp_pi && contains(e, cst_pi) &&
           is_linear_wrt(e, cst_pi, a, b, contextptr)) {
         if (is_zero(a)) {
@@ -2083,7 +2117,11 @@ static define_unary_function_eval3_index(32, __sin, &sin, D_at_sin, _sin_s);
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, tan(b, contextptr));
     int k;
-    if (!approx_mode(contextptr)) {
+    // In radians the exact-angle path requires pi. Retain the inverse
+    // function and oddness rules below for expressions like tan(atan(x)).
+    if (!approx_mode(contextptr) && (!angle_radian(contextptr) || contains(e, cst_pi))) {
+      if (angle_radian(contextptr) && school_turn(e, k))
+        return *table_tan[k % 12];
       if (is_multiple_of_pi_over_12(e, k, contextptr)) //grad
         return *table_tan[(k % 12)];
       if (is_multiple_of_pi_over_12(2 * e, k, contextptr)) //grad
@@ -2181,16 +2219,18 @@ static define_unary_function_eval3_index(36, __tan, &tan, D_at_tan, _tan_s);
     return -cst_i * ln(cst_i * x + sqrt(1 - x * x, contextptr), contextptr);
     // return cst_i*ln(sqrt(x*x-1,contextptr)+x,contextptr)+cst_pi_over_2;
   }
+  // normal() of these two fixed surds constructs two algebraic extensions.
+  // Their only change here is the order of the summands.
   gen * normal_sin_pi_12_ptr_() {
     static gen * ans = 0;
     if (!ans)
-      ans = new gen(normal(sin_pi_12, context0));
+      ans = new gen((-plus_sqrt2 + plus_sqrt6) / 4);
     return ans;
   }
   gen * normal_cos_pi_12_ptr_() {
     static gen * ans = 0;
     if (!ans)
-      ans = new gen(normal(cos_pi_12, context0));
+      ans = new gen((plus_sqrt2 + plus_sqrt6) / 4);
     return ans;
   }
   gen asin(const gen & e0, GIAC_CONTEXT) {
@@ -2213,10 +2253,6 @@ static define_unary_function_eval3_index(36, __tan, &tan, D_at_tan, _tan_s);
       return asin(get_double(e0._FLOAT_val),contextptr);
 #endif
     }
-#endif
-#ifndef VISUALC
-    gen * normal_sin_pi_12_ptr = normal_sin_pi_12_ptr_();
-    gen * normal_cos_pi_12_ptr = normal_cos_pi_12_ptr_();
 #endif
     gen e = frac_neg_out(e0, contextptr);
     if (e.type == _DOUBLE_) {
@@ -2274,7 +2310,7 @@ static define_unary_function_eval3_index(36, __tan, &tan, D_at_tan, _tan_s);
     }
     if (e == sin_pi_12
 #ifndef VISUALC
-        || e == *normal_sin_pi_12_ptr
+        || (e.type == _SYMB && e == *normal_sin_pi_12_ptr_())
 #endif
     ) {
       if (angle_radian(contextptr))
@@ -2287,7 +2323,7 @@ static define_unary_function_eval3_index(36, __tan, &tan, D_at_tan, _tan_s);
     }
     if (e == cos_pi_12
 #ifndef VISUALC
-        || e == *normal_cos_pi_12_ptr
+        || (e.type == _SYMB && e == *normal_cos_pi_12_ptr_())
 #endif
     ) {
       if (angle_radian(contextptr))
@@ -2529,12 +2565,11 @@ static define_unary_function_eval_taylor_index(38, __asin, &asin, D_at_asin, &ta
     if ((g.type == _SYMB) && (g._SYMBptr->sommet == at_asin))
       return symb_acos(e);
     if (angle_radian(contextptr))
-      return normal(cst_pi_over_2 - asin(e, contextptr), contextptr);
+      return normal(cst_pi_over_2 - g, contextptr);
     else if (angle_degree(contextptr))
-      return 90 - asin(e, contextptr);
-    //grad
+      return 90 - g;
     else
-      return 100 - asin(e, contextptr);
+      return 100 - g;
   }
   static gen d_acos(const gen & args, GIAC_CONTEXT) {
     gen g = -inv(recursive_normal(sqrt(1 - pow(args, 2), contextptr), contextptr), contextptr);
@@ -2634,6 +2669,11 @@ static define_unary_function_eval_taylor_index(40, __acos, &acos, D_at_acos, &ta
       return e;
     if (is_equal(e))
       return apply_to_equal(e, sinh, contextptr);
+    if (e.is_symb_of_sommet(at_ln)) {
+      gen s, c;
+      if (hyper_log_values(e, s, c, contextptr))
+        return s;
+    }
     gen a, b;
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, sinh(b, contextptr));
@@ -2713,6 +2753,11 @@ static define_unary_function_eval3_index(44, __sinh, &sinh, D_at_sinh, _sinh_s);
       return plus_inf;
     if (is_equal(e))
       return apply_to_equal(e, cosh, contextptr);
+    if (e.is_symb_of_sommet(at_ln)) {
+      gen s, c;
+      if (hyper_log_values(e, s, c, contextptr))
+        return c;
+    }
     gen a, b;
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, cosh(b, contextptr));
@@ -2772,7 +2817,7 @@ static define_unary_function_eval3_index(46, __cosh, &cosh, D_at_cosh, _cosh_s);
 #if 1
       if (e._CPLXptr->type == _REAL || e._CPLXptr->type == _FLOAT_) {
         gen g = exp(2 * e, contextptr);
-        return (g + 1) / (g - 1);
+        return (g - 1) / (g + 1);
       }
 #endif
     }
@@ -2790,6 +2835,11 @@ static define_unary_function_eval3_index(46, __cosh, &cosh, D_at_cosh, _cosh_s);
       return -1;
     if (is_equal(e))
       return apply_to_equal(e, tanh, contextptr);
+    if (e.is_symb_of_sommet(at_ln)) {
+      gen s, c;
+      if (hyper_log_values(e, s, c, contextptr))
+        return s / c;
+    }
     gen a, b;
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, tanh(b, contextptr));
@@ -7443,9 +7493,13 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
     gen b = double_is_int(b_orig, contextptr);
     if (a.type != _INT_ || b.type != _INT_)
       return Gamma(a + 1, contextptr) / Gamma(b + 1, contextptr) / Gamma(a - b + 1, contextptr);
-    if (a.val < 0 || b.val < 0) {
-      *logptr(contextptr) << "comb with negative argument " << a << "," << b << endl;
-      //return gensizeerr(contextptr);
+    if (b.val < 0)
+      return gensizeerr(contextptr);
+    if (a.val < 0) {
+      // C(-n,k) = (-1)^k C(n+k-1,k), including INT32_MIN.
+      unsigned top = 0u - unsigned(a.val) + unsigned(b.val) - 1u;
+      gen result = comb(top, unsigned(b.val));
+      return (b.val & 1) ? -result : result;
     }
     return comb((unsigned long int)a.val, (unsigned long int)b.val);
   }
@@ -7459,17 +7513,8 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
     vecteur & v = *args._VECTptr;
     if (v.front().type != _INT_ || v.back().type != _INT_)
       return comb(v.front(), v.back(), contextptr);
-    if (v.front().val < 0) {
-      int n = v.front().val;
-      int k = v.back().val;
-      if (k < 0)
-        return gensizeerr(contextptr);
-      gen res = 1;
-      for (int i = 0; i < k; ++i) {
-        res = (n - i) * res;
-      }
-      return res / factorial(k);
-    }
+    if (v.front().val < 0 || v.back().val < 0)
+      return comb(v.front(), v.back(), contextptr);
     if (v.front().val < v.back().val)
       return zero;
     return comb((unsigned long int)v.front().val, (unsigned long int)v.back().val);
@@ -7481,6 +7526,8 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
   gen perm(const gen & a, const gen & b) {
     if (a.type != _INT_ || b.type != _INT_)
       return symbolic(at_perm, makesequence(a, b));
+    if (a.val < 0 || b.val < 0)
+      return undef;
     return perm((unsigned long int)a.val, (unsigned long int)b.val);
   }
   gen _perm(const gen & args, GIAC_CONTEXT) {
@@ -7493,12 +7540,7 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
     if ((args._VECTptr->front().type != _INT_) || (args._VECTptr->back().type != _INT_))
       return _factorial(args._VECTptr->front(), contextptr) /
              _factorial(args._VECTptr->front() - args._VECTptr->back(), contextptr);
-    if (args._VECTptr->front().val < args._VECTptr->back().val)
-      return zero;
-    if (args._VECTptr->front().val < 0)
-      return undef;
-    return perm((unsigned long int)args._VECTptr->front().val,
-                (unsigned long int)args._VECTptr->back().val);
+    return perm(args._VECTptr->front(), args._VECTptr->back());
   }
   static const char _perm_s[] = "perm";
   static define_unary_function_eval(__perm, &_perm, _perm_s);
@@ -7536,35 +7578,30 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
     return symbolic(at_image, a);
   }
   gen _evalf(const gen & a, int ndigits, GIAC_CONTEXT) {
-    int save_decimal_digits = bf_global_prec; // decimal_digits(contextptr);
+    // Sign tests and solvers also use this overload for temporary precision.
+    // A subsequent decimal literal must still be parsed with the caller's Digits.
+    const int saved_digits = decimal_digits(contextptr);
+    const size_t saved_precision = bf_global_prec;
+    ;
 #ifndef HAVE_LIBMPFR
     if (ndigits > 14)
       return gensizeerr(gettext("Longfloat library not available"));
 #endif
+    if (ndigits < -BUFFER_SIZE || ndigits > BUFFER_SIZE)
+      return gensizeerr(contextptr);
     set_decimal_digits(ndigits, contextptr);
-    //bf_global_prec=(int(std::ceil(3.3219280948873623*giacmax(absint(ndigits),1)))+31)/32*32;
+#ifdef BF2GMP_H
+    size_t requested = ((digits2bits(decimal_digits(contextptr)) + 31) / 32) * 32;
+    if (requested > bf_global_prec)
+      bf_global_prec = requested;
+#endif
     gen res = a.evalf(1, contextptr);
     if (res.type == _CPLX)
       res = accurate_evalf(res, digits2bits(ndigits));
-#if 0
-    if (ndigits<=14 && calc_mode(contextptr)==1 && (res.type==_DOUBLE_ || res.type==_CPLX)){
-      int decal=0;
-      decal=int(std::floor(std::log10(abs(res,contextptr)._DOUBLE_val)));
-      res=res*pow(10,ndigits-decal-1,contextptr);
-      res=_floor(re(res,contextptr)+.5,contextptr)+cst_i*_floor(im(res,contextptr)+.5,contextptr);
-      res=evalf(res,1,contextptr)*pow(10,decal+1-ndigits,contextptr);
-    }
-    else {
-      if (ndigits<=14 && !is_undef(res)){
-	res=_round(makesequence(res,ndigits),contextptr);
-      }
-    }
-#else
     if (ndigits <= 14 && !is_undef(res))
       res = gen(res.print(contextptr), contextptr);
-#endif
-    // set_decimal_digits(save_decimal_digits,contextptr);
-    bf_global_prec = save_decimal_digits;
+    decimal_digits(saved_digits, contextptr);
+    bf_global_prec = saved_precision;
     return res;
   }
 

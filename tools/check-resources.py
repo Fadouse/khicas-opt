@@ -3,6 +3,7 @@
 
 import argparse, hashlib, json, re
 from pathlib import Path
+from repository import verify_pair
 
 ROOT = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser(description=__doc__)
@@ -10,6 +11,7 @@ p.add_argument("--build-dir", type=Path, default=ROOT / ".build/optimized")
 p.add_argument("--report", type=Path, required=True)
 a = p.parse_args()
 d = a.build_dir
+verify_pair(d)
 mapping = (d / "khicasen.map").read_text()
 regions = {
     name: (int(origin, 16), int(size, 16))
@@ -176,7 +178,9 @@ det_hits = re.findall(
 )
 assert len(det_hits) == 1, "The actual determinant entry must be linked once"
 frames = []
-for path in d.glob("*.su"):
+for path in sorted(d.glob("*.su")):
+    if path.name.startswith("vm-"):
+        continue
     for line in path.read_text().splitlines():
         parts = line.rsplit("\t", 2)
         if len(parts) == 3 and parts[1].isdigit():
@@ -240,6 +244,13 @@ report = {
         if any(
             name + "(" in r["function"]
             for name in (
+                "console_menu",
+                "simplify_matrix",
+                "simplify_special_core",
+                "exact_lesson",
+                "school_steps",
+                "small_int_determinant",
+                "affine_inverse_square",
                 "_integrate_",
                 "intgab",
                 "intgab_r",
@@ -295,6 +306,27 @@ report = {
             "logarithmic_span.h",
             "elliptic_first.h",
             "ksymbolic.cc",
+            "input_parser.cc",
+            "kgen.cc",
+            "gen.h",
+            "kglobal.cc",
+            "ysym2poly.cc",
+            "zlin.cc",
+            "zschool.cc",
+            "zhyper.cc",
+            "hyper.h",
+            "simplify.h",
+            "matrix.h",
+            "scalar.h",
+            "logsum.h",
+            "circular.cc",
+            "memory.c",
+            "console.cc",
+            "graphicsProvider.cpp",
+            "raster_line.h",
+            "part.h",
+            "stamp-part.py",
+            *sorted(path.name for path in d.glob("school_*.inc")),
         )
         if (d / name).exists()
     },

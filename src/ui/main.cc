@@ -1080,9 +1080,11 @@ int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * sh
     int ret = GetKeyWait_OS(&col, &row, waitforkey ? 2 : 1, timeout_delay /*timeout_period*/,
                             1 /* 0: handle menu key*/, &keycode);
     // ret==0 : no key available, ret==1 key available, ret==2 timeout
-    if (ret == 0)
+    if (ret != 1 && ret != 2) {
+      *keyptr = 0;
       return -1;
-    if (!shiftstate && (col == 4 && row == 9)) {
+    }
+    if (ret == 1 && !shiftstate && (col == 4 && row == 9)) {
       MENU_save();
       set_menu_timer();
       GetKey(keyptr);
@@ -1233,6 +1235,8 @@ int ck_getkey(int * keyptr) {
   return in_ckgetkey(keyptr, 1, 0, 0, 0, 12345); /* wait for key */
 }
 
+#include "part.h"
+
 // check integrity of RAM and reload it if required
 unsigned ram2Msize = 0;
 
@@ -1241,25 +1245,16 @@ int chk_ram2M(const char * filename, int reload) {
   bool is_emulator = *(volatile uint32_t *)0xff000044 == 0x00000000;
   //bool is_emulator = !memcmp((void *)0xa001ffd0, "\xff\xff\xff\xff\xff\xff\xff\xff", 8);
   // emulator address 0x88200000, calculator address 0xac200000
-  unsigned ram2Maddr, ram2Mendaddr;
-  if (is_emulator)
-    ram2Maddr = 0x88200000;
-  else
-    ram2Maddr = 0xac200000;
-  ram2Mendaddr = ram2Maddr + ram2Msize;
-  unsigned *ram2M = (unsigned *)ram2Maddr, *ram2Mend = (unsigned *)ram2Mendaddr;
-  const unsigned chkinit = 0x12345678;
-  unsigned chk = chkinit, *ptr;
+  unsigned * ram2M = (unsigned *)(is_emulator ? 0x88200000u : 0xac200000u);
   if (ram2Msize && reload < 2) {
-    for (ptr = ram2M; ptr < ram2Mend; ptr += 4) {
-      chk ^= (ptr[0] ^ ptr[1] ^ ptr[2] ^ ptr[3]);
-    }
-    if (chk == *ptr)
-      return 1; // proba to return true with corruption is tiny, about 1/4e9
+    if (valid_part_size(ram2Msize) && valid_part(ram2M, ram2Msize))
+      return 1;
     if (!reload)
       return 0;
   }
   // load ram part, filename="khicas.882" or "khicas.ac2"
+  if (!filename || strlen(filename) > MAX_FILENAME_SIZE)
+    return -1;
   int nchar = strlen(filename);
   if (nchar < 5 || filename[nchar - 4] != '.' || filename[nchar - 1] != '2')
     return -1;
@@ -1276,22 +1271,16 @@ int chk_ram2M(const char * filename, int reload) {
   if (hf < 0)
     return -2; // nothing to load
   int size = Bfile_GetFileSize_OS(hf);
-  if (size > 3 * 1024 * 1024 - 4 || Bfile_ReadFile_OS(hf, ram2M, size, 0) != size) {
+  ram2Msize = 0;
+  if (!valid_part_size(size)) {
     Bfile_CloseFile_OS(hf);
     return -3;
   }
-  ram2Msize = 4 * ((size + 3) / 4);
-  ram2Mendaddr = ram2Maddr + ram2Msize;
-  ram2Mend = (unsigned *)ram2Mendaddr;
+  int bytes = Bfile_ReadFile_OS(hf, ram2M, size, 0);
   Bfile_CloseFile_OS(hf);
-  // wait a little?
-  // wait_1ms(100);
-  // compute chksum
-  chk = chkinit;
-  for (ptr = ram2M; ptr < ram2Mend; ptr += 4) {
-    chk ^= (ptr[0] ^ ptr[1] ^ ptr[2] ^ ptr[3]);
-  }
-  *ptr = chk; // save chksum
+  if (bytes != size || !valid_part(ram2M, size))
+    return -4;
+  ram2Msize = size;
   return 1;
 }
 
@@ -1656,32 +1645,11 @@ int main1() {
 #endif                                      // GINT_MALLOC
   int errcode = chk_ram2M(ram_filename, 2); // 2=force reload
   if (errcode <= 0) {
-    char buf[] = "khicas90.ac2 err=0";
-    buf[6] = ram_filename[13]; // \fls0\emucas90
-    if (buf[6] == '0')
-      buf[6] = ram_filename[12]; // \fls0\excas90
-    if (is_emulator) {
-      buf[9] = buf[10] = '8';
-    }
-    buf[strlen(buf) - 1] = '0' - errcode;
-    print_msg12("Fatal: unable to load ram part", buf);
+    print_msg12("KhiCAS: missing or bad CAS file",
+                is_emulator ? "Copy matching .g3a + .882" : "Copy matching .g3a + .ac2");
     int key;
     for (;;)
       GetKey(&key);
-    return 0;
-  }
-  errcode = chk_ram2M(ram_filename, false);
-  if (errcode <= 0) {
-    char buf[] = "khicas.ac2 err=0";
-    if (is_emulator) {
-      buf[7] = buf[8] = '8';
-    }
-    buf[strlen(buf) - 1] = '0' - errcode;
-    print_msg12("Fatal: unable to check ram part", buf);
-    int key;
-    for (;;)
-      GetKey(&key);
-    return 0;
   }
   // confirm("main","1.5");
   // overclock disabled on khicas50
@@ -1715,8 +1683,14 @@ int main1() {
   //{ char buf[2]={0,0}; buf[0]='0'+cpu_speed; print_msg12("CPU speed (0 unknown, 1-5)",buf); int key; GetKey(&key); }
 #ifdef BF2GMP
   // initialize context
-  bf_ctx_ptr = (bf_context_t *)malloc(sizeof(bf_context_t));
-  bf_context_init(bf_ctx_ptr, my_bf_realloc, NULL);
+  bf_ctx_ptr = malloc(sizeof(bf_context_t));
+  if (!bf_ctx_ptr) {
+    print_msg12("Memory full", "Press MENU to leave");
+    int key;
+    for (;;)
+      GetKey(&key);
+  }
+  bf_context_init((bf_context_t *)bf_ctx_ptr, my_bf_realloc, NULL);
 
 #endif
   //confirm("main","2");
@@ -2562,19 +2536,47 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
               args = makesequence(args, key == KEY_CHAR_CUBEROOT ? 3 : 4);
             if (op == at_subst)
               args = makesequence(args, giac::symb_equal(vx_var, 0));
-            unary_function_ptr immediate_op[] = {
-                *at_eval,       *at_evalf,     *at_evalc,          *at_regrouper, *at_simplify,
-                *at_normal,     *at_ratnormal, *at_factor,         *at_cfactor,   *at_partfrac,
-                *at_cpartfrac,  *at_expand,    *at_canonical_form, *at_exp2trig,  *at_trig2exp,
-                *at_sincos,     *at_lin,       *at_tlin,           *at_tcollect,  *at_texpand,
-                *at_trigexpand, *at_trigcos,   *at_trigsin,        *at_trigtan,   *at_halftan};
+            unary_function_ptr immediate_op[] = {*at_eval,
+                                                 *at_evalf,
+                                                 *at_evalc,
+                                                 *at_regrouper,
+                                                 *at_simplify,
+                                                 *at_normal,
+                                                 *at_ratnormal,
+                                                 *at_factor,
+                                                 *at_cfactor,
+                                                 *at_partfrac,
+                                                 *at_cpartfrac,
+                                                 *at_expand,
+                                                 *at_canonical_form,
+                                                 *at_exp2trig,
+                                                 *at_trig2exp,
+                                                 *at_sincos,
+                                                 *at_lin,
+                                                 *at_tlin,
+                                                 *at_tcollect,
+                                                 *at_texpand,
+                                                 *at_trigexpand,
+                                                 *at_trigcos,
+                                                 *at_trigsin,
+                                                 *at_trigtan,
+                                                 *at_halftan,
+                                                 0};
             if (equalposcomp(immediate_op, *op._FUNCptr)) {
+              if (get_free_memory() < 8192) {
+                confirm(lang ? "Memoire remplie!" : "Memory full", "F1/F6: ok", true);
+                continue;
+              }
+              int saved = execution_in_progress;
+              execution_in_progress = 1;
               set_abort();
               tmp = (*op._FUNCptr)(args, contextptr);
               clear_abort();
-              esc_flag = 0;
-              ctrl_c = false;
-              kbd_interrupted = interrupted = false;
+              execution_in_progress = saved;
+              bool cancelled = esc_flag || ctrl_c || interrupted || kbd_interrupted;
+              esc_flag = ctrl_c = kbd_interrupted = interrupted = 0;
+              if (cancelled)
+                continue; // keep the original equation and selection
             } else
               tmp = symbolic(*op._FUNCptr, args);
             //cout << "sel " << value._EQWptr->g << " " << tmp << " " << goto_sel << endl;
@@ -2705,9 +2707,9 @@ void do_run(const char * s, gen & g, gen & ge) {
   kbd_interrupted = interrupted = false;
   if (!contextptr)
     contextptr = new giac::context;
-  int S = strlen(s);
-  char buf[S + 1];
-  buf[S] = 0;
+  // A script can be up to 64 KiB. Avoid a second full copy on the stack.
+  string buf(s);
+  int S = buf.size();
   for (int i = 0; i < S; ++i) {
     char c = s[i];
     if (c == 0x1e || c == char(0x9c))
@@ -2722,12 +2724,13 @@ void do_run(const char * s, gen & g, gen & ge) {
   g = gen(buf, contextptr);
   //Console_Output(g.print(contextptr).c_str()); return ;
   giac::freeze = false;
+  int saved = execution_in_progress;
   execution_in_progress = 1;
   giac::set_abort();
   ge = eval(equaltosto(g, contextptr), 1, contextptr);
   giac::clear_abort();
-  execution_in_progress = 0;
-  if (esc_flag || ctrl_c) {
+  execution_in_progress = saved;
+  if (esc_flag || ctrl_c || interrupted || kbd_interrupted) {
     while (confirm("Interrupted", "F1/F6: ok", true) == -1)
       ; // insure ON has been removed from keyboard buffer
     ge = string2gen("Interrupted", false);
@@ -2745,7 +2748,7 @@ void do_run(const char * s, gen & g, gen & ge) {
     gen g = select_var();
     if (g.type == _IDNT)
       _purge(g, contextptr);
-    else
+    else if (do_confirm("Clear all variables?"))
       _restart(0, contextptr);
     if (cpu_speed > 0)
       clock_set_speed(cpu_speed);
@@ -2909,9 +2912,9 @@ void check_do_graph(giac::gen & ge, const giac::gen & gs, int do_logo_graph_eqw,
 }
 
 char * c_load_script(const char * filename) {
-  if (inexammode || !filename || strlen(filename) > MAX_FILENAME_SIZE - 16)
+  if (inexammode || !filename || !*filename || strlen(filename) > MAX_FILENAME_SIZE)
     return 0;
-  if (filename && filename[0] != '\\') {
+  if (filename[0] != '\\') {
     // print_msg12("Adding \\\\fls0\\",filename);int key; ck_getkey(&key);
     char file[strlen(filename) + 16] = "\\\\fls0\\";
     strcat(file, filename);
@@ -2927,28 +2930,24 @@ char * c_load_script(const char * filename) {
   int size = Bfile_GetFileSize_OS(hFile);
   // File exists and has size 'size'
   // Read file into a buffer
-  if ((unsigned int)size > MAX_TEXTVIEWER_FILESIZE) {
+  if (size < 0 || (unsigned int)size > MAX_TEXTVIEWER_FILESIZE) {
     Bfile_CloseFile_OS(hFile);
-    puts("Stop: script too big");
+    if (size >= 0)
+      puts("Stop: script too big");
     return 0; //file too big, return
   }
-  unsigned char * asrc = (unsigned char *)malloc(size * sizeof(unsigned char) +
-                                                 5); // 5 more bytes to make sure it fits...
+  unsigned char * asrc = (unsigned char *)malloc(size + 5);
   if (!asrc) {
     Bfile_CloseFile_OS(hFile);
     return 0;
   }
-  memset(
-      asrc, 0,
-      size +
-          5); //alloca does not clear the allocated space. Make sure the string is null-terminated this way.
   int rsize = Bfile_ReadFile_OS(hFile, asrc, size, 0);
-  Bfile_CloseFile_OS(hFile); //we got file contents, close it
+  Bfile_CloseFile_OS(hFile);
   if (rsize != size) {
     free(asrc);
     return 0;
   }
-  asrc[rsize] = '\0';
+  memset(asrc + size, 0, 5);
   return (char *)asrc;
 }
 
@@ -2962,46 +2961,20 @@ int load_script(const char * filename, ustl::string & s) {
 }
 
 int run_script(const char * filename) {
-  // returns 1 if script was run, 0 otherwise
-  unsigned short pFile[MAX_FILENAME_SIZE + 1];
-  Bfile_StrToName_ncpy(pFile, (const unsigned char *)filename, strlen(filename) + 1);
-  int hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-  if (hFile < 0)
+  char * asrc = c_load_script(filename);
+  if (!asrc)
     return 0;
-  // Check for file existence
-  if (hFile >= 0) // Check if it opened
-  {
-    // Returned no error, file exists, open it
-    int size = Bfile_GetFileSize_OS(hFile);
-    // File exists and has size 'size'
-    // Read file into a buffer
-    if ((unsigned int)size > MAX_TEXTVIEWER_FILESIZE) {
-      Bfile_CloseFile_OS(hFile);
-      puts("Stop: script too big");
-      return 0; //file too big, return
-    }
-    unsigned char * asrc = (unsigned char *)alloca(size * sizeof(unsigned char) +
-                                                   5); // 5 more bytes to make sure it fits...
-    memset(
-        asrc, 0,
-        size +
-            5); //alloca does not clear the allocated space. Make sure the string is null-terminated this way.
-    int rsize = Bfile_ReadFile_OS(hFile, asrc, size, 0);
-    Bfile_CloseFile_OS(hFile); //we got file contents, close it
-    asrc[rsize] = '\0';
-    execution_in_progress = 1;
-    run((char *)asrc);
-    execution_in_progress = 0;
-    if (asrc[0] == '#' || (asrc[0] == 'd' && asrc[1] == 'e' && asrc[2] == 'f' && asrc[3] == ' '))
-      return 2;
-    if ((asrc[0] == '/' && asrc[1] == '/') ||
-        (rsize > 8 && asrc[0] == 'f' && (asrc[1] == 'o' || asrc[1] == 'u') && asrc[2] == 'n' &&
-         asrc[3] == 'c' && asrc[4] == 't' && asrc[5] == 'i' && asrc[6] == 'o' && asrc[7] == 'n' &&
-         asrc[8] == ' '))
-      return 3;
-    return 1;
-  }
-  return 0;
+  int kind = 1;
+  if (*asrc == '#' || !strncmp(asrc, "def ", 4))
+    kind = 2;
+  else if (!strncmp(asrc, "//", 2) || !strncmp(asrc, "function ", 9))
+    kind = 3;
+  int saved = execution_in_progress;
+  execution_in_progress = 1;
+  run(asrc);
+  execution_in_progress = saved;
+  free(asrc);
+  return kind;
 }
 
 int get_set_session_setting(int value) {

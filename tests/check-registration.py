@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Protect sorted target lookup tables and existing command aliases."""
 
-from repository import source_path
+from repository import UPSTREAM, source_path
 from pathlib import Path
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM = "upstream/khicas-2026-07-31"
 COMMANDS = {
     "cart2param",
     "param2cart",
@@ -16,7 +15,16 @@ COMMANDS = {
     "polar2param",
     "param2polar",
 }
-ADDITIONS = COMMANDS | {"Li2", "EllipticF"}
+ADDITIONS = {name: name for name in COMMANDS | {
+    "Li2", "EllipticF", "intsteps", "sech", "csch", "coth", "perm", "expand",
+    "quartile1", "quartile3", "snedecor_cdf", "ai",
+}}
+ADDITIONS.update({
+    "arccos": "acos", "arcosh": "acosh", "arcsin": "asin", "arctan": "atan",
+    "arsinh": "asinh", "artanh": "atanh", "bisector": "bissectrice",
+    "cosec": "csc", "cosech": "csch", "nCr": "comb", "nPr": "perm",
+    "polyhedron": "polyedre",
+})
 
 
 def table(names, pointers, release):
@@ -50,7 +58,9 @@ for release in (False, True):
         table(*original, release)
     ), "Existing command metadata/aliases changed"
     for command in ADDITIONS:
-        assert [row[2] for row in rows if row[0] == command] == [f"at_{command},"]
+        assert [row[2] for row in rows if row[0] == command] == [f"at_{ADDITIONS[command]},"]
+    for command in ("ai", "intsteps"):
+        assert (command, ",1,0,9,13},", f"at_{command},") in rows
     print(f"PASS: {len(rows)} command mappings, RELEASE={release}")
 for command in COMMANDS:
     assert f"* const at_{command};" in (source_path("static_extern.h")).read_text()

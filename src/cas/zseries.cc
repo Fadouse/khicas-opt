@@ -527,7 +527,8 @@ namespace giac {
     int m = MAXS, M = -MAXS, N = itend - it;
     final_seq.reserve(N);
 #ifdef FXCG
-    if (N < MAXS) {
+    if (N > 0 && N < MAXS) {
+      m = M = it->exponent.type == _INT_ ? it->exponent.val : 0;
       for (; it != itend; ++it) {
         if (it->exponent.type != _INT_)
           break;
@@ -537,14 +538,16 @@ namespace giac {
         if (cur > M)
           M = cur;
       }
-      if (it == itend) {
-        gen tab[M - m + 1];
-        memset(tab, sizeof(tab), 0);
+      // Sparse series may have few terms separated by millions of powers.
+      // Bound the actual span and avoid a stack allocation based on user input.
+      if (it == itend && unsigned(M) - unsigned(m) < MAXS) {
+        vecteur tab(M - m + 1, zero);
         for (it = new_seq.begin(); it != itend; ++it) {
           tab[it->exponent.val - m] += it->coeff;
         }
-        for (int i = m; i <= M; ++i) {
-          gen res = tab[i - m];
+        for (unsigned offset = 0; offset < tab.size(); ++offset) {
+          int i = m + int(offset);
+          gen res = tab[offset];
           if (is_zero(res))
             continue;
           if (is_undef(res)) {

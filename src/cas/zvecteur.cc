@@ -1359,6 +1359,8 @@ inline int smod(int a, int b, int c, int m) {
       return b;
     if (a.empty())
       return b;
+    if (b.empty())
+      return a;
     vecteur v(a);
     vecteur::const_iterator it = b.begin(), itend = b.end();
     if ((itend - it) > std::log(double(a.size()))) {
@@ -3431,7 +3433,7 @@ inline int smod(int a, int b, int c, int m) {
       return;
     }
     if (!ckmatrix(a, true, ckundef)) {
-      res = vecteur(1, vecteur(ncolres, gensizeerr("Unable to transpose")));
+      res = vecteur(1, vecteur(1, gensizeerr("Unable to transpose")));
       return;
     }
     vecteur::const_iterator it = a.begin(), itend = a.end();
@@ -4925,7 +4927,11 @@ inline int smod(int a, int b, int c, int m) {
     return (c - z) / double(c);
   }
 
+#include "matrix.h"
+
   void mmult(const matrice & a_, const matrice & b, matrice & res) {
+    if (small_int_product(a_, b, res))
+      return;
     matrice btran;
     if (debug_infolevel > 2)
       CERR << CLOCK() * 1e-6 << " mmult begin" << '\n';
@@ -4958,15 +4964,20 @@ inline int smod(int a, int b, int c, int m) {
     if (debug_infolevel > 2)
       CERR << CLOCK() * 1e-6 << " find lcm deno" << '\n';
     matrice a(a_);
+    bool scaled = false;
     vecteur adeno(a.size(), 1), bdeno(btran.size(), 1);
     for (unsigned i = 0; i < a.size(); ++i) {
-      a[i] = *a[i]._VECTptr;
-      if (fracvect(*a[i]._VECTptr))
+      if (fracvect(*a[i]._VECTptr) && !is_integer_vecteur(*a[i]._VECTptr)) {
+        a[i] = *a[i]._VECTptr;
         lcmdeno(*a[i]._VECTptr, adeno[i], context0);
+        scaled = true;
+      }
     }
     for (unsigned i = 0; i < btran.size(); ++i) {
-      if (fracvect(*btran[i]._VECTptr))
+      if (fracvect(*btran[i]._VECTptr) && !is_integer_vecteur(*btran[i]._VECTptr)) {
         lcmdeno(*btran[i]._VECTptr, bdeno[i], context0);
+        scaled = true;
+      }
     }
     if (debug_infolevel > 2)
       CERR << CLOCK() * 1e-6 << " lcm deno done" << '\n';
@@ -5035,6 +5046,8 @@ inline int smod(int a, int b, int c, int m) {
         }
       } // end sparse matrices
     } // end #endif else
+    if (!scaled || ctrl_c || interrupted)
+      return;
     for (unsigned i = 0; i < adeno.size(); ++i) {
       vecteur & v = *res[i]._VECTptr;
       for (unsigned j = 0; j < bdeno.size(); ++j) {
@@ -11172,7 +11185,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         return false;
       vecteur v = *a_orig._VECTptr;
       int s = int(v.size());
-      if (s <= 3 && v[0].is_symb_of_sommet(at_pnt)) {
+      if (s > 0 && s <= 3 && v[0].is_symb_of_sommet(at_pnt)) {
         for (int i = 0; i < s; ++i) {
           v[i] = remove_at_pnt(v[i]);
           if (v[i].subtype == _VECTOR__VECT && v[i]._VECTptr->size() == 2)
@@ -11240,10 +11253,13 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     if (!mrref(a, res, pivots, det, 0, int(a.size()), 0, ncols,
                /* fullreduction */ 1, 0, convert_internal, algorithm, 0, contextptr))
       return gendimerr(contextptr);
+    if (res.empty() || is_undef(res))
+      return res;
     if (!keep_pivot) {
       mdividebypivot(res, ncols, contextptr);
     }
-    if (res.front().type == _VECT && res.front()._VECTptr->front().type == _MOD)
+    if (res.front().type == _VECT && !res.front()._VECTptr->empty() &&
+        res.front()._VECTptr->front().type == _MOD)
       return res;
     return ratnormal(res, contextptr);
   }
@@ -11419,21 +11435,38 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     if (f.type == _USER)
       f = symbolic(at_rand, f);
     n = giacmax(1, n);
-    if (n > LIST_SIZE_LIMIT)
-      setstabilityerr();
-    res.reserve(n);
+    if (n > LIST_SIZE_LIMIT || res.size() > unsigned(LIST_SIZE_LIMIT - n)) {
+      res = vecteur(1, gensizeerr(contextptr));
+      return;
+    }
     if (f.type != _MOD && f.type != _USER && is_zero(f, contextptr)) {
+      // rand_max2+1 is a power of two. 200*r fits exactly in 53 bits.
+      // The old expression truncates *after* centering, including negatives.
+      if (rand_max2 == INT32_MAX && randrange == 100.0) {
+        unsigned offset = res.size();
+        res.resize(offset + n);
+        for (int i = 0; i < n; ++i) {
+          ulonglong product = 200u * ulonglong(giac_rand(contextptr));
+          int value = int(product >> 31) - 100;
+          if (value < 0 && (unsigned(product) & 0x7fffffffu))
+            ++value;
+          res[offset + i].val = value;
+        }
+        return;
+      }
+      res.reserve(res.size() + n);
       for (int i = 0; i < n; ++i) {
         res.push_back((int)(2 * randrange * giac_rand(contextptr) / (rand_max2 + 1.0) - randrange));
       }
       return;
     }
+    res.reserve(res.size() + n);
     if (is_integer(f)) {
       if (f.type == _INT_) {
         int t = f.val;
         if (t < 0) {
           for (int i = 0; i < n; ++i)
-            res.push_back((int)(2 * t * (giac_rand(contextptr) / (rand_max2 + 1.0)) - t));
+            res.push_back((int)(2.0 * t * (giac_rand(contextptr) / (rand_max2 + 1.0)) - t));
           return;
         }
 #if 0
@@ -11843,14 +11876,29 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     n = giacmax(1, n);
     m = giacmax(1, m);
     if (longlong(n) * m > LIST_SIZE_LIMIT)
-      setstabilityerr();
+      return vecteur(1, gensizeerr(contextptr));
     matrice res;
     res.reserve(n);
     for (int i = 0; i < n; ++i) {
-      res.push_back(vecteur(0));
+      if (ctrl_c || interrupted)
+        return vecteur(1, gensizeerr(contextptr));
+      res.push_back(new_ref_vecteur(0));
       vranm(m, f, *res[i]._VECTptr, contextptr);
     }
     return res;
+  }
+
+  // A 32-bit interval and a 31-bit sample fit exactly in the product.
+  // Subtract in wide arithmetic before converting the positive span.
+  static void fill_random_interval(vecteur & row, int n, int a, int b, GIAC_CONTEXT) {
+    ulonglong span = ulonglong(longlong(b) - a + 1);
+    row.resize(n);
+    for (int k = 0; k < n; ++k) {
+      unsigned r = giac_rand(contextptr);
+      longlong offset = rand_max2 == INT32_MAX ? longlong((span * r) >> 31)
+                                               : longlong((span * r) / (unsigned(rand_max2) + 1u));
+      row[k] = gen(a + offset);
+    }
   }
 
   gen _ranm(const gen & e, GIAC_CONTEXT) {
@@ -11859,8 +11907,12 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     int n = 0, m = 0;
     switch (e.type) {
     case _INT_:
+      if (e.val < 0 || e.val > LIST_SIZE_LIMIT)
+        return gensizeerr(contextptr);
       return vranm(e.val, zero, contextptr);
     case _DOUBLE_:
+      if (!(e._DOUBLE_val >= 0 && e._DOUBLE_val <= LIST_SIZE_LIMIT))
+        return gensizeerr(contextptr);
       return vranm(int(e._DOUBLE_val), zero, contextptr);
     case _VECT:
       if (e._VECTptr->size() == 1)
@@ -11869,7 +11921,8 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         if (e._VECTptr->front().type == _INT_)
           n = e._VECTptr->front().val;
         else {
-          if (e._VECTptr->front().type == _DOUBLE_)
+          if (e._VECTptr->front().type == _DOUBLE_ && e._VECTptr->front()._DOUBLE_val >= 0 &&
+              e._VECTptr->front()._DOUBLE_val <= LIST_SIZE_LIMIT)
             n = int(e._VECTptr->front()._DOUBLE_val);
           else
             return gensizeerr(contextptr);
@@ -11877,11 +11930,16 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         if ((*e._VECTptr)[1].type == _INT_)
           m = (*e._VECTptr)[1].val;
         else {
-          if ((*e._VECTptr)[1].type == _DOUBLE_)
-            m = int((*e._VECTptr)[1]._DOUBLE_val);
-          else
+          if ((*e._VECTptr)[1].type == _DOUBLE_) {
+            double width = (*e._VECTptr)[1]._DOUBLE_val;
+            if (!(width >= 0 && width <= LIST_SIZE_LIMIT))
+              return gensizeerr(contextptr);
+            m = int(width);
+          } else
             return _randvector(e, contextptr); // try vector instead of gensizeerr(contextptr);
         }
+        if (n < 0 || m < 0 || longlong(giacmax(1, n)) * giacmax(1, m) > LIST_SIZE_LIMIT)
+          return gensizeerr(contextptr);
         if (e._VECTptr->size() == 3)
           return gen(mranm(n, m, e._VECTptr->back(), contextptr), _MATRIX__VECT);
         if (e._VECTptr->size() == 4) {
@@ -11889,14 +11947,15 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           if (loi.type == _INT_ && e._VECTptr->back().type == _INT_) {
             // random integer vector in interval
             int a = loi.val, b = e._VECTptr->back().val;
-            matrice M(n);
+            if (a > b)
+              return gensizeerr(contextptr);
+            matrice M;
+            M.reserve(n);
             for (int j = 0; j < n; ++j) {
-              gen res = vecteur(m);
-              for (int k = 0; k < m; ++k) {
-                (*res._VECTptr)[k] =
-                    (a + int((b - a + 1) * (giac_rand(contextptr) / (rand_max2 + 1.0))));
-              }
-              M[j] = res;
+              if (ctrl_c || interrupted)
+                return gensizeerr(contextptr);
+              M.push_back(new_ref_vecteur(0));
+              fill_random_interval(*M.back()._VECTptr, m, a, b, contextptr);
             }
             return gen(M, _MATRIX__VECT);
           }
@@ -11940,8 +11999,12 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     int n = 0;
     switch (e.type) {
     case _INT_:
+      if (e.val < 0 || e.val > LIST_SIZE_LIMIT)
+        return gensizeerr(contextptr);
       return vranm(e.val, zero, contextptr);
     case _DOUBLE_:
+      if (!(e._DOUBLE_val >= 0 && e._DOUBLE_val <= LIST_SIZE_LIMIT))
+        return gensizeerr(contextptr);
       return vranm(int(e._DOUBLE_val), zero, contextptr);
     case _VECT:
       if (e._VECTptr->size() == 1)
@@ -11950,11 +12013,14 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         if (e._VECTptr->front().type == _INT_)
           n = e._VECTptr->front().val;
         else {
-          if (e._VECTptr->front().type == _DOUBLE_)
+          if (e._VECTptr->front().type == _DOUBLE_ && e._VECTptr->front()._DOUBLE_val >= 0 &&
+              e._VECTptr->front()._DOUBLE_val <= LIST_SIZE_LIMIT)
             n = int(e._VECTptr->front()._DOUBLE_val);
           else
             return gensizeerr(contextptr);
         }
+        if (n < 0 || n > LIST_SIZE_LIMIT)
+          return gensizeerr(contextptr);
         gen loi = (*e._VECTptr)[1];
         if (loi == at_uniform)
           loi = at_uniformd;
@@ -11963,11 +12029,9 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           if (loi.type == _INT_ && e._VECTptr->back().type == _INT_) {
             // random integer vector in interval
             int a = loi.val, b = e._VECTptr->back().val;
-            res._VECTptr->reserve(n);
-            for (int j = 0; j < n; ++j) {
-              res._VECTptr->push_back(
-                  a + int((b - a + 1) * (giac_rand(contextptr) / (rand_max2 + 1.0))));
-            }
+            if (a > b)
+              return gensizeerr(contextptr);
+            fill_random_interval(*res._VECTptr, n, a, b, contextptr);
             return res;
           }
           if (loi.type == _FUNC) {
@@ -12153,6 +12217,8 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
 
   matrice minv(const matrice & a, GIAC_CONTEXT) {
     matrice res;
+    if (small_inverse(a, res, contextptr))
+      return res;
     if (!minv(a, res, /*convert_internal */ true, /* algorithm */ 1, contextptr))
       return vecteur(1, vecteur(1, gensizeerr(gettext("Not invertible"))));
     return res;
@@ -12297,6 +12363,11 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       return gensizeerr(gettext("Option keep_pivot not applicable"));
     if (minor_det)
       return det_minor(a, convert_internal, contextptr);
+    if (algorithm == RREF_GUESS && !step_infolevel(contextptr)) {
+      gen d;
+      if (small_int_determinant(a, d))
+        return d;
+    }
     if (!is_squarematrix(a))
       *logptr(contextptr) << gettext("Warning: non-square matrix!") << '\n';
     vecteur pivots;
@@ -13229,6 +13300,9 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       v.push_back(trim(c1 * (*it1) + c2 * (*it2), c1, eps));
   }
 
+  // The calculator entry point does not run global C++ constructors.
+  // The Schur diagnostic snapshot is never needed for the computation.
+#if !defined(FXCG) && !defined(RELEASE)
   matrice H0;
 
   void dbg_schur(const std_matrix<gen> & H, const std_matrix<gen> & P) {
@@ -13242,6 +13316,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     if (t1._DOUBLE_val > 1e-5)
       CERR << "Error" << '\n';
   }
+#endif
 
   // Hessenberg reduction, P is orthogonal and should be initialized to identity
   // trn(P)*H*P=original
@@ -13543,7 +13618,9 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       return true;
     int n_orig = int(H.size()); //,nitershift0=0;
     if (!is_hessenberg) {
+#if !defined(FXCG) && !defined(RELEASE)
       std_matrix_gen2matrice(H, H0);
+#endif
       hessenberg_ortho(H, P, 0, n_orig, compute_P, 0, 0.0,
                        contextptr); // insure Hessenberg form (on the whole matrix)
     }
@@ -13606,8 +13683,10 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         francis_schur_iterate(H, eps, l1, n_orig, n1, n2, P, compute_P, contextptr);
       } else
         francis_schur_iterate_real(H, n_orig, n1, n2, P, compute_P, contextptr);
+#if !defined(FXCG) && !defined(RELEASE)
       if (n1 == 100)
         dbg_schur(H, P);
+#endif
       // CERR << H << '\n';
       // chase the bulge: Hessenberg reduction on 2 subdiagonals
       hessenberg_ortho(H, P, n1, n2, compute_P, 3, 0.0, contextptr); // <- improve

@@ -181,25 +181,12 @@ namespace giac {
   static four_int tab16[ALLOC16];
 
   unsigned freeslotpos(unsigned n) {
-    unsigned r = 1;
-    if ((n << 16) == 0) {
-      r += 16;
-      n >>= 16;
-    }
-    if ((n << 24) == 0) {
-      r += 8;
-      n >>= 8;
-    }
-    if ((n << 28) == 0) {
-      r += 4;
-      n >>= 4;
-    }
-    if ((n << 30) == 0) {
-      r += 2;
-      n >>= 2;
-    }
-    r -= n & 1;
-    return r;
+    // SH4A has a 32-bit multiply but no count-trailing-zeros instruction.
+    // Map the isolated low bit to its index with a 32-byte de Bruijn table.
+    static const unsigned char bit[32] = {0,  1,  28, 2,  29, 14, 24, 3,  30, 22, 20,
+                                          15, 25, 17, 4,  8,  31, 27, 13, 23, 21, 19,
+                                          16, 7,  26, 12, 18, 6,  11, 5,  10, 9};
+    return n ? bit[((n & (0u - n)) * 0x077cb531u) >> 27] : 31;
   }
 
   // All groups before this cursor are full. Freeing an earlier slot moves
@@ -218,7 +205,7 @@ namespace giac {
     if (first == groups)
       return -1;
     unsigned pos = freeslotpos(slots[first]);
-    slots[first] &= ~(1u << pos);
+    slots[first] &= slots[first] - 1;
     return int(first * 32 + pos);
   }
 
@@ -359,7 +346,13 @@ static void deletesymbolic(ref_symbolic * ptr) {
 
 #if defined(SMARTPTR64) || !defined(IMMEDIATE_VECTOR) || !defined(ALLOCSMALL)
   void delete_ref_vecteur(ref_vecteur * ptr) {
-    ptr->v.clear();
+#ifdef ALLOCSMALL
+    if ((size_t)ptr >= (size_t)tab24 && (size_t)ptr < (size_t)(tab24 + ALLOC24)) {
+      ptr->~ref_vecteur();
+      deletefast(ptr);
+      return;
+    }
+#endif
     delete ptr;
   }
 #else
@@ -719,18 +712,54 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
   }
 
-  gen::~gen() {
-    if (type > _DOUBLE_ && type != _FLOAT_
-#if !defined SMARTPTR64 // || defined STATIC_BUILTIN_LEXER_FUNCTIONS
-        && type != _FUNC
+#if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
+  // On the packed SH ABI a gen is two words, including the type, subtype
+  // and the low bits of a double. Every counted object starts with ref_count,
+  // as used by delete_ptr. A count of -1 denotes static storage.
+  static_assert(sizeof(gen) == 8 && sizeof(ref_count_t) == 4 && sizeof(void *) == 4,
+                "packed gen ABI");
+  static inline __attribute__((always_inline)) bool counted(unsigned type) {
+    return type > _DOUBLE_ && type != _FUNC && type != _FLOAT_;
+  }
+  static inline __attribute__((always_inline)) void retain_gen(const gen & g) {
+    if (counted(g.type) && g.__ZINTptr) {
+      volatile ref_count_t & count = g.__ZINTptr->ref_count;
+      ref_count_t old = count;
+      if (old != -1)
+        count = old + 1;
+    }
+  }
+  static inline __attribute__((always_inline)) void copy_gen(gen & dst, const gen & src) {
+    typedef ulonglong gen_bits __attribute__((may_alias));
+    static_assert(alignof(gen) >= alignof(gen_bits), "gen word alignment");
+    *reinterpret_cast<gen_bits *>(&dst) = *reinterpret_cast<const gen_bits *>(&src);
+  }
 #endif
-    ) {
-      // optimization for ref_count access must be checked in multi-thread
-      ref_count_t * rc = (ref_count_t *)&ref_count();
-      if (*rc != -1 && !--*rc) {
-        delete_gen();
+
+  gen::~gen() {
+#if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
+    if (counted(type) && __ZINTptr) {
+      volatile ref_count_t & count = __ZINTptr->ref_count;
+      ref_count_t old = count;
+      if (old != -1) {
+        count = old - 1;
+        if (old == 1)
+          delete_gen();
       }
     }
+#else
+  if (type > _DOUBLE_ && type != _FLOAT_
+#if !defined SMARTPTR64 // || defined STATIC_BUILTIN_LEXER_FUNCTIONS
+      && type != _FUNC
+#endif
+  ) {
+    // optimization for ref_count access must be checked in multi-thread
+    ref_count_t * rc = (ref_count_t *)&ref_count();
+    if (*rc != -1 && !--*rc) {
+      delete_gen();
+    }
+  }
+#endif
   }
 
   gen gen::change_subtype(int newsubtype) {
@@ -824,10 +853,9 @@ void setstabilityerr(GIAC_CONTEXT) {
       subtype = 0;
       // convert longlong to mpz_t
       bool signe = (i < 0);
-      if (signe)
-        i = -i;
-      unsigned int i1 = i >> 32;
-      unsigned int i2 = (unsigned int)i;
+      ulonglong magnitude = signe ? 0 - ulonglong(i) : ulonglong(i);
+      unsigned int i1 = magnitude >> 32;
+      unsigned int i2 = (unsigned int)magnitude;
       mpz_set_ui(*_ZINTptr, i1);
       mpz_mul_2exp(*_ZINTptr, *_ZINTptr, 32);
       mpz_add_ui(*_ZINTptr, *_ZINTptr, i2);
@@ -880,10 +908,9 @@ void setstabilityerr(GIAC_CONTEXT) {
       subtype = 0;
       // convert longlong to mpz_t
       bool signe = (i < 0);
-      if (signe)
-        i = -i;
-      unsigned int i1 = i >> 32;
-      unsigned int i2 = (unsigned int)i;
+      ulonglong magnitude = signe ? 0 - ulonglong(i) : ulonglong(i);
+      unsigned int i1 = magnitude >> 32;
+      unsigned int i2 = (unsigned int)magnitude;
       mpz_set_ui(*_ZINTptr, i1);
       mpz_mul_2exp(*_ZINTptr, *_ZINTptr, 32);
       mpz_add_ui(*_ZINTptr, *_ZINTptr, i2);
@@ -1003,6 +1030,15 @@ void setstabilityerr(GIAC_CONTEXT) {
 
 #if defined(SMARTPTR64) || !defined(IMMEDIATE_VECTOR) || !defined(ALLOCSMALL)
   ref_vecteur * new_ref_vecteur(const vecteur & v) {
+#ifdef ALLOCSMALL
+    // Reuse the existing fixed slots. The vector data still belongs to uSTL.
+    static_assert(sizeof(ref_vecteur) <= sizeof(six_int) &&
+                      alignof(ref_vecteur) <= alignof(six_int),
+                  "vector slot ABI");
+    int pos = take_free_slot(freeslot24, ALLOC24 / 32, first_free24);
+    if (pos >= 0)
+      return new (tab24 + pos) ref_vecteur(v);
+#endif
     return new ref_vecteur(v);
   }
 #else
@@ -1363,33 +1399,38 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
   }
 
   gen::gen(const gen & e) {
-    if (e.type > _DOUBLE_ && e.type != _FLOAT_
+#if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
+    retain_gen(e);
+    copy_gen(*this, e);
+#else
+  if (e.type > _DOUBLE_ && e.type != _FLOAT_
 #ifndef SMARTPTR64
-        && e.type != _FUNC
+      && e.type != _FUNC
 #endif
-    ) {
-      if (
+  ) {
+    if (
 #ifdef SMARTPTR64
-          (*((ulonglong *)&e) >> 16)
+        (*((ulonglong *)&e) >> 16)
 #else
         e.__ZINTptr
 #endif
-      ) {
-        ref_count_t * rc = (ref_count_t *)&e.ref_count();
-        if (*rc != -1)
-          ++(*rc);
-      }
+    ) {
+      ref_count_t * rc = (ref_count_t *)&e.ref_count();
+      if (*rc != -1)
+        ++(*rc);
     }
+  }
 #ifdef DOUBLEVAL
-    _DOUBLE_val = e._DOUBLE_val;
+  _DOUBLE_val = e._DOUBLE_val;
 #else
   *((longlong *)this) = *((longlong *)&e);
 #endif
 #ifndef SMARTPTR64
-    __ZINTptr = e.__ZINTptr;
+  __ZINTptr = e.__ZINTptr;
 #endif
-    type = e.type;
-    subtype = e.subtype;
+  type = e.type;
+  subtype = e.subtype;
+#endif
   }
 
   inline ref_complex * new_ref_complex(gen a, gen b) {
@@ -1886,33 +1927,50 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
   }
 
   gen & gen::operator=(const gen & a) {
-    register unsigned t = (type << _DECALAGE) | a.type;
-    if (!t) {
-      subtype = a.subtype;
-      val = a.val;
+#if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
+    if (this == &a)
+      return *this;
+    // Acquire and copy first: a can be a child of the old object.
+    retain_gen(a);
+    if (!counted(type)) {
+      copy_gen(*this, a);
       return *this;
     }
-    if (a.type > _DOUBLE_ && a.type != _FLOAT_ && a.type != _FUNC && a.__ZINTptr) {
-      ref_count_t * rc = (ref_count_t *)&a.ref_count();
-      if (*rc != -1)
-        ++(*rc); // increase ref count
-    }
-    // Copy before deleting because the target might be embedded in a
-    // with a ptr_val.ref_count of a equals to 1
-    short int type_save = type; // short int subtype_save=subtype;
-    ref_mpz_t * ptr_save = __ZINTptr;
-#ifdef DOUBLEVAL
-    _DOUBLE_val = a._DOUBLE_val;
+    int old_type = type;
+    signed char old_subtype = subtype;
+    ref_mpz_t * old = __ZINTptr;
+    copy_gen(*this, a);
+    delete_ptr(old_subtype, old_type, old);
+    return *this;
+#else
+  register unsigned t = (type << _DECALAGE) | a.type;
+  if (!t) {
     subtype = a.subtype;
+    val = a.val;
+    return *this;
+  }
+  if (a.type > _DOUBLE_ && a.type != _FLOAT_ && a.type != _FUNC && a.__ZINTptr) {
+    ref_count_t * rc = (ref_count_t *)&a.ref_count();
+    if (*rc != -1)
+      ++(*rc); // increase ref count
+  }
+  // Copy before deleting because the target might be embedded in a
+  // with a ptr_val.ref_count of a equals to 1
+  short int type_save = type; // short int subtype_save=subtype;
+  ref_mpz_t * ptr_save = __ZINTptr;
+#ifdef DOUBLEVAL
+  _DOUBLE_val = a._DOUBLE_val;
+  subtype = a.subtype;
 #else
   *((ulonglong *)this) = *((ulonglong *)&a);
 #endif
-    __ZINTptr = a.__ZINTptr;
-    type = a.type;
-    // Now we delete the target
-    if (type_save > _DOUBLE_ && type_save != _FLOAT_ && type_save != _FUNC)
-      delete_ptr(subtype, type_save, ptr_save);
-    return *this;
+  __ZINTptr = a.__ZINTptr;
+  type = a.type;
+  // Now we delete the target
+  if (type_save > _DOUBLE_ && type_save != _FLOAT_ && type_save != _FUNC)
+    delete_ptr(subtype, type_save, ptr_save);
+  return *this;
+#endif
   }
 
   double gen::to_double(GIAC_CONTEXT) const {
@@ -5690,7 +5748,9 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     ref_mpz_t * e;
     switch (a.type) {
     case _INT_:
-      return (-a.val);
+      if (a.val == INT32_MIN)
+        return gen(-longlong(a.val));
+      return -a.val;
     case _ZINT:
       e = new ref_mpz_t;
       mpz_neg(e->z, *a._ZINTptr);
@@ -6669,6 +6729,11 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     }
     if (exponent.type == _VECT)
       return apply2nd(base, exponent, contextptr, &giac_pow);
+    // The principal logarithm of exp(u) need not be u. A fractional
+    // outer power can cross a branch cut even when the variables are real.
+    if (exponent.type != _INT_ && exponent.type != _ZINT && base.is_symb_of_sommet(at_exp) &&
+        !is_real(base._SYMBptr->feuille, contextptr))
+      return symb_pow(base, exponent);
     if (exponent.type == _FRAC) {
       if (base.type < _POLY || base.type == _FLOAT_) {
         if (exponent == plus_one_half)
@@ -8416,6 +8481,8 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     switch (a.type) {
     case _INT_:
       return a.val >= 0;
+    case _DOUBLE_:
+      return a._DOUBLE_val >= 0;
     case _CPLX:
       return is_zero(*(a._CPLXptr + 1)) && is_positive(*a._CPLXptr, contextptr);
     case _REAL:
@@ -10667,6 +10734,8 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 
   int simplify(int & a, int & b) {
     int d = gcd(a, b);
+    if (!d)
+      return 0;
     a = a / d;
     b = b / d;
     return d;
@@ -10807,8 +10876,16 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
         return dd;
       }
     }
-    if (is_one(n))
+    if (is_one(n)) {
+      // Fraction cross-cancellation also calls simplify(1,d). Keeping d
+      // negative there would leave a printable denominator such as 21/-4775.
+      if ((d.type == _INT_ && d.val < 0) || (d.type == _ZINT && mpz_sgn(*d._ZINTptr) < 0)) {
+        n = -1;
+        d = -d;
+        return -1;
+      }
       return n;
+    }
     if ((n.type == _POLY) && (d.type == _POLY)) {
       polynome np(*n._POLYptr), dp(*d._POLYptr);
       if (np.dim && dp.dim && np.dim != dp.dim)
@@ -11856,6 +11933,27 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
     return 0;
   }
 
+  // Batch consecutive small factors in a machine word before calling libbf.
+  // A failed or interrupted operation must never return a partial product.
+  static bool product_range(mpz_t & z, unsigned end, unsigned count) {
+    unsigned word = 1;
+    for (unsigned j = 0; j < count; ++j) {
+      if (ctrl_c || interrupted)
+        return false;
+      unsigned factor = end - j;
+      ulonglong next = ulonglong(word) * factor;
+      if (next > 0xffffffffu) {
+        if (bf_mul_ui(&z, &z, word, BF_PREC_INF, BF_RNDZ))
+          return false;
+        word = factor;
+      } else
+        word = unsigned(next);
+    }
+    if (word != 1 && bf_mul_ui(&z, &z, word, BF_PREC_INF, BF_RNDZ))
+      return false;
+    return !ctrl_c && !interrupted;
+  }
+
   gen factorial(unsigned long int i) {
     if (i > (unsigned long int)FACTORIAL_SIZE_LIMIT) {
 #ifndef NO_STDEXCEPT
@@ -11863,12 +11961,27 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 #endif
       return plus_inf;
     }
+    if (i <= 12) {
+      unsigned small = 1;
+      for (unsigned j = 2; j <= i; ++j)
+        small *= j;
+      return gen(int(small));
+    }
     ref_mpz_t * e = new ref_mpz_t;
-    mpz_fac_ui(e->z, i);
+    mpz_set_ui(e->z, 1);
+    if (!product_range(e->z, i, i - 1)) {
+      delete e;
+      return undef;
+    }
     return e;
   }
 
   gen comb(unsigned long int i, unsigned long j) {
+    if (j > i)
+      return zero;
+    j = std::min(j, i - j);
+    if (!j)
+      return plus_one;
     if (i > (unsigned long int)FACTORIAL_SIZE_LIMIT) {
       double d = std::min(j, i - j) * std::log10(double(i));
       if (d > 2 * FACTORIAL_SIZE_LIMIT) {
@@ -11879,24 +11992,20 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
       }
     }
     ref_mpz_t * e = new ref_mpz_t;
-    if (i < j)
-      return e;
-#ifdef mpz_bin_uiui
-    mpz_bin_uiui(e->z, i, j);
-#else
-  mpz_set_ui(e->z, 1);
-  for (unsigned long int k = i; k > i - j; --k)
-    mpz_mul_ui(e->z, e->z, k);
-  mpz_t tmp;
-  mpz_init(tmp);
-  mpz_fac_ui(tmp, j);
-  mpz_fdiv_q(e->z, e->z, tmp);
-  mpz_clear(tmp);
-#endif
+    ref_mpz_t denominator;
+    mpz_set_ui(e->z, 1);
+    mpz_set_ui(denominator.z, 1);
+    if (!product_range(e->z, i, j) || !product_range(denominator.z, j, j)) {
+      delete e;
+      return undef;
+    }
+    mpz_fdiv_q(e->z, e->z, denominator.z);
     return e;
   }
 
   gen perm(unsigned long int i, unsigned long j) {
+    if (j > i)
+      return zero;
     if (i > (unsigned long int)FACTORIAL_SIZE_LIMIT) {
       double d = j * std::log10(double(i));
       if (d > 2 * FACTORIAL_SIZE_LIMIT) {
@@ -11907,11 +12016,11 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
       }
     }
     ref_mpz_t * e = new ref_mpz_t;
-    if (i < j)
-      return e;
     mpz_set_ui(e->z, 1);
-    for (unsigned long int k = i; k > i - j; --k)
-      mpz_mul_ui(e->z, e->z, k);
+    if (!product_range(e->z, i, j)) {
+      delete e;
+      return undef;
+    }
     return e;
   }
 
@@ -12108,7 +12217,8 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
           break;
         }
       }
-      if (s.size() > 10 && (s.substr(0, 5) == "\"def " || s.substr(0, 10) == "\"function ")) {
+      if (s.size() > 10 && s[0] == '"' &&
+          (s.substr(0, 5) == "\"def " || s.substr(0, 10) == "\"function ")) {
         string news = "";
         int ss = s.size() - 1;
         for (; ss > 5; --ss) {
@@ -12156,8 +12266,24 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 #ifndef NO_STDEXCEPT
     try {
 #endif
+      // Error reporting borrows this live input for the duration of parsing.
+      // Restore the previous input and the meaning of i on nested parses.
+      struct parse_scope {
+        const context * ctx;
+        const char * saved;
+        int previous_i;
+        ~parse_scope() {
+          currently_scanned(ctx) = saved;
+          i_sqrt_minus1(previous_i, ctx);
+        }
+      } guard = {contextptr, currently_scanned(contextptr), isqrt};
+      currently_scanned(contextptr) = s.c_str();
       void * scanner;
       YY_BUFFER_STATE state = set_lexer_string(s, scanner, contextptr);
+      if (!state) {
+        parsed_gen(gensizeerr("Input too long or memory full"), contextptr);
+        return 0;
+      }
       if (xcas_mode(contextptr) == 0 && try_parse_i(contextptr))
         i_sqrt_minus1(0, contextptr);
       res = giac_yyparse(scanner);
@@ -12211,6 +12337,10 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
               i_sqrt_minus1(1, contextptr);
               void * scanner2;
               YY_BUFFER_STATE state2 = set_lexer_string(s, scanner2, contextptr);
+              if (!state2) {
+                parsed_gen(gensizeerr("Input too long or memory full"), contextptr);
+                return 0;
+              }
               res = giac_yyparse(scanner2);
               delete_lexer_string(state2, scanner2);
             }
@@ -12229,7 +12359,6 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
       return 1;
     }
 #endif
-    i_sqrt_minus1(isqrt, contextptr);
     return res;
   }
 
@@ -12333,6 +12462,11 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
     if (!s)
       return 1;
     int res = try_parse(chaine, contextptr);
+    if (res == 2) {
+      parse_result = gensizeerr("Expression too deep or memory full");
+      parsed_gen(parse_result, contextptr);
+      return 0;
+    }
     gen g = parsed_gen(contextptr);
     if (g.type <= _FLOAT_) {
       parse_result = aplatir_plus_only(g);
@@ -12350,34 +12484,22 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 
   gen::gen(const string & s, GIAC_CONTEXT) {
     subtype = 0;
-    string ss(s);
-    /*
-      string::iterator it=ss.begin(),itend=ss.end();
-      for (;it!=itend;++it)
-      if (*it=='\\')
-      *it=' ';
-      */
     type = _INT_;
-    if (s == string(s.size(), ' ')) {
+    val = 0;
+    unsigned start = 0;
+    while (start < s.size() && s[start] == ' ')
+      ++start;
+    if (start == s.size()) {
       *this = undef;
       return;
     }
     if (protected_giac_yyparse(s, *this, contextptr)) {
-      if (ss.empty())
-        ss = ""
-             ""
-             "";
+      string ss(s);
       if (ss[0] != '"')
         ss = '"' + ss;
-      if ((ss.size() == 1) || (ss[ss.size() - 1] != '"'))
+      if (ss.size() == 1 || ss[ss.size() - 1] != '"')
         ss += '"';
-#ifdef SMARTPTR64
-      *((ulonglong *)this) = ulonglong(new ref_string(ss.substr(1, ss.size() - 2))) << 16;
-      subtype = 0;
-#else
-    __STRNGptr = new ref_string(ss.substr(1, ss.size() - 2));
-#endif
-      type = _STRNG;
+      *this = string2gen(ss, true);
     }
   }
 
@@ -13544,6 +13666,11 @@ istream & operator>>(istream & is, gen & a) {
   // Real object and real interval functions
 
   real_object & real_object::operator=(const real_object & g) {
+    if (this == &g)
+      return *this;
+#ifdef BF2GMP_H
+    precision_bits = g.precision_bits;
+#endif
 #ifdef HAVE_LIBMPFR
     mpfr_clear(inf);
     mpfr_init2(inf, mpfr_get_prec(g.inf));
@@ -13650,6 +13777,9 @@ istream & operator>>(istream & is, gen & a) {
   }
 
   real_object::real_object(const real_object & g) {
+#ifdef BF2GMP_H
+    precision_bits = g.precision_bits;
+#endif
 #ifdef HAVE_LIBMPFR
     mpfr_init2(inf, mpfr_get_prec(g.inf));
     mpfr_set(inf, g.inf, MPFR_RNDN);
@@ -13812,6 +13942,9 @@ istream & operator>>(istream & is, gen & a) {
     type = _REAL;
     subtype = 0;
 #ifdef HAVE_LIBMPFR
+#ifdef BF2GMP_H
+    _REALptr->precision_bits = g.precision_bits;
+#endif
     mpfr_set_prec(_REALptr->inf, mpfr_get_prec(g.inf));
     mpfr_set(_REALptr->inf, g.inf, MPFR_RNDN);
 #else
@@ -14887,6 +15020,17 @@ istream & operator>>(istream & is, gen & a) {
     bool negatif = mpfr_sgn(inf) < 0;
     if (mpfr_inf_p(inf))
       return negatif ? "-infinity" : "+infinity";
+#ifdef BF2GMP_H
+    // Use libbf's own sized buffer; large precision must not consume the stack.
+    size_t length = 0;
+    char * digits =
+        bf_ftoa(&length, &inf, 10, bits2digits(precision_bits) - 1, BF_FTOA_FORMAT_FIXED | BF_RNDN);
+    if (!digits)
+      return "undef";
+    std::string value(digits, length);
+    bf_free(inf.ctx, digits);
+    return value;
+#else
     mp_exp_t expo;
     int dd = mpfr_get_prec(inf);
     dd = bits2digits(dd);
@@ -14901,8 +15045,6 @@ istream & operator>>(istream & is, gen & a) {
     } else
       mpfr_get_str(ptr, &expo, 10, dd, inf, MPFR_RNDN);
     std::string res(ptr);
-    //if (expo!=0){ res += 'e'; res += print_INT_(expo); }
-#ifndef BF2GMP_H
     if (expo) {
       if (expo == 1) {
         string reste(res.substr(1, res.size() - 1));
@@ -14914,7 +15056,6 @@ istream & operator>>(istream & is, gen & a) {
       }
     } else
       res = "0." + res;
-#endif
 #ifdef VISUALC
     delete[] ptr;
 #endif
@@ -14922,6 +15063,7 @@ istream & operator>>(istream & is, gen & a) {
       return "-" + res;
     else
       return res;
+#endif
 #else
   return printmpf_t(inf, contextptr);
 #endif

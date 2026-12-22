@@ -88,12 +88,6 @@ struct console_line {
   int disp_len;
 };
 
-struct FMenu {
-  char * name;
-  char ** str;
-  unsigned char count;
-};
-
 struct location {
   int x;
   int y;
@@ -127,11 +121,10 @@ extern char menu_f1[16], menu_f2[16], menu_f3[16], menu_f4[16], menu_f5[16], men
 void get_current_console_menu(string & menu, string & shiftmenu, string & alphamenu,
                               int & menucolorbg, int app);
 // vertical fast menus
-const char * console_menu(int key, unsigned char * cfg, int active_app);
+const char * console_menu(int key, const unsigned char * cfg, int active_app);
 const char * console_menu(int key, int active_app);
 void Console_FMenu_Init(void);
 void update_fmenu(const unsigned char * cfg);
-const char * Console_Draw_FMenu(int key, struct FMenu * menu, unsigned char * cfg_, int active_app);
 char * Console_Make_Entry(const unsigned char * str);
 unsigned char * Console_GetLine(void);
 unsigned char * Console_GetEditLine();

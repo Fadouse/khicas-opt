@@ -1,5 +1,5 @@
 {
-  "scope": "Current menu package, SH4 build and device installation; existing mathematical checks inherited from cd769bcd879a9ffac78352f8fc3c92a95a21e3f0 without unrelated reruns.",
+  "scope": "Cas50 SH4 add-in, macOS VM, SDK and build verification. The cg50_vm, cg50_ai and esp32_bridge sections identify their own earlier binaries. No device installation or full ROM boot is claimed for this build.",
   "checks": {
     "objects": {
       "scope": "Same SH4 compiler/flags; compare complete relocatable object bytes after removing debug information. Formatting and relocation of source files should preserve objects except the previously pending MRV intersection fix.",
@@ -364,7 +364,8 @@
           "after": "5d7974123883afcdba07257e075f37ac14125d9ce9487713dfbddaea5776ec88",
           "identical": true
         }
-      ]
+      ],
+      "evidence_scope": "Retained source-layout check on its recorded input, not a binary identity claim for this build."
     },
     "index_contract": {
       "source": "zseries.cc",
@@ -425,21 +426,18 @@
       "passed": true
     },
     "lookup": {
-      "release_commands": 908,
-      "debug_commands": 902,
-      "all_upstream_aliases_preserved": true
+      "release_commands": 930,
+      "debug_commands": 924,
+      "all_upstream_aliases_preserved": true,
+      "quoted": [
+        "ai",
+        "intsteps"
+      ]
     },
     "layout": {
-      "build_inputs": 273,
+      "build_inputs": 309,
       "broken_links": 0,
-      "source_move": "complete",
-      "format": "C/C++ and Python checked",
-      "fresh_batch_identical_outputs": 192,
-      "whitespace_cleanup": {
-        "object_count": 60,
-        "all_objects_identical_after_stripping_debug": true,
-        "scope": "Current rebuilt SH4 objects equal the already verified layout build after removing debug information."
-      }
+      "format": "Maintained C/C++ and school includes checked by clang-format, changed Python sources parsed."
     },
     "test_layout": {
       "removed_test_files": 14,
@@ -467,50 +465,48 @@
           "long_name_allocations_after": 0
         }
       ],
-      "device_script_paths": "Passed actual target read/time dispatch checks"
+      "device_script_paths": "Passed actual target read/time dispatch checks",
+      "evidence_scope": "Retained source-layout check on its recorded input, not a binary identity claim for this build."
     },
     "menu_package": {
       "name": "Cas50",
-      "build": "complete SH4 build",
+      "build": "Cas50 / big-endian SH4, GCC 7.3.0 on macOS",
       "checks": [
-        "basic and eight localized menu names",
-        "internal identifier",
-        "both embedded RGB565 icons",
-        "full checksum and size",
-        "executable payload",
-        "build profile",
-        "link regions",
-        "20 pixel clean name area"
+        "Nine Cas50 display names and KHICAS50 identifier",
+        "Both embedded icon regions match the development baseline",
+        "G3A header, repeated checksum, size and payload",
+        "AC2 tag, size and content check",
+        "Rejection of emulator companion on hardware profile",
+        "Matching build source manifest and linked regions"
       ],
       "regions": {
         "rom": {
-          "used": 2065004,
+          "used": 2040464,
           "capacity": 2065152,
-          "free": 148
-        },
-        "r8c2": {
-          "used": 2558792,
-          "capacity": 2559996,
-          "free": 1204
+          "free": 24688
         },
         "ram": {
-          "used": 424620,
+          "used": 424616,
           "capacity": 442368,
-          "free": 17748
+          "free": 17752
+        },
+        "r8c2": {
+          "used": 2518044,
+          "capacity": 2559996,
+          "free": 41952
         }
       },
       "packages": {
         "khicas50.g3a": {
-          "size": 2093680,
-          "sha256": "71be8c776fc353e44cc308cce5284bca38fbd3802afc1e55a020f4a53c0389f0"
+          "size": 2069140,
+          "sha256": "a4912fe4e7418326c2e5771995b33e14200b47c7b30ce4e830a3e6f7725d1606"
         },
         "khicas50.ac2": {
-          "size": 2558792,
-          "sha256": "31f803b079ac25403ec3f5aaa3c4e6c5386df212b4fc9ce852f3b368f6cff1a4"
+          "size": 2518044,
+          "sha256": "2b7c6bbcb92af2902d572c962a941a3a1c5cfc6ef91a712918445f7e7fc73009"
         }
       },
-      "device_test": "Installed; direct readback SHA-256 verified. Updated menu appearance awaits user confirmation.",
-      "executable_and_ac2_unchanged": true,
+      "device_test": "Pending physical CG50 installation and keyboard verification.",
       "layout": {
         "canvas": [
           92,
@@ -527,19 +523,84 @@
           63
         ]
       },
-      "source_stamp": "2a4759319306754e40c4dced41397f019c848b661280ee107073dda9397a753b",
+      "source_stamp": "31d1387138bf6b6e14cdb91cf9b528f61b7f35e3670c0bceba5d4221f607fbc9",
       "sources": {
         "assets/khicasio.png": "fc2d66696b7b844e28bb445c02becdb6d22567c6057f3aa4c8961431bf8a0e38",
         "assets/khicasio1.png": "53b331f29c68c5fcf30e8781d2bef6ee202c389937947e98a8178e180ebf764d",
-        "build/Makefile.native": "c81b9552c80a72ad2d42e68374c5f998b57a9b8a9889ea3595127db93fbb503e"
+        "build/Makefile.native": "117d61c77c8f10c3534134cb9ea1a5182936dccd28bb187264d8102d627b0fe6",
+        "build/stamp-part.py": "65368ad011ae2f8cc5e04ced38e766afd16fd8788234425cf5448accec1ec802",
+        "build/linker/prizm.ld": "3be552c7e1784a499b682edce66a82b90e7962a2266018455b021532e7b44afa",
+        "tools/build.py": "e419b127ac37244887ea6e7be27bc2992abbcac6eddbe64a9e31404f0c07e094"
       },
-      "payload_sha256": "55b9a09bbfd79ebd56ac9e70d596c2158fe086e8194ef7489a1b83a30a05b468",
-      "installation": {
-        "verification": "Both ordinary files verified with dd iflag=direct SHA-256",
-        "storage_connection": "safe unmount succeeded",
-        "transfer_note": "G3A fsync reported EIO; complete direct readback matched the expected hash"
-      },
+      "payload_sha256": "39af67bcf52c8172f943584cd8659ff9d1ef3335d41f062bbe5e6f9fa852f7fc",
       "icon_source": "User-approved blue integral artwork; existing glyph reduced and panel positioned at (5,6)."
+    },
+    "cas50_sh4": {
+      "emulator": "Native macOS QEMU 11.1.3, SH7785 big-endian, R2D, virtual TMU0, icount shift 0",
+      "test_double_scope": "OS key waits, display, Bfile, timers and other OS services. Actual add-in code, heap and VRAM writes. No firmware or physical key hardware.",
+      "driver": {
+        "vm-khicas50.bin": {
+          "size": 6044,
+          "sha256": "354e6639009ef993ca422fb3449bbad92ad48c4edf26bd75f432455d988bb504"
+        },
+        "vm-khicas50.os.bin": {
+          "size": 20,
+          "sha256": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
+        }
+      },
+      "source_sha256": {
+        "tests/sh4/Makefile": "138150ab30e04817fbe254d1b1b8112d35eca4463a5fe9dee56c6d18ad1e892b",
+        "tests/sh4/alevel.py": "0eac1717029dde7bf5187de5ceecbfbf5966ec7eef1a6f11eb888344529dd320",
+        "tests/sh4/bench.txt": "dfa52a6e005b56694aaaf21a1028b50ede5c7a393b6e393927152ce2bed61cbb",
+        "tests/sh4/cambridge.py": "7fbbbe42e30768cbb8c5c5baf0dd55dcc895280fa73d8ca17f6b6d7f4d129c7e",
+        "tests/sh4/check_work.py": "db54386bd6c22f007ec22bc7d7c2c9938900a74ec08d266e29d3416c79880816",
+        "tests/sh4/compare.py": "af430f9b2145aeb8bab83ee0e381fd8e61ad8e2c540adb56484870143443fa4c",
+        "tests/sh4/compare_integrals.py": "a3410e193f9659f2797d8843e7e2a1069ffd9e8972de2f748873e25dbf02b585",
+        "tests/sh4/driver.cc": "e6db5c2c7fd3a6cd1ebd115d631cf58a2d389ccdc1fd7e91b25bb7968813d4c8",
+        "tests/sh4/memory-test.c": "641b86aa68632d8c7041a87d73179d5820f3cd3325ecbe50700b4f3d42625b35",
+        "tests/sh4/os.c": "af71c8579cdb6379bdc1512b0efed582e0079ea74f6d5956f2a8e7911b4df6b6",
+        "tests/sh4/oxford_area.tsv": "4ea67a1cd838d4f3134e8e179b67928f11af1bd906925234856045b1c4c5c933",
+        "tests/sh4/oxford_math.py": "cd92a217f2c4764685c273cd2c86dc3d189f10e90eb0dccfe1d720e239355432",
+        "tests/sh4/oxfordaqa.html": "c35ac3e615d6fcb7a65c17e8b98e1df17960f661da7bff06ce9e1933c0614c48",
+        "tests/sh4/oxfordaqa.py": "c611c032313fecf0335e005a6585c21f80f8fcfea6346299b3beb174408031b1",
+        "tests/sh4/oxfordaqa.tsv": "39fdc231dffffea3c5f8b27bb05fcc17a896e5a558378d832896c55710bf5b77",
+        "tests/sh4/qemu-r2d-ram.patch": "340c5d7e25659fc951fe07535136fc9db03bdb40b23474e4a70fa9433f9a0e96",
+        "tests/sh4/qemu-sh4-rotate.patch": "8fb502dbce2d2cd1ad2b42aec4521a50b3c1761c44eed13ca7a87b310a3547c3",
+        "tests/sh4/r2d.ld": "68595f2137be1948204b4efa4397f5a8f2cc3fbefdd58cd10560d9c126fa7062",
+        "tests/sh4/run.py": "22bd4e6d9b710aad6b0df94cccf1e00a731c6e81624334b4f6e18664871d8ba6",
+        "tests/sh4/start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
+        "tests/sh4/stress.py": "139a90b141b9a3e6f62b47e30005d538b6e924eda43cff4a5b3d8862ee244e60",
+        "tests/sh4/tests.py": "1ffe926d177401eb802f999f211ad9ebf502e3cb500d2c5ac50d960c2130b147"
+      },
+      "menu": {
+        "prior_pair": "F1 did not return from reverse border rasterization. SH4 machine code added 255. After changing the two axis steps to int, direct F1-F3 returned. The separate F1 to F2 failure was resolved by restarting the scanner.",
+        "tested": [
+          "12 rounds of F1, F2 and F3 using EXIT or AC",
+          "Numeric selection and Shift-F1",
+          "128 alternating F keys followed by Up, Up, Down and EXE",
+          "CRLF, long labels, oversized command, missing final newline",
+          "Reverse vertical, horizontal and diagonal pixels through both plotters",
+          "Further CAS evaluation after each configuration"
+        ]
+      },
+      "vm_boot_load_faults": 10,
+      "recovery_inputs_and_controls": 52,
+      "soak_evaluations": 2000,
+      "native": {
+        "memcpy_memmove_memset_comparisons_with_sanitizers": 789504,
+        "libbf_comparisons_per_limb_size": 127008,
+        "limb_sizes": [
+          32,
+          64
+        ],
+        "help_entries": 2079,
+        "checked_fields_per_entry": 5,
+        "usb_frame_fixtures": "passed"
+      },
+      "limits": [
+        "No host Giac installation. Host extraction dependencies were checked with target headers, not linked to the host library.",
+        "No physical device or ESP32 end-to-end run for this pair."
+      ]
     }
   },
   "cg50_vm": {

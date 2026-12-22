@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OxfordAQA 积分逐题核对 · KhiCAS</title>
+<style>
+:root{color-scheme:light;--ink:#172f3e;--teal:#00685d;--edge:#dce4e3;--muted:#526773}
+*{box-sizing:border-box}
+body{font:15px/1.58 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink);margin:0;background:#f5f7f6}
+main{max-width:1160px;margin:auto;padding:32px 20px}
+h1{font-size:clamp(24px,4vw,37px);letter-spacing:-.02em;line-height:1.24;margin:8px 0 12px}
+.kicker{color:var(--teal);font-size:13px;font-weight:700;letter-spacing:.1em}
+p{margin:6px 0;color:var(--muted)}
+a{color:var(--teal);text-underline-offset:3px}
+#controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:22px 0 14px}
+label{font-size:13px;color:var(--muted);font-weight:600}
+select,input,button{display:block;font:inherit;font-size:14px;background:white;border:1px solid #b6c6cc;border-radius:7px;color:var(--ink);padding:8px;margin-top:4px;height:40px;max-width:100%}
+.grow{flex:1 1 180px}input{width:100%}button{background:#133c45;color:white;border:0;padding:0 16px;cursor:pointer}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:15px 0}
+.stat{background:white;border:1px solid var(--edge);border-radius:10px;padding:16px}
+.stat strong{font-size:26px;display:block;color:var(--teal);font-variant-numeric:tabular-nums}
+small{color:var(--muted);font-size:13px}
+#results{margin-top:14px}
+details{border:1px solid var(--edge);border-radius:8px;margin-top:8px;background:white}
+summary{cursor:pointer;padding:14px 16px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible,button:focus-visible{outline:3px solid #007c71}
+.summary{display:grid;grid-template-columns:185px 88px 1fr auto auto;align-items:center;gap:10px}
+.summary b:before{content:"＋";color:var(--teal);margin-right:7px}
+details[open] .summary b:before{content:"－"}
+.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.actions button{font-size:13px;padding:0 12px;margin:0;height:34px}
+.actions code{color:var(--teal)}
+.work{background:#f1f7f5;padding:6px 8px;color:#174842}
+.detail{padding:8px 16px 18px;border-top:1px solid var(--edge)}
+code{font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;word-break:break-word;user-select:all}
+.good,.warn,.tag{display:inline-block;padding:3px 9px;border-radius:4px;font-size:13px;font-weight:600}
+.good{background:#def3e8;color:#006746}.warn{background:#fff0db;color:#8c4008}.tag{background:#edf1f3;color:#526773}
+dl{display:grid;grid-template-columns:185px 1fr;gap:8px;margin:12px 0}
+dd,dt{margin:0;padding:5px 0;border-bottom:1px solid #eef2f2;min-width:0}dt{color:var(--muted)}
+.hint{padding:11px 14px;background:#eff7f4;color:#174842;border-left:3px solid #008778;margin:14px 0}
+#method{padding:8px 16px 16px}#method code{font-size:12px}
+@media(max-width:760px){main{padding:18px 12px}#metrics{grid-template-columns:1fr 1fr;gap:6px}.stat{padding:10px}
+.summary{display:flex;flex-wrap:wrap;gap:6px}.summary code{flex:1 1 100%;order:3}dl{display:block}dt{font-size:12px;border:0}summary{padding:10px}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.actions button{font-size:13px;padding:0 12px;margin:0;height:34px}
+.actions code{color:var(--teal)}
+.work{background:#f1f7f5;padding:6px 8px;color:#174842}
+.detail{padding:8px 12px}}
+</style>
+<main>
+<div class="kicker">KhiCAS　/　OXFORDAQA　/　2018–2026</div>
+<h1>积分题与评分标准逐项核对</h1>
+<p>默认显示纯数学卷。这批题用于开发和回归测试，命中率不能预测新卷得分。点击题目，查看机内输出、参考式、解题提示和原卷链接。题号后的小数点分项用于区分同题中的积分。</p>
+<div id="controls">
+<label>范围<select id="scope"><option value="pure">纯数学四卷</option><option value="applied">应用抽测</option><option value="all">全部</option></select></label>
+<label>分卷<select id="unit"></select></label>
+<label>考季<select id="session"></select></label>
+<label>筛选<select id="status"><option value="">全部状态</option><option value="miss">首项未命中</option><option value="hit">首项命中</option><option value="unlike">等价但不同形</option><option value="error">有命令未通过</option><option value="conditions">带条件另测</option></select></label>
+<label class="grow">检索<input id="search" type="search" placeholder="题号、公式、换元、分部…"></label>
+<button type="button" id="reset">重置</button>
+</div>
+<div id="metrics" aria-live="polite"></div>
+<p id="count"></p>
+<details id="notes"><summary>查看统计口径和测试版本</summary><div id="method">
+<p>按积分任务计数。老师先列出被积式，必要时先分离变量、写出积分因子或选定面积区间。部分体积、表面积的公共系数留在积分号外。默认实数和弧度制，有限小数改用精确分数，积分变量统一为 x。</p>
+<p>“首项命中”要求 intsteps 第一项至少显示一个可在该题 MS 中找到的关键改写。直接积分和应用抽测不计入分母。仅显示原题、互换倒数记号或调整项序均不计。另核对等式、换元导数、边界方向和可用的换元上下限。命中一步不代表完整证明或考试得分。</p>
+<p>“末项通过”按数值或导数抽查，原函数允许相差常数。发散题需明确给出无穷，undef 不计通过。抽查不构成恒等证明，也未验证原函数所有分支。带参数的积分先在默认设置下测试，未提前添加题设假设。单独加入题设条件的复测结果列在详情中，不改变默认统计。</p>
+<p>“末项同形”只放宽项序、乘除次序、有理系数和平方根记法。参考式保留一份选定写法。与其不同形的结果也可能符合评分标准。应用卷中整向量按一次输入计。</p>
+<p>数据由本机 macOS SH4 虚拟机生成。下面为被测计算器文件的 SHA-256。</p>
+<div id="images"></div></div></details>
+<details id="numerical" hidden><summary id="areatitle">指定数值算法</summary>
+<div class="detail">
+<p>这些题单独统计。梯形和中点法的参数为小区间数，辛普森法的参数为小区间数的一半。表中保留虚拟机原值，请按 MS 要求取舍。2022 年 1 月 P1 第 7 题用已知近似面积反求参数。</p>
+<dl id="arealist"></dl></div></details>
+<div id="results"></div>
+</main>
+<script>
+'use strict';
+const data=/*DATA*/null;
+const pure=['P1','P2','FP1','FP2'];
+const el=id=>document.getElementById(id);
+function add(parent,tag,text='',cls=''){
+  const entry=document.createElement(tag);
+  entry.textContent=text;
+  if(cls)entry.className=cls;
+  parent.append(entry);
+  return entry;
+}
+function item(v){return v.session+'  '+v.unit+'  '+v.item}
+function scopeRows(){
+  const value=el('scope').value;
+  return data.rows.filter(r=>value==='all'||pure.includes(r.unit)===(value==='pure'));
+}
+function options(name,items){
+  const menu=el(name);
+  menu.replaceChildren(new Option('全部',''));
+  for(const text of new Set(items))menu.add(new Option(text,text));
+}
+function changeScope(){
+  if(el('scope').value==='pure'&&el('status').value==='conditions')el('status').value='';
+  const rows=scopeRows();
+  options('unit',rows.map(r=>r.unit));
+  options('session',rows.map(r=>r.session).sort().reverse());
+  update();
+}
+function card(label,n,total){
+  const d=add(el('metrics'),'div','','stat');
+  add(d,'span',label);
+  add(d,'strong',total?(100*n/total).toFixed(1)+'%':'—');
+  add(d,'small',total?n+' / '+total:'不适用');
+}
+function selected(r){
+  const q=el('search').value.toLowerCase().trim();
+  if(el('unit').value&&r.unit!==el('unit').value)return false;
+  if(el('session').value&&r.session!==el('session').value)return false;
+  if(q&&![item(r),r.command,r.method,r.hint,r.reference,r.primitive,r.last,r.assumptions].join(' ').toLowerCase().includes(q))return false;
+  switch(el('status').value){
+    case 'conditions':return !!r.assumptions;
+    case 'miss':return r.step==='未命中';
+    case 'hit':return r.step.startsWith('命中');
+    case 'unlike':return r.shape!=='同形'&&r.answer==='通过';
+    case 'error':return r.answer!=='通过'||r.direct!=='通过'||r.simplified!=='通过'||r.derivative!=='通过';
+    default:return true;
+  }
+}
+function copyButton(parent,source){
+  const b=add(parent,'button','复制输入');
+  b.type='button';
+  const status=add(parent,'small');
+  status.setAttribute('role','status');
+  b.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(source.textContent);
+      status.textContent='已复制';
+    }catch{
+      const range=document.createRange();
+      range.selectNodeContents(source);
+      const selection=window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      status.textContent='已选中命令，请用系统复制功能';
+    }
+  };
+}
+function detail(d,r,source){
+  const area=add(d,'div','','detail');
+  const actions=add(area,'div','','actions');
+  copyButton(actions,source);
+  add(actions,'small','在计算器上把下标接在命令末尾，就能单独查看对应一行。');
+  const dl=add(area,'dl');
+  const rows=[];
+  if(r.assumptions){
+    r.assumptions.split('|').forEach((v,i)=>rows.push(['另测条件 '+(i+1),v]));
+  }
+  for(const [index,value] of r.work||[['[0]',r.first]]){
+    const kind=value.startsWith('diff(')?'换元导数':value.startsWith('limit(')?'单侧极限':
+               value.startsWith('integrate(')?'积分式':index==='[0]'?'第一项':'中间步骤';
+    rows.push([index+'　'+kind,value,'work']);
+  }
+  rows.push(['[1]　原函数 · '+r.derivative,r.primitive]);
+  if(r.definite)rows.push(['[2]　定积分 · '+r.answer,r.last]);
+  if(r.assumptions)rows.push(['带条件复测 · '+r.conditional,r.conditional_value]);
+  rows.push(['积分环节参考式',r.reference],['int · '+r.direct,r.direct_value],
+            ['simplify(int) · '+r.simplified,r.simplified_value]);
+  for(const [label,value,cls] of rows){
+    add(dl,'dt',label,cls);
+    add(add(dl,'dd','',cls),'code',value||'—');
+  }
+  if(r.hint)add(area,'p','解题提示　'+r.hint,'hint');
+  add(area,'small',r.shape+'　');
+  for(const [href,label] of [[r.qp,'试卷'],[r.ms,'MS 第 '+r.page+' 页']]){
+    const a=add(area,'a',label);a.href=href;a.target='_blank';a.rel='noopener noreferrer';area.append('　　 ');
+  }
+}
+function update(){
+  const rows=scopeRows().filter(selected);
+  const steps=rows.filter(r=>r.step!=='不计');
+  const count=key=>rows.filter(r=>r[key]==='通过').length;
+  el('metrics').replaceChildren();
+  card('首项命中关键步骤',steps.filter(r=>r.step.startsWith('命中')).length,steps.length);
+  card('intsteps 末项通过',count('answer'),rows.length);
+  card('末项与参考式同形',rows.filter(r=>r.shape==='同形').length,rows.length);
+  card('普通 int 通过',count('direct'),rows.length);
+  el('count').textContent='当前筛选共 '+rows.length+' 个任务，来自 '+new Set(rows.map(r=>r.session+r.unit)).size+' 套题卷。统计只针对积分环节。';
+  const withConditions=rows.filter(r=>r.conditional);
+  if(withConditions.length)el('count').textContent+=' 其中 '+withConditions.length+' 项加入题设条件后另测通过。';
+  const list=el('results');list.replaceChildren();
+  if(!rows.length)add(list,'p','未找到匹配的积分。请切换范围或重置筛选。');
+  for(const r of rows){
+    const d=add(list,'details');
+    const s=add(add(d,'summary'),'div','','summary');
+    add(s,'b',item(r));add(s,'small',r.method);const source=add(s,'code',r.command);
+    add(s,'span',r.step==='不计'?'首项不计':r.step,r.step.startsWith('命中')?'good':r.step==='不计'?'tag':'warn');
+    add(s,'span','末项'+r.answer,r.answer==='通过'?'good':'warn');
+    d.addEventListener('toggle',()=>{if(d.open&&d.children.length===1)detail(d,r,source)});
+  }
+}
+if(data.area.length){
+  el('numerical').hidden=false;
+  el('areatitle').textContent='另测 '+data.area.length+' 道指定数值算法的题（独立于上方筛选）';
+  for(const r of data.area){
+    const a=add(add(el('arealist'),'dt'),'a',item(r));
+    a.href=r.ms;a.target='_blank';a.rel='noopener noreferrer';
+    const cell=add(el('arealist'),'dd');
+    add(cell,'code',r.command);add(cell,'p',r.strips+' 个小区间　机内 '+r.value+'　按题意取值 '+r.reference);
+  }
+}
+for(const [image,hash] of Object.entries(data.images))add(add(el('images'),'p'),'code',image+'  '+hash);
+el('scope').onchange=changeScope;
+for(const id of ['unit','session'])el(id).onchange=update;
+el('status').onchange=()=>{
+  if(el('status').value==='conditions'&&el('scope').value==='pure'){
+    el('scope').value='applied';
+    changeScope();
+  }else update();
+};
+el('search').oninput=update;
+el('reset').onclick=()=>{el('scope').value='pure';el('search').value='';el('status').value='';changeScope()};
+changeScope();
+</script>
+</html>

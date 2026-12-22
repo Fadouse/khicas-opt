@@ -666,6 +666,8 @@ namespace giac {
       return;
     }
     for (int i = k - sumexpo; i >= 0; --i) {
+      if (ctrl_c || interrupted)
+        return;
       pow_expand_add_res(factn, pos + 1, sumexpo + i, coeff / factn[i], w,
                          expand(p * pow(w[pos], i), contextptr), k, n, res, contextptr);
     }
@@ -704,23 +706,32 @@ namespace giac {
         return plus_one;
       if (k == 1)
         return base;
+      const vecteur & w = *v[0]._SYMBptr->feuille._VECTptr;
+      int n = int(w.size());
+      if (!n || k >= LIST_SIZE_LIMIT)
+        return gensizeerr(contextptr);
+      if (n == 1)
+        return pow(w[0], k, contextptr);
+      // Bound n^k before the factorial table. Avoid double pow and overflow.
+      unsigned terms = 1;
+      for (int i = 0; i < k; ++i) {
+        if (terms > MAX_PROD_EXPAND_SIZE / unsigned(n))
+          return recursive_ratnormal(symb_pow(v[0], v[1]), contextptr);
+        terms *= n;
+      }
       vector<gen> factn(k + 1);
       factn[0] = 1;
       for (int i = 1; i <= k; ++i) {
         factn[i] = i * factn[i - 1];
       }
       // (x1+...+xn)^k -> sum_{j1+...+jn=k} k!/(j1!j2!...jn!) x^j1 *... *x^jk
-      vecteur & w = *v[0]._SYMBptr->feuille._VECTptr;
-      int n = int(w.size());
-      if (!n)
-        return gensizeerr(contextptr);
-      if (std::pow(double(n), double(k)) > MAX_PROD_EXPAND_SIZE)
-        return recursive_ratnormal(symb_pow(v[0], v[1]), contextptr);
       vecteur res;
       gen p;
       for (int i = k; i >= 0; --i) {
         p = expand(pow(w[0], i), contextptr);
         pow_expand_add_res(factn, 1, i, factn[k] / factn[i], w, p, k, n, res, contextptr);
+        if (ctrl_c || interrupted)
+          return gensizeerr(contextptr);
       }
       return symbolic(at_plus, res);
     }
@@ -2122,7 +2133,14 @@ namespace giac {
     return true;
   }
 
+#include "scalar.h"
+
   gen expand(const gen & e, GIAC_CONTEXT) {
+    if (ctrl_c || interrupted)
+      return gensizeerr(contextptr);
+    if ((e.is_symb_of_sommet(at_prod) || e.is_symb_of_sommet(at_pow)) &&
+        scalar_kind(e, true) == scalar_exact)
+      return ratnormal(e, contextptr);
     if (is_equal(e))
       return apply_to_equal(e, expand, contextptr);
     if (e.type == _SYMB && (e._SYMBptr->sommet == at_and || e._SYMBptr->sommet == at_ou)) {

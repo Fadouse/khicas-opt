@@ -237,7 +237,8 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
       return f(e, contextptr);
     const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
     //    if (itend==it && abs_calc_mode(contextptr)==38) return gensizeerr();
-    vecteur v;
+    gen result(new_ref_vecteur(0), e.subtype);
+    vecteur & v = *result._VECTptr;
     v.reserve(itend - it);
     for (; it != itend; ++it) {
       gen tmp = f(*it, contextptr);
@@ -245,7 +246,7 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
         return gen2vecteur(tmp);
       v.push_back(tmp);
     }
-    return gen(v, e.subtype);
+    return result;
   }
 
   gen apply(const gen & e, const unary_function_ptr * f, GIAC_CONTEXT) {
@@ -253,7 +254,8 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
       return (*f)(e, contextptr);
     const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
     // if (itend==it && abs_calc_mode(contextptr)==38) return gensizeerr();
-    vecteur v;
+    gen result(new_ref_vecteur(0), e.subtype);
+    vecteur & v = *result._VECTptr;
     v.reserve(itend - it);
     for (; it != itend; ++it) {
       gen tmp = (*f)(*it, contextptr);
@@ -261,14 +263,15 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
         return gen2vecteur(tmp);
       v.push_back(tmp);
     }
-    return gen(v, e.subtype);
+    return result;
   }
 
   gen apply(const gen & e, gen (*f)(const gen &)) {
     if (e.type != _VECT)
       return f(e);
     const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
-    vecteur v;
+    gen result(new_ref_vecteur(0), e.subtype);
+    vecteur & v = *result._VECTptr;
     v.reserve(itend - it);
     for (; it != itend; ++it) {
       gen tmp = f(*it);
@@ -276,7 +279,7 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
         return gen2vecteur(tmp);
       v.push_back(tmp);
     }
-    return gen(v, e.subtype);
+    return result;
   }
 
   gen apply(const gen & e, gen (*f)(const gen &, const context *), GIAC_CONTEXT) {
@@ -292,7 +295,8 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
       return f(e, contextptr);
     const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
     // if (itend==it && abs_calc_mode(contextptr)==38) return gensizeerr();
-    vecteur v;
+    gen result(new_ref_vecteur(0), e.subtype);
+    vecteur & v = *result._VECTptr;
     v.reserve(itend - it);
     for (; it != itend; ++it) {
       gen tmp = f(*it, contextptr);
@@ -300,7 +304,7 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
         return gen2vecteur(tmp);
       v.push_back(tmp);
     }
-    return gen(v, e.subtype);
+    return result;
   }
 
   gen apply(const gen & e1, const gen & e2, gen (*f)(const gen &, const gen &)) {
@@ -357,7 +361,8 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
       return f(e, contextptr);
     const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
     // if (itend==it && abs_calc_mode(contextptr)==38) return gensizeerr();
-    vecteur v;
+    gen result(new_ref_vecteur(0), e.subtype);
+    vecteur & v = *result._VECTptr;
     v.reserve(itend - it);
     for (; it != itend; ++it) {
       gen tmp = f(*it, contextptr);
@@ -365,7 +370,7 @@ const char * unary_function_abstract::print(GIAC_CONTEXT) const {
         return gen2vecteur(tmp);
       v.push_back(tmp);
     }
-    return gen(v, e.subtype);
+    return result;
   }
 
   gen apply(const gen & e1, const gen & e2, const context * contextptr,

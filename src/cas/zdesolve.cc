@@ -216,7 +216,8 @@ namespace giac {
     return pf<gen>(p);
   }
 
-  static gen pf_ilaplace(const gen & e0, const gen & x, gen & remains, GIAC_CONTEXT) {
+  static gen pf_ilaplace(const gen & e0, const gen & x, gen & remains, int /* mode */,
+                         GIAC_CONTEXT) {
     vecteur vexp;
     gen res;
     lin(e0, vexp, contextptr); // vexp = coeff, arg of exponential

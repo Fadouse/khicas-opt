@@ -72,18 +72,32 @@ def compiler_options():
     return flags, libs
 
 
+def stage_school(directory, ref="current", *, integration=False):
+    """Copy the actual command dependencies next to the extracted host probes."""
+    names = ["hyper.h", "simplify.h", "scalar.h", "logsum.h", "circular.cc", "zhyper.cc"]
+    if integration:
+        text = source(ref, "zschool.cc")
+        names.append("zschool.cc")
+        names.extend(re.findall(r'^#include "(school_\w+\.inc)"', text, re.M))
+    for name in names:
+        (directory / name).write_text(source(ref, name))
+    return [str(directory / name) for name in names if name.endswith(".cc")]
+
+
 def special_source(directory):
     """Link real Li2 registration into isolated simplifier/converter tests."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "dilogarithm.h").write_bytes(
         (source_path("dilogarithm.h")).read_bytes()
     )
+    stage_school(directory)
     path = directory / "special.cc"
     (directory / "elliptic_first.h").write_bytes(
         (source_path("elliptic_first.h")).read_bytes()
     )
     path.write_text(
         '#include "giacPCH.h"\n#include "dilogarithm.h"\n#include "elliptic_first.h"\n'
+        '#include "circular.cc"\n#include "zhyper.cc"\n'
     )
     return path
 
@@ -227,6 +241,8 @@ def simplification_source(ref="current"):
     header = ""
     if '#include "equation_normalize.h"' in s:
         header = '#include "equation_normalize.h"\n'
+    if '#include "hyper.h"' in s:
+        header += '#include "hyper.h"\n'
     simplified = (
         '#include "giacPCH.h"\n'
         + header
@@ -234,6 +250,8 @@ def simplification_source(ref="current"):
     )
     simplified += "extern const unary_function_ptr * const at_Li2;\n"
     simplified += "gen ataninv2atan(const gen &,GIAC_CONTEXT);\ngen cklin(const gen &,GIAC_CONTEXT);\n"
+    if '#include "simplify.h"' in s:
+        simplified += '#include "simplify.h"\n'
     simplified += function(source(ref, "zprog.cc"), "  gen symb_prog3(")
     if "  static unsigned simplify_special_terms(" in s:
         if "  static bool simplify_preflight(" in s:
@@ -301,6 +319,8 @@ def build(directory, ref="current", target_simplify=False, target_derive=False):
         )
         (directory / "simplify.cc").write_text(simplification_source(ref))
         extra = [str(directory / "simplify.cc")]
+    if '#include "hyper.h"' in text:
+        extra.extend(stage_school(directory, ref, integration=True))
     if target_derive:
         if '#include "conditional_eval.h"' in source(ref, "zprog.cc"):
             (directory / "conditional_eval.h").write_text(
@@ -315,6 +335,10 @@ def build(directory, ref="current", target_simplify=False, target_derive=False):
         matrix_source = (
             '#include "giacPCH.h"\n#include "determinant_small.h"\nnamespace giac {\n'
         )
+        if '#include "matrix.h"' in source(ref, "zvecteur.cc"):
+            matrix = source(ref, "matrix.h")
+            matrix_source += function(matrix, "static bool int_matrix_bound(")
+            matrix_source += function(matrix, "static bool small_int_determinant(")
         matrix_source += function(
             source(ref, "zvecteur.cc"),
             "  gen det_minor(const matrice & a,bool convert_internal,GIAC_CONTEXT)",

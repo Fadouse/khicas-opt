@@ -106,13 +106,10 @@ using namespace std;
 namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
 
-// It seems there is a bison bug when it reallocates space for the stack
-// therefore I redefine YYINITDEPTH to 4000 (max size is YYMAXDEPTH)
-// instead of 200
-// Feel free to change if you need but then readjust YYMAXDEPTH
-#define YYINITDEPTH 1000
-#define YYMAXDEPTH 1001
-
+// Most expressions never need more than a few states. Keep the original
+// capacity for deep inputs, without constructing 1000 gen objects every time.
+#define YYINITDEPTH 48
+#define YYMAXDEPTH 1000
 
 gen polynome_or_sparse_poly1(const gen & coeff, const gen & index){
   if (index.type==_VECT){
@@ -3043,6 +3040,11 @@ YYSTYPE yylval YY_INITIAL_VALUE (= yyval_default);
     yytype_int16 *yyssp;
 
     /* The semantic value stack.  */
+    struct deep_stack {
+      yytype_int16 states[YYMAXDEPTH];
+      YYSTYPE values[YYMAXDEPTH];
+    };
+    deep_stack *deep = 0;
     YYSTYPE yyvsa[YYINITDEPTH];
     YYSTYPE *yyvs;
     YYSTYPE *yyvsp;
@@ -3098,51 +3100,20 @@ YYSTYPE yylval YY_INITIAL_VALUE (= yyval_default);
       /* Get the current used size of the three stacks, in elements.  */
       YYSIZE_T yysize = yyssp - yyss + 1;
 
-#ifdef yyoverflow
-      {
-        /* Give user a chance to reallocate the stack.  Use copies of
-           these so that the &'s don't force the real ones into
-           memory.  */
-        YYSTYPE *yyvs1 = yyvs;
-        yytype_int16 *yyss1 = yyss;
-
-        /* Each stack pointer address is followed by the size of the
-           data in use in that stack, in bytes.  This used to be a
-           conditional around just the two extra args, but that might
-           be undefined if yyoverflow is a macro.  */
-        yyoverflow (YY_("memory exhausted"),
-                    &yyss1, yysize * sizeof (*yyssp),
-                    &yyvs1, yysize * sizeof (*yyvsp),
-                    &yystacksize);
-
-        yyss = yyss1;
-        yyvs = yyvs1;
+      // YYSTYPE is a reference-counted gen. Use normal C++ assignment,
+      // never Bison's trivial byte relocation, and free it on every exit.
+      if (deep) goto yyexhaustedlab;
+      void *memory=malloc(sizeof(deep_stack));
+      if (!memory) goto yyexhaustedlab;
+      deep=new(memory) deep_stack;
+      for (YYSIZE_T i=0;i<yysize;++i) {
+        deep->states[i]=yyss[i];
+        deep->values[i]=yyvs[i];
+        yyvs[i]=0;
       }
-#else /* no yyoverflow */
-# ifndef YYSTACK_RELOCATE
-      goto yyexhaustedlab;
-# else
-      /* Extend the stack our own way.  */
-      if (YYMAXDEPTH <= yystacksize)
-        goto yyexhaustedlab;
-      yystacksize *= 2;
-      if (YYMAXDEPTH < yystacksize)
-        yystacksize = YYMAXDEPTH;
-
-      {
-        yytype_int16 *yyss1 = yyss;
-        union yyalloc *yyptr =
-          (union yyalloc *) YYSTACK_ALLOC (YYSTACK_BYTES (yystacksize));
-        if (! yyptr)
-          goto yyexhaustedlab;
-        YYSTACK_RELOCATE (yyss_alloc, yyss);
-        YYSTACK_RELOCATE (yyvs_alloc, yyvs);
-#  undef YYSTACK_RELOCATE
-        if (yyss1 != yyssa)
-          YYSTACK_FREE (yyss1);
-      }
-# endif
-#endif /* no yyoverflow */
+      yyss=deep->states;
+      yyvs=deep->values;
+      yystacksize=YYMAXDEPTH;
 
       yyssp = yyss + yysize - 1;
       yyvsp = yyvs + yysize - 1;
@@ -4944,10 +4915,10 @@ yyreturn:
                   yystos[*yyssp], yyvsp, scanner);
       YYPOPSTACK (1);
     }
-#ifndef yyoverflow
-  if (yyss != yyssa)
-    YYSTACK_FREE (yyss);
-#endif
+  if (deep) {
+    deep->~deep_stack();
+    free(deep);
+  }
 #if YYERROR_VERBOSE
   if (yymsg != yymsgbuf)
     YYSTACK_FREE (yymsg);

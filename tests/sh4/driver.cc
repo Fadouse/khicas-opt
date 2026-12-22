@@ -1,0 +1,331 @@
+// Run the packaged add-in at its linked addresses. No Casio ROM needed.
+#include "giacPCH.h"
+#include <gint/kmalloc.h>
+
+extern giac::context * contextptr;
+extern int esc_flag;
+extern kmalloc_arena_t ram3M;
+extern char *pythonjs_static_heap, malloc_heap[];
+
+extern const char ram_filename[];
+extern int chk_ram2M(const char *, int);
+extern "C" {
+void vm_serial(const char *);
+void vm_stop();
+void vm_press_ac();
+int vm_idle();
+char * c_load_script(const char *);
+}
+
+static void field(unsigned x) {
+  char buf[10];
+  char * p = buf + sizeof(buf);
+  do {
+    *--p = '0' + x % 10;
+    x /= 10;
+  } while (x);
+  while (p != buf + sizeof(buf))
+    *(volatile char *)0xffe8000c = *p++;
+  vm_serial("\t");
+}
+
+static void * bf_resize(void *, void * p, size_t n) {
+  return realloc(p, n);
+}
+
+// QEMU SH4 TMU0 runs on the virtual clock. With -icount the number of
+// ticks reflects guest work, independent of the host's CPU frequency.
+static volatile unsigned char & tstr = *(volatile unsigned char *)0xffd80004;
+static volatile unsigned & tcnt = *(volatile unsigned *)0xffd8000c;
+
+// A broken SH carry bit silently changes signs in the floating-point runtime.
+static bool rotate_ok() {
+  unsigned value = ~0u, left, right;
+  __asm__ volatile("rotl %0\n\tmovt %1\n\trotr %0\n\tmovt %2"
+                   : "+r"(value), "=&r"(left), "=&r"(right)::"t");
+  return left && right;
+}
+
+static bool cancel_test() {
+  giac::execution_in_progress = 1;
+  giac::set_abort();
+  giac::set_abort();
+  giac::clear_abort();
+  vm_press_ac();
+  bool stopped = esc_flag && ctrl_c && interrupted && giac::kbd_interrupted &&
+                 giac::is_undef(giac::factorial(500));
+  giac::clear_abort();
+  giac::clear_abort();
+  giac::execution_in_progress = 0;
+  return stopped && vm_idle();
+}
+
+// Cross the 1024-slot pool boundary, free alternate slots, then reuse them.
+static bool pool_test() {
+  giac::vecteur v;
+  v.reserve(1152);
+  for (unsigned i = 0; i < 1152; ++i)
+    v.push_back(giac::new_ref_vecteur(giac::vecteur(1, giac::gen(int(i)))));
+  for (unsigned i = 0; i < 1152; i += 2)
+    v[i] = 0;
+  for (unsigned i = 0; i < 1152; i += 2)
+    v[i] = giac::new_ref_vecteur(giac::vecteur(1, giac::gen(int(i))));
+  for (unsigned i = 0; i < 1152; ++i)
+    if (v[i]._VECTptr->front().val != int(i))
+      return false;
+  return true;
+}
+
+// Force the non-Hessenberg entry, independent of the starting point
+// chosen by a particular algebraic root finder. An unconstructed global
+// diagnostics vector used to stop the guest even on a one-element matrix.
+static bool schur_test() {
+  giac::std_matrix<giac::gen> h, p;
+  h.push_back(giac::vecteur(1, giac::gen(7)));
+  return giac::francis_schur(h, 0, 1, p, 16, 1e-12, false, false, false, true, contextptr) &&
+         h.size() == 1 && h[0].size() == 1 && h[0][0] == 7;
+}
+
+// The right hand side can be owned by the object being assigned to.
+static bool alias_test() {
+  for (int i = 1; i <= 128; ++i) {
+    giac::gen v(giac::vecteur(2, giac::gen(i) / 3));
+    giac::gen a(giac::vecteur(2, v));
+    v = 0;
+    a = a._VECTptr->front();
+    a = a._VECTptr->back();
+    a = a;
+    if (3 * a != i)
+      return false;
+    a = giac::gen(giac::vecteur(1, giac::gen(i + .25)));
+    a = a._VECTptr->front();
+    if (a.type != giac::_DOUBLE_ || a._DOUBLE_val != i + .25)
+      return false;
+  }
+  return true;
+}
+
+static bool help_test() {
+  const char *how = 0, *syntax = 0, *examples = 0, *related = 0;
+  return giac::has_static_help("intsteps", 2, how, syntax, examples, related) && how && *how &&
+         syntax && !strcmp(syntax, "intsteps(f,x[,a,b])") && examples && *examples && related &&
+         *related && giac::has_static_help("sech", 2, how, syntax, examples, related);
+}
+
+// The staged medium is read-only. Vary the reported length and read status
+// to exercise the calculator's script loader without executing any script.
+static bool script_test() {
+  volatile int * size = (volatile int *)0x8e000000;
+  volatile int * fault = (volatile int *)0x8e00003c;
+  const char * file = (const char *)0x8e000004;
+  int saved = *size;
+  *size = 19;
+  char * data = c_load_script(file);
+  bool ok = data && !memcmp(data, (const void *)0x8f000000, 19) && !data[19] && !data[23];
+  free(data);
+  *fault = 1;
+  ok = ok && !c_load_script(file) && vm_idle();
+  *fault = -1;
+  ok = ok && !c_load_script(file) && vm_idle();
+  *fault = 0;
+  *size = -1;
+  ok = ok && !c_load_script(file) && vm_idle();
+  *size = 0;
+  data = c_load_script(file);
+  ok = ok && data && !*data;
+  free(data);
+  *size = saved;
+  return ok && !c_load_script(0) && !c_load_script("") && vm_idle();
+}
+
+static bool reload_test() {
+  volatile unsigned * p = (volatile unsigned *)0xac200000;
+  if (chk_ram2M(ram_filename, 0) != 1)
+    return false;
+  *p ^= 1;
+  return !chk_ram2M(ram_filename, 0) && chk_ram2M(ram_filename, 1) == 1 &&
+         chk_ram2M(ram_filename, 0) == 1 && vm_idle();
+}
+
+extern int Console_Init();
+extern int dconsole_mode;
+extern int Console_GetKey();
+extern void Console_Clear_EditLine();
+extern unsigned char * Edit_Line;
+extern "C" void vm_keys(const unsigned char *, unsigned);
+extern "C" int vm_selected(const char *);
+extern void drawLine(int, int, int, int, int);
+namespace giac {
+  void draw_line(int, int, int, int, int);
+}
+
+// Cross-check the display path and the CAS pixel path. A reversed line used
+// to step by 255 forever on the real big-endian target.
+static bool graphics_test() {
+  volatile unsigned short * screen = (volatile unsigned short *)0x8d200000;
+  for (int cas = 0; cas < 2; ++cas) {
+    void (*line)(int, int, int, int, int) = cas ? giac::draw_line : drawLine;
+    const unsigned short ink = cas ? 0x5678 : 0x1234;
+    line(12, 192, 12, 24, ink);
+    line(383, 30, 0, 30, ink);
+    line(83, 93, 22, 32, ink);
+    line(83, 32, 22, 93, ink);
+    for (int i = 24; i <= 192; ++i)
+      if (screen[i * 384 + 12] != ink)
+        return false;
+    for (int i = 0; i < 384; ++i)
+      if (screen[30 * 384 + i] != ink)
+        return false;
+    for (int i = 0; i <= 61; ++i)
+      if (screen[(i + 32) * 384 + 22 + i] != ink || screen[(93 - i) * 384 + 22 + i] != ink)
+        return false;
+    if (screen[31 * 384 + 83] == ink || screen[94 * 384 + 83] == ink)
+      return false;
+  }
+  return true;
+}
+
+static bool menu_test(bool custom) {
+  dconsole_mode = 1;
+  if (Console_Init() != 0 || !Edit_Line)
+    return false;
+  const unsigned char exit_key = 15, ac = 35, up = 11, down = 16, execute = 52;
+  if (custom) {
+    // An overlong line is skipped as one entry. An unterminated final
+    // entry is selectable in full even when the display is clipped.
+    const unsigned char sequence[] = {0, 1, execute};
+    vm_keys(sequence, sizeof(sequence));
+    return Console_GetKey() == 0 && vm_selected("FunctionWithALongMenuEntry") &&
+           !strcmp((const char *)Edit_Line, "FunctionWithALongMenuEntry(x)");
+  }
+  const char * const initial[] = {"simplify(", "'", "plot("};
+  for (unsigned round = 0; round < 12; ++round) {
+    for (unsigned char f = 0; f < 3; ++f) {
+      const unsigned char sequence[] = {f, round % 2 ? ac : exit_key};
+      vm_keys(sequence, sizeof(sequence));
+      if (Console_GetKey() != -3 || !vm_selected(initial[f]) || *Edit_Line)
+        return false;
+    }
+  }
+  const unsigned char select[] = {0, 42};
+  vm_keys(select, sizeof(select));
+  if (Console_GetKey() != 0 || !vm_selected("simplify(") ||
+      strcmp((const char *)Edit_Line, "simplify("))
+    return false;
+  Console_Clear_EditLine();
+  // Repeated switches must not grow the stack or continue at EOF.
+  unsigned char repeated[132];
+  for (unsigned i = 0; i < 128; ++i)
+    repeated[i] = i % 2;
+  repeated[128] = up;
+  repeated[129] = up;
+  repeated[130] = down;
+  repeated[131] = execute;
+  vm_keys(repeated, sizeof(repeated));
+  if (Console_GetKey() != 0 || !vm_selected("diff(") || strcmp((const char *)Edit_Line, "diff("))
+    return false;
+  Console_Clear_EditLine();
+  const unsigned char shifted[] = {6, 0, execute};
+  vm_keys(shifted, sizeof(shifted));
+  return Console_GetKey() == 0 && vm_selected("!") && !strcmp((const char *)Edit_Line, "!");
+}
+
+extern "C" void vm_main() {
+  vm_serial("KHICAS-SH4\n");
+  if (!rotate_ok()) {
+    vm_serial("SH4 ROTATE ERROR\n");
+    vm_stop();
+  }
+  kmalloc_init();
+  ram3M.name = "_3M";
+  ram3M.is_default = 1;
+  ram3M.start = (void *)0x8c480000;
+  ram3M.end = (void *)0x8c600000;
+  kmalloc_init_arena(&ram3M, true);
+  kmalloc_add_arena(&ram3M);
+  pythonjs_static_heap = malloc_heap;
+  int loaded = chk_ram2M(ram_filename, 2);
+  if (!vm_idle()) {
+    vm_serial("OS_ERROR\n");
+    vm_stop();
+  }
+  if (loaded <= 0) {
+    vm_serial("LOAD_ERROR\t");
+    field(unsigned(-loaded));
+    vm_serial("\n");
+    vm_stop();
+  }
+  kmalloc_gint_stats_t * stats = kmalloc_get_gint_stats(&ram3M);
+  bf_ctx_ptr = malloc(sizeof(bf_context_t));
+  bf_context_init((bf_context_t *)bf_ctx_ptr, bf_resize, NULL);
+  giac::context ct;
+  contextptr = &ct;
+  // Batch CAS runs have no editor until the UI test calls Console_Init.
+  dconsole_mode = 0;
+  giac::rand_seed(1, contextptr);
+  tstr = 0;
+  *(volatile unsigned short *)0xffd80010 = 0;
+  *(volatile unsigned *)0xffd80008 = ~0u;
+  tcnt = ~0u;
+  tstr = 1;
+  // Input is a series of NUL-terminated expressions and a final empty one.
+  for (const char * s = (const char *)0x8e000040; *s; s += strlen(s) + 1) {
+    esc_flag = ctrl_c = interrupted = giac::kbd_interrupted = 0;
+    if (*s == '@') {
+      unsigned used = stats->used_memory;
+      bool menu = !strcmp(s, "@menu") || !strcmp(s, "@menufile");
+      bool ok = (menu && menu_test(!strcmp(s, "@menufile"))) ||
+                (!strcmp(s, "@graphics") && graphics_test()) ||
+                (!strcmp(s, "@script") && script_test()) || (!strcmp(s, "@help") && help_test()) ||
+                (!strcmp(s, "@cancel") && cancel_test()) || (!strcmp(s, "@pool") && pool_test()) ||
+                (!strcmp(s, "@schur") && schur_test()) || (!strcmp(s, "@alias") && alias_test()) ||
+                (!strcmp(s, "@reload") && reload_test());
+      vm_serial(s);
+      if (!ok || !vm_idle() || (!menu && used != stats->used_memory) ||
+          ram3M.stats.total_failures) {
+        vm_serial("\tFAILED\n");
+        vm_stop();
+      }
+      vm_serial("\tOK\n");
+      continue;
+    }
+    vm_serial("BEGIN\t");
+    vm_serial(s);
+    vm_serial("\n");
+    {
+      unsigned start = tcnt;
+      giac::gen input(s, contextptr);
+      giac::gen expr = giac::equaltosto(input, contextptr);
+      unsigned parsed = start - tcnt;
+      stats->peak_used_memory = stats->used_memory;
+      unsigned used = stats->used_memory;
+      unsigned blocks = ram3M.stats.total_blocks;
+      giac::execution_in_progress = 1;
+      giac::set_abort();
+      unsigned t = tcnt;
+      giac::gen answer = giac::eval(expr, 1, contextptr);
+      unsigned elapsed = t - tcnt;
+      giac::clear_abort();
+      giac::execution_in_progress = 0;
+      if (!vm_idle()) {
+        vm_serial("OS_ERROR\n");
+        vm_stop();
+      }
+      unsigned allocated = ram3M.stats.total_blocks - blocks;
+      unsigned peak = stats->peak_used_memory - used;
+      vm_serial("RESULT\t");
+      field(parsed);
+      field(elapsed);
+      field(allocated);
+      field(peak);
+      field(ram3M.stats.total_failures);
+      vm_serial(answer.print(contextptr).c_str());
+      vm_serial("\n");
+    }
+    vm_serial("HEAP\t");
+    field(stats->used_memory);
+    vm_serial("\n");
+  }
+  vm_serial("DONE\n");
+  vm_stop();
+}

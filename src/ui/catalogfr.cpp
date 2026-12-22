@@ -485,6 +485,8 @@ const catalogFunc completeCat[] = {
     {"inter_unique(A,B)", 0,
      "Premiere intersection. Utiliser inter pour une liste d'intersections.",
      "line(y=x),line(x+y=3)", 0, CAT_CATEGORY_3D | (CAT_CATEGORY_2D << 8) | XCAS_ONLY},
+    {"intsteps(f,x[,a,b])", 0, "Etapes, primitive et valeur si les bornes sont donnees.",
+     "sin(x)^2,x", "x*exp(x),x,0,1", CAT_CATEGORY_CALCULUS},
     {"inv(A)", 0, "Inverse de A.", "[[1,2],[3,4]]", 0,
      CAT_CATEGORY_MATRIX | (CAT_CATEGORY_LINALG << 8)},
     //{"inverser(v)", "inverser ", "La variable v est remplacee par son inverse", "#v:=3; inverser v", 0, CAT_CATEGORY_SOFUS},

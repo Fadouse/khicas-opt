@@ -5857,5 +5857,21 @@
     "runs": 192,
     "identical_outputs": 192,
     "changes": []
+  },
+  "sh4_comparison": {
+    "scope": "One fresh SH4 guest per input and build. Compared printed output, not a mathematical acceptance of all 48 questions.",
+    "baseline": "6b0ee9b1d3ba1526aa0d4bdfeea24564de134a86",
+    "fixture_sha256": "541075f5b3d181ae4d587c32b217003fa5abb2aac425199baa0972b2612236aa",
+    "total": 48,
+    "same_outputs": 47,
+    "changed": [
+      {
+        "id": "BC22-I08",
+        "input": "integrate((1-cos(x))/x^2,x,0,+infinity)",
+        "baseline": "undef",
+        "current": "pi/2"
+      }
+    ],
+    "proof": "Integration by parts reduces the corrected half-line integral to the Dirichlet sine integral. (1-cos x)/x tends to zero at both boundaries."
   }
 }

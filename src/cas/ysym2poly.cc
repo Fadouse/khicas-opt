@@ -1152,6 +1152,35 @@ namespace giac {
     return true;
   }
 
+  // A power of a polynomial with m terms has at most C(k+m-1,m-1)
+  // terms. For a univariate polynomial also use the tighter degree bound.
+  static bool oversized_power(const gen & base, unsigned k) {
+    if (base.type != _POLY || k <= 1)
+      return false;
+    const polynome & p = *base._POLYptr;
+    unsigned m = p.coord.size(), limit = LIST_SIZE_LIMIT;
+    if (!m)
+      return false;
+    if (p.dim == 1) {
+      unsigned degree = p.lexsorted_degree();
+      if (degree > 32767u / k)
+        return true;
+      if (degree * k < limit)
+        return false;
+    }
+    if (m == 1)
+      return false;
+    if (k >= limit || m > limit)
+      return true;
+    ulonglong count = 1;
+    for (unsigned i = 1; i < m; ++i) {
+      count = count * (k + i) / i;
+      if (count > limit)
+        return true;
+    }
+    return false;
+  }
+
   static bool sym2r(const symbolic & s, const gen & iext, const vecteur & l, const vecteur & lv,
                     const vecteur & lvnum, const vecteur & lvden, int l_size, gen & num, gen & den,
                     GIAC_CONTEXT) {
@@ -1229,8 +1258,12 @@ namespace giac {
         bool totally_converted = sym2r(s.feuille._VECTptr->front(), iext, l, lv, lvnum, lvden,
                                        l_size, num, den, contextptr);
         int n = (*s.feuille._VECTptr)[1].val;
-        if (absint(n) >= (1 << 15))
-          num = gensizeerr(gettext("Polynomial exponent overflow."));
+        if (n <= -(1 << 15) || n >= (1 << 15) || oversized_power(num, absint(n)) ||
+            oversized_power(den, absint(n))) {
+          num = gensizeerr(gettext("Polynomial power too large."));
+          den = 1;
+          return false;
+        }
         if (n < 0) {
           if (num.type == _EXT) {
             gen temp(inv_EXT(num) * den);
@@ -1994,8 +2027,9 @@ namespace giac {
     gen num, den;
     bool ok = sym2r(e, l, l_size, num, den, contextptr);
     if (!ok) {
-      num = string2gen("Error in normal", false);
-      num.subtype = -1; //gensizeerr(contextptr);
+      if (!is_undef(num))
+        num = gensizeerr(gettext("Error in normal"));
+      den = 1;
     }
     if (is_positive(-den, contextptr))
       return fraction(-num, -den);
@@ -2095,7 +2129,7 @@ namespace giac {
     }
     if (res->v.size() == 1) {
       gen tmp = res->v.front();
-      delete res;
+      delete_ref_vecteur(res);
       return tmp;
     }
     if (increasing_power(contextptr))
@@ -3043,7 +3077,7 @@ namespace giac {
   }
   static void sort0(vecteur & l) {
     // changed 9 dec 2019 for b:=rootof([[-1,-2,-4*a+3,16*a],[1,0,8*a-6,-32*a+8,16*a^2+24*a-3]])/(32*a^2-8*a)*atan(x/sqrt(-(-1+sqrt(1-4*a))/2))-rootof([[1,-2,4*a-3,16*a],[1,0,8*a-6,32*a-8,16*a^2+24*a-3]])/(32*a^2-8*a)*atan(x/sqrt(-(-1-sqrt(1-4*a))/2));normal(diff(b));
-    for (int i = 1; i < l.size() - 1; ++i) {
+    for (int i = 1; i + 1 < l.size(); ++i) {
       if (l[i].type == _VECT && l[i]._VECTptr->empty()) {
         l.erase(l.begin() + i);
         --i;
@@ -3075,16 +3109,24 @@ namespace giac {
     }
   }
 
+#include "scalar.h"
+
   gen normal(const gen & e, bool distribute_div, bool allow_embeded_recursion, GIAC_CONTEXT) {
-    if (has_num_coeff(e))
-      return ratnormal(e, contextptr);
+    if (e.type <= _IDNT)
+      return e;
     // COUT << e << "\n";
     if (e.type == _VECT) {
-      vecteur res;
-      for (const_iterateur it = e._VECTptr->begin(); it != e._VECTptr->end(); ++it)
-        res.push_back(normal(*it, distribute_div, contextptr));
-      return gen(res, e.subtype);
+      gen res(new_ref_vecteur(0), e.subtype);
+      res._VECTptr->reserve(e._VECTptr->size());
+      for (const_iterateur it = e._VECTptr->begin(); it != e._VECTptr->end(); ++it) {
+        if (ctrl_c || interrupted)
+          return gensizeerr(contextptr);
+        res._VECTptr->push_back(normal(*it, distribute_div, contextptr));
+      }
+      return res;
     }
+    if (has_num_coeff(e))
+      return ratnormal(e, contextptr);
     if (e.type == _FRAC) {
       gen n = e._FRACptr->num;
       gen d = e._FRACptr->den;
@@ -3136,17 +3178,22 @@ namespace giac {
 #ifndef NO_STDEXCEPT
     try {
 #endif
-      ee = in_normalize_sqrt(e, L, true, contextptr);
-      // put back integer content in sqrt, this may decrease the number
-      // of extensions required, like for
-      // assume(0<a<1/4);b:=regroup(int(1/(x^4+x^2+a)));normal(diff(b));
-      vecteur LL;
-      gen EE = in_normalize_sqrt(inner_sqrt(e), LL, true, contextptr);
-      if (lvar(EE).size() < lvar(ee).size()) {
-        ee = EE;
-        L = LL;
+      // Integer powers of rational expressions need no root normalization.
+      if (scalar_kind(e) == scalar_exact)
+        ee = e;
+      else {
+        ee = in_normalize_sqrt(e, L, true, contextptr);
+        // put back integer content in sqrt, this may decrease the number
+        // of extensions required, like for
+        // assume(0<a<1/4);b:=regroup(int(1/(x^4+x^2+a)));normal(diff(b));
+        vecteur LL;
+        gen EE = in_normalize_sqrt(inner_sqrt(e), LL, true, contextptr);
+        if (lvar(EE).size() < lvar(ee).size()) {
+          ee = EE;
+          L = LL;
+        }
+        ee = invfracpow(ee, contextptr);
       }
-      ee = invfracpow(ee, contextptr);
       l = alg_lvar(ee);
       sort0(l);
       if (!L.empty() && debug_infolevel)
@@ -3487,16 +3534,16 @@ namespace giac {
       e_copy = subst(e_copy, l, l_subst, false, contextptr);
     // return global_eval(normal(e_copy),100);
     bool b = calc_mode(contextptr) == 1 || abs_calc_mode(contextptr) == 38;
-    int ca = calc_mode(contextptr);
+    int ca = calc_mode(contextptr), default_mode = calc_mode(context0);
     calc_mode(0, contextptr);
     calc_mode(0, context0);
     int z = MPZ_MAXLOG2;
     MPZ_MAXLOG2 = int(8e7);
     gen res = normal(e_copy, distribute_div, contextptr);
     MPZ_MAXLOG2 = z;
-    calc_mode(ca, context0);
+    calc_mode(default_mode, context0);
     calc_mode(ca, contextptr);
-    if (b && !lop(res, at_rootof).empty())
+    if (b && has_op(res, *at_rootof))
       res = simplifier(ratnormal(normalize_sqrt(e_copy, contextptr), contextptr), contextptr);
     return res;
     // removed eval since it eats neg(x-y)

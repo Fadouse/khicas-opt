@@ -10,3 +10,4 @@ _spec.loader.exec_module(_module)
 ROOT = _module.ROOT
 source_path = _module.source_path
 build_inputs = _module.build_inputs
+UPSTREAM = _module.UPSTREAM

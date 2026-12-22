@@ -1,6 +1,7 @@
 // -*- mode:C++ ; compile-command: "g++-3.4 -I.. -DHAVE_CONFIG_H -DIN_GIAC -g -c subst.cc" -*-
 int confirm(const char * msg1, const char * msg2, bool acexit = false);
 #include "giacPCH.h"
+#include "hyper.h"
 
 /*
  *  Copyright (C) 2000,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
@@ -1901,9 +1902,13 @@ namespace giac {
     // now replace in newl the couple by a factorial*a product
     for (int i = 0; i < s; ++i) {
       gen base = newl[i][0];
-      int shift = newl[i][1].val;
+      gen offset = newl[i][1];
+      if (offset.type != _INT_ || offset.val < 0 || offset.val > LIST_SIZE_LIMIT)
+        return g;
       gen product = plus_one;
-      for (int j = shift; j > 0; --j) {
+      for (int j = offset.val; j > 0; --j) {
+        if (ctrl_c || interrupted)
+          return gensizeerr(contextptr);
         product = product * (base + j);
       }
       newl[i] = product * symbolic(at_factorial, base);
@@ -1961,9 +1966,13 @@ namespace giac {
         expo = -1 - base._VECTptr->back();
         base0 = base._VECTptr->front();
       }
-      int shift = newl[i][1].val;
+      gen offset = newl[i][1];
+      if (offset.type != _INT_ || offset.val < 0 || offset.val > LIST_SIZE_LIMIT)
+        return g;
       gen somme = 0;
-      for (int j = shift - 1; j >= 0; --j) {
+      for (int j = offset.val - 1; j >= 0; --j) {
+        if (ctrl_c || interrupted)
+          return gensizeerr(contextptr);
         somme += pow(base0 + j, expo, contextptr);
       }
       newl[i] = somme + symbolic(at_Psi, base);
@@ -2089,7 +2098,9 @@ namespace giac {
     lvar(newl, vars);
     vecteur ln_vars(lop(newl, at_ln));
     gen ln_rational = e2r(ln_vars, vars, contextptr);
-    if (ln_rational.type != _VECT)
+    if (is_undef(ln_rational))
+      return ln_rational;
+    if (ln_rational.type != _VECT || ln_rational._VECTptr->size() != ln_vars.size())
       return e;
     vecteur independant(*ln_rational._VECTptr);
     int n_ln = int(independant.size());
@@ -2110,19 +2121,24 @@ namespace giac {
     // we do the substitution l by exp[newl] in g
     // and we return normal(g)
     // First make m a rectangular array
-    if (m.empty())
+    if (ctrl_c || interrupted)
+      return gensizeerr(contextptr);
+    if (m.empty() || m.back().type != _VECT || m.back()._VECTptr->empty())
       return e;
-    for (unsigned j = 0; j < m.size(); ++j)
-      if (m[j].type != _VECT)
-        return e;
     int c = int(m.back()._VECTptr->size()), r = int(m.size());
+    if (unsigned(c) > independant.size())
+      return e;
     for (int i = 0; i < r; ++i) {
+      if (m[i].type != _VECT || m[i]._VECTptr->size() > unsigned(c))
+        return e;
       int ms = int(m[i]._VECTptr->size());
       if (ms < c)
         m[i] = mergevecteur(*m[i]._VECTptr, vecteur(c - ms, zero));
     }
     // lcm
     matrice mt = mtran(m);
+    if (mt.size() != unsigned(c) || !ckmatrix(mt))
+      return e;
     gen lcmg;
     for (int i = 0; i < c; ++i) {
       lcmdeno_converted(*mt[i]._VECTptr, lcmg, contextptr);
@@ -2612,13 +2628,15 @@ namespace giac {
     }
     return !budget ? 257 : count;
   }
+#include "simplify.h"
+
   static gen simplify_special_core(const gen & e_orig, GIAC_CONTEXT) {
     // An unresolved integral is an opaque atom, as in simplifier(). Avoid
     // expanding its integrand and restarting a failed integration search.
     if (e_orig.is_symb_of_sommet(at_integrate) || e_orig.is_symb_of_sommet(at_when) ||
         e_orig.is_symb_of_sommet(at_piecewise))
       return e_orig;
-    if (e_orig.type <= _POLY || is_inf(e_orig) || has_num_coeff(e_orig))
+    if (e_orig.type <= _IDNT || is_inf(e_orig))
       return e_orig;
     // Principal complex logarithms do not preserve products. Keep their
     // atoms separate; squares in a proved half-plane have a short exact
@@ -2655,6 +2673,61 @@ namespace giac {
         return ratnormal(from.empty() ? e_orig : quotesubst(e_orig, from, to, contextptr),
                          contextptr);
     }
+    if (e_orig.type == _SYMB) {
+      unsigned kind = scalar_kind(e_orig);
+      if (kind == scalar_exact) {
+        gen normal_form = ratnormal(e_orig, contextptr);
+        if (is_undef(normal_form) && !ctrl_c && !interrupted && e_orig.is_symb_of_sommet(at_pow))
+          return e_orig;
+        return normal_form;
+      }
+      if (!(kind & scalar_other) && (kind & scalar_decimal))
+        return simplifier(e_orig, contextptr);
+      gen reduced;
+      if (kind & scalar_other && (consecutive_factorials(e_orig, reduced, contextptr) ||
+                                  compact_hyper(e_orig, reduced, contextptr)))
+        return reduced;
+      if (kind == scalar_function) {
+        if (log_ratio(e_orig, reduced, contextptr) ||
+            (e_orig.is_symb_of_sommet(at_plus) && has_op(e_orig, *at_ln) &&
+             combine_real_logs(e_orig, reduced, contextptr)))
+          return reduced;
+        if (has_op(e_orig, *at_ln) && has_op(e_orig, *at_pow) &&
+            radical_log_sum().collect(e_orig, reduced, contextptr))
+          return reduced;
+        if (trig_identity(e_orig, reduced, contextptr) || combine_exp(e_orig, reduced, contextptr))
+          return reduced;
+        if (linear_radicals(e_orig))
+          return ratnormal(e_orig, contextptr);
+        if (e_orig.is_symb_of_sommet(at_neg) && e_orig._SYMBptr->feuille.is_symb_of_sommet(at_ln) &&
+            reduce_log(e_orig._SYMBptr->feuille._SYMBptr->feuille, reduced, contextptr))
+          return -reduced;
+      }
+      if (fold_exp_powers(e_orig, reduced, contextptr)) {
+        if (reduced.is_symb_of_sommet(at_exp))
+          return reduced;
+        // Each recursive pass must strictly decrease the number of powers.
+        if (lop(reduced, at_pow).size() < lop(e_orig, at_pow).size())
+          return simplify(reduced, contextptr);
+      }
+      if (e_orig.is_symb_of_sommet(at_asinh) && !has_i(e_orig) && !complex_variables(contextptr))
+        return e_orig;
+      if (e_orig.is_symb_of_sommet(at_ln)) {
+        const gen & a = e_orig._SYMBptr->feuille;
+        if (a.is_symb_of_sommet(at_abs) && a._SYMBptr->feuille.type == _IDNT)
+          return e_orig;
+        if (a.is_symb_of_sommet(at_abs) &&
+            (has_op(a, *at_sec) || has_op(a, *at_csc) || has_op(a, *at_tanh) ||
+             has_op(a, *at_sinh) || has_op(a, *at_tan)))
+          return e_orig;
+        if (reduce_log(a, reduced, contextptr))
+          return reduced;
+        if (a.is_integer() || a.type == _IDNT || a.type == _FRAC)
+          return e_orig;
+      }
+    }
+    if (e_orig.type <= _POLY || has_num_coeff(e_orig))
+      return e_orig;
     // Short logarithmic arithmetic needs no expansion of the phase inside
     // abs(sin(u))/abs(cos(u)). Such expansion can construct a cyclotomic
     // extension even though the existing real logarithms are already short.
@@ -2849,11 +2922,52 @@ namespace giac {
     // M:=(1/50)*int(E,t,50,100); simplify(M)
     vecteur lnv = lop(e, at_ln);
     if (!lnv.empty()) {
-      gen trye = lncollect(ratnormal(e_orig, contextptr), contextptr);
-      if (lop(trye, at_ln).size() < lnv.size())
-        e = trye;
+      vecteur oldlogs, newlogs;
+      bool principal = complex_mode(contextptr) || complex_variables(contextptr) || has_i(e);
+      for (unsigned i = 0; i < lnv.size(); ++i) {
+        const gen & a = lnv[i]._SYMBptr->feuille;
+        gen replacement;
+        if (reduce_log(a, replacement, contextptr)) {
+          oldlogs.push_back(lnv[i]);
+          newlogs.push_back(replacement);
+        }
+      }
+      if (!oldlogs.empty()) {
+        e = ratnormal(subst(e, oldlogs, newlogs, true, contextptr), contextptr);
+        if (e.type != _SYMB || !has_op(e, *at_ln))
+          return e;
+        lnv = lop(e, at_ln);
+      }
+      // Never merge branch-dependent logs by adding their arguments' phases.
+      if (principal) {
+        for (unsigned i = 0; i < lnv.size(); ++i) {
+          const gen & a = lnv[i]._SYMBptr->feuille;
+          if (!(a.is_integer() || a.type == _FRAC) || !is_strictly_positive(a, contextptr))
+            return ratnormal(e, contextptr);
+        }
+      }
+      if (lnv.size() > 1) {
+        // With a variable of unknown sign, combining logs can both change
+        // the principal value and remove a zero of a previous denominator.
+        for (unsigned i = 0; i < lnv.size(); ++i) {
+          const gen & a = lnv[i]._SYMBptr->feuille;
+          if (!lidnt(a).empty() && !is_strictly_positive(a, contextptr))
+            return e;
+        }
+        gen combined = lncollect(ratnormal(e, contextptr), contextptr);
+        if (!is_undef(combined) && lop(combined, at_ln).size() < lnv.size())
+          e = combined;
+      }
+      if (e.is_symb_of_sommet(at_ln)) {
+        const gen & a = e._SYMBptr->feuille;
+        gen reduced;
+        if (reduce_log(a, reduced, contextptr))
+          return reduced;
+        if (a.is_integer() || a.type == _IDNT || a.type == _FRAC)
+          return e;
+      }
     }
-    if (!lop(e, at_exp).empty()) {
+    if (has_op(e, *at_exp)) {
 #ifdef NO_STDEXCEPT
       gen et = ratnormal(_texpand(e, contextptr), contextptr);
       if (!is_undef(et) && lvar(et).size() < lvar(e).size())
@@ -2869,9 +2983,9 @@ namespace giac {
 #endif
       e = _exp2pow(e, contextptr);
     }
-    if (!lop(e, at_pow).empty())
+    if (has_op(e, *at_pow))
       e = powneg2invpow(e, contextptr);
-    if (!lop(e, at_atan).empty())
+    if (has_op(e, *at_atan))
       e = ataninv2atan(e, contextptr);
     if (contains(e, cst_pi)) {
       e = cossinexp2rootof(e, contextptr);
@@ -2924,7 +3038,7 @@ namespace giac {
             continue;
           }
           gen b = g[1], e = g[2];
-          if (!lop(b, at_pow).empty()) {
+          if (has_op(b, *at_pow)) {
             bases.push_back(g);
             base[i] = int(bases.size() - 1);
             expo[i] = 1;
@@ -2998,7 +3112,7 @@ namespace giac {
       if (vabs2[i].is_symb_of_sommet(at_exp)) {
         // detect sin/cos/tan/exp/ inside an exp
         gen tmp = _lin(_trig2exp(lvar(vabs2[i]._SYMBptr->feuille), contextptr), contextptr);
-        if (!lop(tmp, at_exp).empty())
+        if (has_op(tmp, *at_exp))
           vabs.push_back(vabs2[i]);
       }
     }
@@ -3121,8 +3235,8 @@ namespace giac {
     }
     gen reg, img;
     reim(g, reg, img, contextptr);
-    reg = recursive_normal(re(g, contextptr), contextptr);
-    img = recursive_normal(im(g, contextptr), contextptr);
+    reg = recursive_normal(reg, contextptr);
+    img = recursive_normal(img, contextptr);
     if (s1) {
       gen g1(normal(trigcos(reg, contextptr), contextptr),
              normal(trigcos(img, contextptr), contextptr));
@@ -3147,6 +3261,8 @@ namespace giac {
   }
 
   gen simplify(const gen & e_orig, GIAC_CONTEXT) {
+    if (ctrl_c || interrupted)
+      return gensizeerr(contextptr);
     bool large_power = false;
     if (!simplify_preflight(e_orig, large_power))
       return simplify_shallow_leaf(e_orig, contextptr);
@@ -3783,7 +3899,9 @@ namespace giac {
   }
 
   gen _simplify(const gen & args, GIAC_CONTEXT) {
-    if (args.type == _STRNG && args.subtype == -1)
+    if (ctrl_c || interrupted)
+      return gensizeerr(contextptr);
+    if (args.type <= _IDNT || (args.type == _STRNG && args.subtype == -1))
       return args;
     // A conditional value is a lazy branch boundary. Evaluating or
     // normalizing both branches can enter an undefined Gamma/log branch.
@@ -3794,8 +3912,22 @@ namespace giac {
         simplify_conjugate_roots(args, atan_addition, contextptr) ||
         simplify_atan_addition(args, atan_addition, contextptr))
       return atan_addition;
-    if (simplify_root_domain(args))
+    if (simplify_root_domain(args)) {
+      // Closed positive radicals have no variable-dependent holes. Only
+      // use identities whose factors are proved positive by the matcher.
+      if (args.type == _SYMB && !complex_mode(contextptr) && !complex_variables(contextptr) &&
+          has_op(args, *at_ln) && has_op(args, *at_pow) && !has_i(args) && lidnt(args).empty()) {
+        gen reduced;
+        bool negative = args.is_symb_of_sommet(at_neg);
+        const gen & term = negative ? args._SYMBptr->feuille : args;
+        if (term.is_symb_of_sommet(at_ln) &&
+            reduce_log(term._SYMBptr->feuille, reduced, contextptr))
+          return negative ? -reduced : reduced;
+        if (radical_log_sum().collect(args, reduced, contextptr))
+          return reduced;
+      }
       return args;
+    }
     // surd2pow's algebraic surrogate may be assumed nonnegative while a
     // real odd root changes sign. Keep real logarithm magnitudes intact.
     if (taille(args, 129) <= 128 && contains(args, *at_ln) && contains(args, *at_abs) &&
@@ -3826,6 +3958,8 @@ namespace giac {
       }
 #endif
       }
+      if (args.subtype != _SEQ__VECT && ckmatrix(v, false, false))
+        return simplify_matrix(args, contextptr);
       return apply(args, _simplify, contextptr);
     }
     if (is_equal(args)) {
@@ -3838,7 +3972,8 @@ namespace giac {
     int c = calc_mode(contextptr);
     calc_mode(0, contextptr);
     vecteur sub1, sub2;
-    surd2pow(args, sub1, sub2, contextptr);
+    if (has_op(args, *at_surd) || has_op(args, *at_NTHROOT))
+      surd2pow(args, sub1, sub2, contextptr);
     if (!sub2.empty())
       sub2 = subst(sub2, at_abs, at_nop, false, contextptr);
     res = args;
@@ -3857,7 +3992,7 @@ namespace giac {
       res = subst(res, sub2, sub1, false, contextptr);
     step_infolevel(st, contextptr);
     calc_mode(c, contextptr);
-    if ((c == 1 || c == -38 || c == 38) && !lop(res, at_rootof).empty())
+    if ((c == 1 || c == -38 || c == 38) && has_op(res, *at_rootof))
       res = ratnormal(args, contextptr);
     return res;
   }

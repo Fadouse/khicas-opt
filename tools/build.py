@@ -9,14 +9,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
-from repository import build_inputs
+from repository import UPSTREAM, build_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
-UPSTREAM = "upstream/khicas-2026-07-31"
-# Prioritize integration, simplification, solving and matrix arithmetic.
-# yintg is in ROM: both linker regions must fit, not just the second add-in.
-FAST_OBJECTS = "yintg.o zintgab.o zrisch.o zlin.o zseries.o zsolve.o zcsturm.o zvecteur.o zifactor.o zgauss.o zusual.o"
+# Keep speed optimization on hot kernels within the two fixed SH4 regions.
+FAST_OBJECTS = "zlin.o zintgab.o zifactor.o zgauss.o"
+DEFAULT_TOOLS = ROOT / "toolchain/macos" if sys.platform == "darwin" else Path.home() / "khicas-toolchain"
 
 
 def portable_makefile(text):
@@ -83,6 +83,9 @@ def prepare(profile, compiler):
         makefile += "\nCXXFLAGS += -ffunction-sections -fdata-sections -fstack-usage\n"
         makefile += "CFLAGS += -ffunction-sections -fdata-sections\n"
         makefile += f"\n{FAST_OBJECTS}: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -finline-functions\n"
+        # Avoid duplicating small arithmetic helpers in callers across the CAS.
+        makefile += "kgen.o: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -fno-inline-functions -fno-inline-small-functions\n"
+        makefile += "libbf.o: CFLAGS := $(filter-out -Os,$(CFLAGS)) -O2\n"
     (directory / "Makefile").write_text(makefile)
     marker.write_text(fingerprint)
     return directory
@@ -96,13 +99,16 @@ def main():
     parser.add_argument(
         "--tools-dir",
         type=Path,
-        default=Path(os.environ.get("TOOLS_DIR", Path.home() / "khicas-toolchain")),
+        default=Path(os.environ.get("TOOLS_DIR", DEFAULT_TOOLS)),
     )
+    parser.add_argument("--vm", action="store_true", help="Link the SH4 test driver against the optimized add-in")
     parser.add_argument("-j", "--jobs", type=int, default=min(os.cpu_count() or 4, 6))
     parser.add_argument("targets", nargs="*", default=["khicas50.g3a", "khicas50.ac2"])
     args = parser.parse_args()
+    if args.vm and args.profile != "optimized":
+        parser.error("--vm requires the optimized profile")
     tools = args.tools_dir.resolve()
-    candidates = (tools / "opt/sh3eb-elf/bin", tools / "casiolocal/opt/sh3eb-elf/bin")
+    candidates = (tools / "opt/sh3eb-elf/bin", tools / "casiolocal/opt/sh3eb-elf/bin", tools / "bin")
     bindir = next(
         (path for path in candidates if (path / "sh3eb-elf-g++").exists()), None
     )
@@ -117,11 +123,19 @@ def main():
         ["sh3eb-elf-g++", "--version"], env=env, text=True
     )
     source = prepare(args.profile, compiler)
-    libraries = tools / "casiolocal"
+    libraries = tools / ("sh3eb-elf" if bindir == tools / "bin" else "casiolocal")
     if not (libraries / "include/ustl").exists():
         parser.error(f"Libraries missing: {libraries}")
+    command = [
+        shutil.which("gmake") or "make",
+        f"CASIOLOCAL={libraries}",
+        f"PYTHON={sys.executable}",
+        f"-j{args.jobs}",
+    ]
+    if args.vm:
+        command.extend(["-f", "Makefile", "-f", "../../tests/sh4/Makefile", "vm"])
     subprocess.run(
-        ["make", f"CASIOLOCAL={libraries}", f"-j{args.jobs}"] + args.targets,
+        command + args.targets,
         cwd=source,
         env=env,
         check=True,

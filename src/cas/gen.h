@@ -227,6 +227,11 @@ typedef std::vector<monome> sparse_poly1; // no debug. support
   std::string printmpf_t(const mpf_t & inf);
   class real_object {
   public:
+#ifdef BF2GMP_H
+    // Unlike MPFR, libbf stores limbs with no record of the requested precision.
+    // A temporary evalf result may be printed after the caller restores Digits.
+    size_t precision_bits = bf_global_prec;
+#endif
 #ifdef HAVE_LIBMPFR
     mpfr_t inf;
 #else
