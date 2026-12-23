@@ -1,5 +1,6 @@
 // Run the packaged add-in at its linked addresses. No Casio ROM needed.
 #include "giacPCH.h"
+#include "console.h"
 #include <gint/kmalloc.h>
 
 extern giac::context * contextptr;
@@ -147,14 +148,15 @@ static bool reload_test() {
          chk_ram2M(ram_filename, 0) == 1 && vm_idle();
 }
 
-extern int Console_Init();
 extern int dconsole_mode;
-extern int Console_GetKey();
-extern void Console_Clear_EditLine();
 extern unsigned char * Edit_Line;
+extern console_line * Line;
+extern location Cursor;
 extern "C" void vm_keys(const unsigned char *, unsigned);
 extern "C" int vm_selected(const char *);
 extern "C" int vm_keys_consumed();
+extern "C" void vm_watch_view(unsigned, unsigned short *);
+extern "C" const char * vm_view_menu();
 extern void check_do_graph(giac::gen &, const giac::gen &, int, GIAC_CONTEXT);
 extern void drawLine(int, int, int, int, int);
 namespace giac {
@@ -200,6 +202,11 @@ static bool menu_test(bool custom) {
     return Console_GetKey() == 0 && vm_selected("FunctionWithALongMenuEntry") &&
            !strcmp((const char *)Edit_Line, "FunctionWithALongMenuEntry(x)");
   }
+  const unsigned char letter_g[] = {12, 24}; // ALPHA then G
+  vm_keys(letter_g, sizeof(letter_g));
+  if (Console_GetKey() != 0 || !vm_keys_consumed() || strcmp((const char *)Edit_Line, "G"))
+    return false;
+  Console_Clear_EditLine();
   const char * const initial[] = {"simplify(", "'", "plot("};
   for (unsigned round = 0; round < 12; ++round) {
     for (unsigned char f = 0; f < 3; ++f) {
@@ -234,34 +241,73 @@ static bool menu_test(bool custom) {
 
 // Exercise the normal result dispatcher and keyboard loop. Export the last
 // frame in lossless runs of RGB565 pixels, excluding the OS status line.
-static void view_test(const char * input) {
-  unsigned char keys[48];
+static void view_test(const char * input, bool draft) {
+  unsigned char keys[50];
   unsigned n = 0;
-  const char * choices = "123456LURDXEA";
-  const unsigned char codes[] = {0, 1, 2, 3, 4, 5, 10, 11, 17, 16, 15, 52, 35};
-  while (*input && *input != ':' && n < sizeof(keys)) {
+  if (draft)
+    keys[n++] = 24; // unshifted fraction key, labelled G
+  const char * choices = "123456LURDXEAG";
+  const unsigned char codes[] = {0, 1, 2, 3, 4, 5, 10, 11, 17, 16, 15, 52, 35, 24};
+  bool copied = false;
+  while (*input && *input != ':' && n < sizeof(keys) - unsigned(draft)) {
     const char * k = strchr(choices, *input++);
     if (!k)
       break;
+    copied |= *k == '2';
     keys[n++] = codes[k - choices];
   }
-  if (*input != ':' || !n) {
+  if (*input != ':' || n == unsigned(draft)) {
     vm_serial("BAD VIEW REQUEST\n");
     vm_stop();
   }
-  giac::gen source(input + 1, contextptr), result = giac::eval(source, 1, contextptr);
+  ++input;
+  giac::gen source, result;
+  if (draft) {
+    dconsole_mode = 1;
+    if (Console_Init() || Console_Input((const unsigned char *)input)) {
+      vm_serial("DRAFT INPUT FAILED\n");
+      vm_stop();
+    }
+    keys[n++] = 10; // return from Console_GetKey by moving left in the same line
+  } else {
+    source = giac::gen(input, contextptr);
+    result = giac::eval(source, 1, contextptr);
+  }
   const giac::gen saved = result;
+  unsigned short * vram = (unsigned short *)0x8d200000;
+  for (unsigned i = 0; i < 384 * 24; ++i)
+    vram[i] = 0x5a5a;
+  unsigned short * snapshot = draft ? (unsigned short *)0x8d400000 : 0;
   vm_keys(keys, n);
+  vm_watch_view(draft ? 2 : 1, snapshot);
   unsigned start = tcnt;
-  check_do_graph(result, source, 1, contextptr);
+  if (draft) {
+    int column = Line[0].start_col + Cursor.x;
+    if (Console_GetKey() || strcmp((const char *)Edit_Line, input) ||
+        (copied && strcmp(paste_clipboard(), input)) ||
+        Line[0].start_col + Cursor.x != (column ? column - 1 : 0)) {
+      vm_serial("DRAFT CHANGED\n");
+      vm_stop();
+    }
+    dconsole_mode = 0;
+  } else
+    check_do_graph(result, source, 1, contextptr);
   unsigned elapsed = start - tcnt;
-  if (!vm_keys_consumed() || !vm_idle() || !(saved == result)) {
+  if (!vm_keys_consumed() || !vm_idle() || !(saved == result) || !*vm_view_menu()) {
     vm_serial("VIEW FAILED\n");
     vm_stop();
   }
+  const volatile unsigned short * screen = draft ? snapshot : vram;
+  for (unsigned i = 0; i < 384 * 24; ++i)
+    if (screen[i] != 0x5a5a) {
+      vm_serial("STATUS ROW OVERWRITTEN\n");
+      vm_stop();
+    }
+  vm_serial("SOFTKEYS\t");
+  vm_serial(vm_view_menu());
+  vm_serial("\n");
   vm_serial("FRAME\t");
   field(elapsed);
-  const volatile unsigned short * screen = (const volatile unsigned short *)0x8d200000;
   for (unsigned i = 384 * 24; i < 384 * 216;) {
     unsigned end = i + 1;
     while (end < 384 * 216 && screen[i] == screen[end])
@@ -315,7 +361,11 @@ extern "C" void vm_main() {
   for (const char * s = (const char *)0x8e000040; *s; s += strlen(s) + 1) {
     esc_flag = ctrl_c = interrupted = giac::kbd_interrupted = 0;
     if (!strncmp(s, "@view:", 6)) {
-      view_test(s + 6);
+      view_test(s + 6, false);
+      continue;
+    }
+    if (!strncmp(s, "@draft:", 7)) {
+      view_test(s + 7, true);
       continue;
     }
     if (*s == '@') {

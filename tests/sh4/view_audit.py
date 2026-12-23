@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from display import WIDTH, capture, VIEWS
+from display import capture, mode
 from oxford_math import split_args
 from run import build_dir
 
@@ -24,7 +24,7 @@ def jobs(papers, integrals):
         ):
             continue
         *setup, expr = row['command'].split(';')
-        yield (row['unit'] + ' ' + row['item'], 'result', 'X', expr, setup)
+        yield row['unit'] + ' ' + row['item'], 'result', 'X', expr, setup, None
     with integrals.open(encoding='utf-8-sig', newline='') as src:
         for row in csv.DictReader(src):
             title = ' '.join(row[k] for k in ['考季', '分卷', '题号与分项'])
@@ -34,15 +34,13 @@ def jobs(papers, integrals):
             # F1 from the first page selects the value. Repeated F2 advances
             # through every individual line of the working.
             n = len(split_args(first[5:-1])) if first.startswith('list[') else 1
+            definite = len(split_args(expr[9:-1])) == 4
+            total = n + 1 + int(definite)
             for i in range(n):
-                yield title, 'work' + str(i + 1), '2' * i + 'X', expr, setup
-            if len(split_args(expr[9:-1])) == 4:
-                yield title, 'primitive', '11X', expr, setup
-            yield title, 'last', '1X', expr, setup
-
-
-def mode(frame):
-    return b''.join(frame[2 * (i * WIDTH + 324) : 2 * (i * WIDTH + 383)] for i in range(21))
+                yield title, 'work' + str(i + 1), '2' * i + 'X', expr, setup, (i + 1, total)
+            if definite:
+                yield title, 'primitive', '11X', expr, setup, (total - 1, total)
+            yield title, 'last', '1X', expr, setup, (total, total)
 
 
 def main():
@@ -53,32 +51,30 @@ def main():
     cli.add_argument('--out', required=True, type=Path)
     cli.add_argument('--jobs', type=int, default=5)
     args = cli.parse_args()
-    raw = mode(capture(args.dir, *VIEWS['text'])[1])
-    auto = mode(capture(args.dir, *VIEWS['fraction'])[1])
 
     def check(task):
-        title, page, keys, expr, setup = task
+        title, page, keys, expr, setup, expected = task
         row = dict(
             title=title,
             page=page,
             keys=keys,
             expr=expr,
             setup=';'.join(setup),
+            softkeys='',
             view='error',
             ticks='',
             sha256='',
             error='',
         )
         try:
-            ticks, frame = capture(args.dir, keys, expr, setup)
-            header = mode(frame)
-            body = frame[2 * 25 * WIDTH : 2 * 170 * WIDTH]
-            if body.count(bytes.fromhex('10e5')) < 2:
-                raise AssertionError('empty math area')
+            ticks, frame, softkeys = capture(args.dir, keys, expr, setup)
+            row['softkeys'] = '|'.join(softkeys)
+            if expected and softkeys[0] != '< %d/%d' % expected:
+                raise AssertionError(('wrong page', expected, softkeys))
             row.update(
                 ticks=ticks,
                 sha256=hashlib.sha256(frame).hexdigest(),
-                view='math' if header == auto else 'text' if header == raw else 'other',
+                view=mode(frame, softkeys),
             )
         except (AssertionError, RuntimeError, ValueError) as err:
             row['error'] = str(err)[:240]

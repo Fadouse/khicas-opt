@@ -56,7 +56,9 @@ def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
     with tempfile.TemporaryDirectory(prefix='khicas-sh4-') as tmp:
         request = Path(tmp) / 'input'
         request.write_bytes(data)
-        if any(e in ('@menu', '@menufile') for e in expressions):
+        if '@menu' in expressions and '@menufile' in expressions:
+            raise ValueError('Default and custom FMENU.py need separate guest sessions')
+        if any(e in ('@menu', '@menufile') or e.startswith('@draft:') for e in expressions):
             # Use the actual embedded defaults as the saved FMENU.py file.
             image = (directory / (target + '.g3a')).read_bytes()
             start = image.index(b'F1 algb\n')

@@ -101,7 +101,9 @@ void do_restart();
 int get_free_memory();
 bool get_cas_memory_stats(unsigned * stats);
 extern giac::context * contextptr;
-bool eqws(char * s, bool eval); // from main.cc, s must be at least GEN_PRINT_BUFSIZE char
+// PrintMini uses coordinates relative to the area below the OS status row.
+enum { softkey_y = 174, equation_menu_bg = 34800 };
+bool eqws(char * s, bool eval, bool preview); // s has at least GEN_PRINT_BUFSIZE bytes
 giac::gen eqw(const giac::gen & ge, bool editable);
 int run_script(const char * filename);
 void erase_script();

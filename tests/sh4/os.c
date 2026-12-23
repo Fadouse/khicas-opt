@@ -56,6 +56,24 @@ static unsigned setup;
 static char highlight[64];
 static int menu_error;
 static unsigned displays;
+static unsigned capture_at;
+static unsigned short * snapshot;
+static char footer[64];
+static unsigned status_draws;
+
+// A console preview repaints the edit line before Console_GetKey returns.
+// Save that preview at its final key wait. PrintMini belongs to the OS,
+// so capture its native arguments separately from the application's pixels.
+void vm_watch_view(unsigned at, unsigned short * pixels) {
+  capture_at = at;
+  snapshot = pixels;
+  footer[0] = 0;
+  status_draws = 0;
+}
+
+const char * vm_view_menu(void) {
+  return !capture_at && status_draws ? footer : "";
+}
 
 void vm_keys(const unsigned char * sequence, unsigned count) {
   keys = sequence;
@@ -81,18 +99,30 @@ static int name_matches(unsigned a, const char * file) {
   return !*name && !*file;
 }
 
-int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d) {
+int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, unsigned p6,
+               unsigned p7, unsigned fg, unsigned bg, unsigned writeflag, unsigned p11) {
   switch (vm_call) {
   case 0x01e6:
     return 0x8d200000; // GetVRAMAddress
   case 0x08c8:
     return 0; // Cursor_SetFlashOff
   case 0x1d81:
+    ++status_draws;
     return 0; // DisplayStatusArea
   case 0x1d77:
     return 0;    // DefineStatusMessage
   case 0x023c: { // PrintMini, selected popup entry in reverse video
     int x = *(int *)a, y = *(int *)b;
+    // The menu cache can span several waits while a key is held. Track
+    // the most recent row, including transitions from the console.
+    if (capture_at && x == 0 && y == 174 && !d) {
+      status_draws = 0;
+      if (limit != ~0u || p6 || p7 || fg || bg != 34800 || writeflag != 1 || p11 ||
+          strlen((const char *)c) >= sizeof(footer))
+        footer[0] = 0;
+      else
+        strcpy(footer, (const char *)c);
+    }
     if (d == 4) {
       if (x < 0 || x >= 384 || y < 0 || y >= 192 || !*(const char *)c)
         menu_error = 1;
@@ -116,6 +146,13 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d) {
     if (!remaining || c != 2) {
       vm_serial("UNEXPECTED KEY WAIT\n");
       vm_stop();
+    }
+    if (capture_at && remaining == capture_at) {
+      if (!*footer || !status_draws)
+        menu_error = 1;
+      if (snapshot)
+        memcpy(snapshot, (const void *)0x8d200000, 384 * 216 * sizeof(unsigned short));
+      capture_at = 0;
     }
     unsigned code = *keys++;
     --remaining;

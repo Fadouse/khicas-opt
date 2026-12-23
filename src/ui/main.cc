@@ -756,7 +756,7 @@ void casiostatus(const char * menu, const char * shiftmenu, const char * alphame
     SetSetupSetting(0x14, casioset);
   }
   if (menu && shiftmenu && alphamenu) {
-    int px = 0 * 3, py = 58 * 3;
+    int px = 0, py = softkey_y;
     const char * cur = 0;
     if (shiftstate)
       cur = shiftmenu;
@@ -2828,7 +2828,7 @@ bool stringtodouble(const string & s1, double & d) {
   return true;
 }
 
-bool eqws(char * s, bool eval) { // s buffer must be at least GEN_PRINT_BUFSIZE char
+bool eqws(char * s, bool eval, bool preview) {
   gen g, ge;
   int dconsole_save = dconsole_mode;
   int ss = strlen(s);
@@ -2863,9 +2863,15 @@ bool eqws(char * s, bool eval) { // s buffer must be at least GEN_PRINT_BUFSIZE 
     }
     if (ge.is_symb_of_sommet(at_program))
       return textedit(s);
-    if (taille(ge, xcas::max_prettyprint_equation) >= xcas::max_prettyprint_equation)
-      return false; // sizeof(eqwdata)=48
   }
+  // The unshifted fraction key (G) previews the parsed input without running
+  // it. F3 or an unsupported layout continues with the same tree in eqw.
+  bool editable = taille(ge, xcas::max_prettyprint_equation) < xcas::max_prettyprint_equation;
+  if (preview && ss && (editable || taille(ge, 1024) < 1024) &&
+      math_view(g, ge, contextptr, 0, editable, s))
+    return false;
+  if (!editable)
+    return false;
   gen tmp = eqw(ge, true);
   if (is_undef(tmp) || tmp == ge || taille(ge, 256) >= 256)
     return false;

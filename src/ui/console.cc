@@ -2561,12 +2561,22 @@ int Console_GetKey() {
     if (key == KEY_CHAR_FRAC ||
         ((key == KEY_CTRL_RIGHT || key == KEY_CTRL_LEFT) && Current_Line < Last_Line)) {
       int l = Current_Line;
+      if (!Line[l].str)
+        return CONSOLE_ARG_ERR;
       bool graph = strcmp((const char *)Line[l].str, "Graphic object") == 0;
       if (graph && l > 0)
         --l;
-      char buf[max(GEN_PRINT_BUFSIZE, strlen((const char *)Line[l].str + 1))];
-      strcpy(buf, (const char *)Line[l].str);
-      if ((alph || key == KEY_CTRL_RIGHT) ? textedit(buf) : eqws(buf, graph)) {
+      const char * source = (const char *)Line[l].str;
+      if (!source)
+        return CONSOLE_ARG_ERR;
+      size_t len = strlen(source);
+      if (len > EDIT_LINE_MAX)
+        return CONSOLE_ARG_ERR;
+      // History and the current line may exceed the expression print buffer.
+      char buf[max(GEN_PRINT_BUFSIZE, int(len) + 1)];
+      memcpy(buf, source, len + 1);
+      if ((alph || key == KEY_CTRL_RIGHT) ? textedit(buf)
+                                          : eqws(buf, graph, key == KEY_CHAR_FRAC && !graph)) {
         if (Current_Line == Last_Line) {
           Console_Clear_EditLine();
           return Console_Input((const unsigned char *)buf);
@@ -2576,10 +2586,13 @@ int Console_GetKey() {
               Line[l + 1].type == LINE_TYPE_OUTPUT)
             return Console_Eval(buf);
           else {
+            unsigned char * replacement = (unsigned char *)console_malloc(strlen(buf) + 1);
+            if (!replacement)
+              return CONSOLE_MEM_ERR;
+            strcpy((char *)replacement, buf);
             console_free(Line[l].str);
-            Line[l].str = (unsigned char *)console_malloc(strlen(buf) + 1);
-            Line[l].disp_len = Console_GetDispLen(Line[l].str);
-            strcpy((char *)Line[l].str, buf);
+            Line[l].str = replacement;
+            Line[l].disp_len = Console_GetDispLen(replacement);
           }
 #else
           int x = editline_cursor;
@@ -3434,7 +3447,7 @@ void get_current_console_menu(string & menu, string & shiftmenu, string & alpham
     while (menu.size() < 13)
       menu += " ";
     menu += " | edit+-| cmds | A<>a | eval";
-    menucolorbg = 34800;
+    menucolorbg = equation_menu_bg;
     return;
   }
   if (app == 5) {
