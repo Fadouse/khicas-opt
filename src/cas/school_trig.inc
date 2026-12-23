@@ -209,7 +209,7 @@ bool tangent_lesson(lesson & s, const exact_product & p, unsigned i, const gen &
       gen sec = symbolic(cot ? at_csc : at_sec, arg);
       gen rewrite =
           school_scale(p.k, (1 + pow(displayed, 2, contextptr)) * pow(sec, 2, contextptr));
-      s.first._VECTptr->insert(s.first._VECTptr->begin(), unevaluated_integral(rewrite, s.x));
+      s.first._VECTptr->insert(s.first._VECTptr->begin(), s.held(rewrite));
       if (s.definite) {
         s.first._VECTptr->push_back(symbolic(at_binary_minus, makesequence(upper, lower)));
       }
@@ -267,7 +267,7 @@ bool circular_lesson(lesson & s, GIAC_CONTEXT) {
   if (!s.definite) {
     s.F = circular_power(s.x, den, a, p.k, n, ratio, s.teaching ? &s.first : 0, contextptr);
     if (s.teaching && n <= 2)
-      s.first = first_step(s.g, s.x, contextptr);
+      s.first = s.first_step();
     return true;
   }
   if (!is_exactly_zero(b))
@@ -350,7 +350,7 @@ bool trig_lesson(lesson & s, GIAC_CONTEXT) {
       if (s.teaching) {
         if (s.definite && !integrate_hyper(makevecteur(s.g, s.x), s.F, contextptr))
           return false;
-        s.first = first_step(s.g, s.x, contextptr);
+        s.first = s.first_step();
       }
       return true;
     }

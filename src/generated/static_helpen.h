@@ -1146,7 +1146,7 @@
 {"interval","Option of the convert or convertir command.",""," convert(sqrt(2),interval); convert(sqrt(2),interval,20); convert(sqrt(2)*sin(2)+sqrt(2)*cos(2),interval,20)","interval"},
 {"interval2center","Returns the center of the interval or the object.","","interval2center(2..5);interval2center(3)","center2interval"},
 {"interval_graph","Returns the interval graph with respect to intervals a..b, c..d, ... on the real line. It has one vertex per interval and two vertices are connected iff the corresponding intervals intersect.","Seq||Lst(a..b,c..d,...)","interval_graph([0..8,1..pi,exp(1)..20,7..18,11..14,17..24,23..25])","graph,kneser_graph"},
-{"intsteps","Show working, a primitive and the definite value if bounds are given. The first item may include a substitution and new limits. Accepts vectors.","intsteps(f,x[,a,b])","intsteps(sin(x)^2,x);intsteps(x*sqrt(x-2),x,2,6)","integrate,diff"},
+{"intsteps","Integral steps and a primitive. Defaults to x. Add bounds for a definite value. Accepts vectors.","intsteps(f[,x[,a,b]])","intsteps(sin(x)^2);intsteps(x*sqrt(x-2),x,2,6)","integrate,diff"},
 {"inv","Returns the inverse of an expression or matrix.","","inv(9/5);inv([[1,2],[3,4]])","Inv"},
 {"inverse","Returns the inverse of an expression or matrix.","Expr||Mtrx","inv(9/5);inv([[1,2],[3,4]])","Inv"},
 {"inversion","inversion(C,k,A)=point A1 such as A1 on line(C,A) and mes_alg(CA1*CA)=k","","inversion(i,1/2,1+i);inversion([1,1,1],-1/2,point(-1,-1,-1)); inver:=inversion(i,1/2);inver(i); inver:=inversion([1,1,1],-1/2);inver(point(-1,-1,-1))","homothety"},

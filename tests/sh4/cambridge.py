@@ -118,7 +118,7 @@ def check_cambridge(directory, target):
             if not check_change(source, bounds, first):
                 raise AssertionError(first)
         if 'atan(' in source or source == 'asinh(x)':
-            check_parts(source, items(first))
+            check_parts(source, items(first), bounds)
         if ' · I' in q and '=' in first:
             check_relations(first, (2,))
         record(code, q, page, commands[2*i], ref, first, last, '答案和原函数通过')

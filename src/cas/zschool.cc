@@ -649,7 +649,6 @@ namespace giac {
       return true;
     }
 
-    gen first_step(const gen & g, const gen & x, GIAC_CONTEXT);
 #include "school_collect.inc"
 #include "school_steps.inc"
 #include "school_powers.inc"
@@ -896,7 +895,7 @@ namespace giac {
       if (steps) {
         if (!integrate_hyper(makevecteur(s.g, s.x), s.F, contextptr))
           return false;
-        s.first = first_step(s.g, s.x, contextptr);
+        s.first = s.first_step();
       }
     }
     out = s.finish();
@@ -994,10 +993,11 @@ namespace giac {
   }
 
   namespace {
-    gen first_step(const gen & g, const gen & x, GIAC_CONTEXT) {
+    gen lesson::first_step() const {
+      const context * contextptr = ctx;
       gen r;
       if (fold_exp_powers(g, r, contextptr))
-        return unevaluated_integral(r, x);
+        return held(r);
       exact_product p;
       if (p.read(g)) {
         const vecteur & v = p.factors;
@@ -1016,7 +1016,7 @@ namespace giac {
               r = school_scale(p.k * t.k * t.k / 2,
                                pow(z, 2, contextptr) *
                                    (w.is_symb_of_sommet(at_cos) ? 1 + c : 1 - c));
-              return unevaluated_integral(r, x);
+              return held(r);
             }
           }
         }
@@ -1028,10 +1028,10 @@ namespace giac {
             r = sin(sum, contextptr) + sin(diff, contextptr);
           else
             r = cos(diff, contextptr) + (m ? -cos(sum, contextptr) : cos(sum, contextptr));
-          return unevaluated_integral(school_scale(p.k / 2, r), x);
+          return held(school_scale(p.k / 2, r));
         }
         if (trig_rewrite(g, r, contextptr))
-          return unevaluated_integral(r, x);
+          return held(r);
         if (v.size() == 2) {
           for (int i = 0; i < 2; ++i) {
             const gen &f = v[i], &other = v[1 - i];
@@ -1043,7 +1043,7 @@ namespace giac {
                 affine(other._SYMBptr->feuille, x, a, b)) {
               gen V = school_scale(p.k / a, other);
               gen remaining = ratnormal(V * derive(f, x, contextptr), contextptr);
-              return V * f - unevaluated_integral(remaining, x);
+              return by_parts(V * f, remaining);
             }
             if (!q.read(other, x) || !q.degree)
               continue;
@@ -1053,21 +1053,21 @@ namespace giac {
               unit.c[0] = p.k;
               gen V;
               if (reciprocal_square(base, n, unit, x, V, contextptr))
-                return other * V - unevaluated_integral(q.c[1] * V, x);
+                return by_parts(other * V, q.c[1] * V);
               if (base != x && affine(base, x, a, b)) {
                 V = power_primitive(base, n, p.k / a, contextptr);
-                return other * V - unevaluated_integral(q.c[1] * V, x);
+                return by_parts(other * V, q.c[1] * V);
               }
             }
             if (!affine(f._SYMBptr->feuille, x, a, b))
               continue;
             if (f.is_symb_of_sommet(at_atan) || f.is_symb_of_sommet(at_asin)) {
               gen V = school_scale(p.k, q.integral(x, contextptr));
-              return V * f - unevaluated_integral(V * derive(f, x, contextptr), x);
+              return by_parts(V * f, V * derive(f, x, contextptr));
             }
             if (f.is_symb_of_sommet(at_ln) && is_exactly_zero(b)) {
               gen V = school_scale(p.k, q.integral(x, contextptr));
-              return V * f - unevaluated_integral(ratnormal(V / x, contextptr), x);
+              return by_parts(V * f, ratnormal(V / x, contextptr));
             }
             if (f.is_symb_of_sommet(at_exp) || harmonic(f) || f.is_symb_of_sommet(at_sinh) ||
                 f.is_symb_of_sommet(at_cosh)) {
@@ -1076,7 +1076,7 @@ namespace giac {
               gen V;
               if (!parts(f, one, x, V, contextptr))
                 continue;
-              return other * V - unevaluated_integral(derive(other, x, contextptr) * V, x);
+              return by_parts(other * V, derive(other, x, contextptr) * V);
             }
           }
         }
@@ -1093,22 +1093,15 @@ namespace giac {
           if (rational && quotient) {
             gen split = _partfrac(makesequence(g, x), contextptr);
             if (!is_undef(split))
-              return unevaluated_integral(split, x);
+              return held(split);
           }
         }
       } else if (trig_rewrite(g, r, contextptr))
-        return unevaluated_integral(r, x);
-      return unevaluated_integral(g, x);
+        return held(r);
+      return held(g);
     }
 
-    gen school_steps(const gen & args, GIAC_CONTEXT) {
-      if (args.type == _STRNG && args.subtype == -1)
-        return args;
-      if (args.type != _VECT)
-        return gentypeerr(contextptr);
-      const vecteur & v = *args._VECTptr;
-      if ((v.size() != 2 && v.size() != 4) || v[1].type != _IDNT)
-        return gensizeerr(contextptr);
+    gen school_steps(const vecteur & v, GIAC_CONTEXT) {
       if (v[0].type == _VECT) {
         const vecteur & components = *v[0]._VECTptr;
         if (components.empty() || components.size() > unsigned(LIST_SIZE_LIMIT) ||
@@ -1126,7 +1119,7 @@ namespace giac {
           if (ctrl_c || interrupted)
             return undef;
           single[0] = components[i];
-          gen component = school_steps(gen(single, _SEQ__VECT), contextptr);
+          gen component = school_steps(single, contextptr);
           if (component.type != _VECT || component._VECTptr->size() != rows.size())
             return component;
           for (unsigned j = 0; j < rows.size(); ++j)
@@ -1137,38 +1130,41 @@ namespace giac {
       gen result;
       if (exact_lesson(v, result, true, contextptr))
         return result;
-      gen first = unevaluated_integral(v[0], v[1]);
-      if (angle_radian(contextptr) && !complex_mode(contextptr) && !complex_variables(contextptr) &&
-          !approx_mode(contextptr))
-        first = first_step(v[0], v[1], contextptr);
+      lesson s(v, true, contextptr);
       if (ctrl_c || interrupted)
         return undef;
-      gen F = _integrate(makesequence(v[0], v[1]), contextptr);
-      if (ctrl_c || interrupted || is_undef(F))
-        return F;
-      vecteur steps = makevecteur(first, F);
+      s.F = _integrate(makesequence(s.g, s.x), contextptr);
+      if (ctrl_c || interrupted || is_undef(s.F))
+        return s.F;
       // Retain the definite integrator's singularity checks. F(b)-F(a) alone is
       // not a valid test of convergence across an interior pole.
-      if (v.size() == 4)
-        steps.push_back(_integrate(args, contextptr));
-      return gen(steps, _LIST__VECT);
+      if (s.definite)
+        s.answer = _integrate(gen(v, _SEQ__VECT), contextptr);
+      if (ctrl_c || interrupted)
+        return undef;
+      if (angle_radian(contextptr) && !complex_mode(contextptr) && !complex_variables(contextptr) &&
+          !approx_mode(contextptr))
+        s.first = s.first_step();
+      return s.finish();
     }
   } // namespace
 
   static gen quoted_steps(const gen & args, GIAC_CONTEXT) {
-    if (args.type != _VECT)
-      return school_steps(args, contextptr);
-    const vecteur & raw = *args._VECTptr;
-    if ((raw.size() != 2 && raw.size() != 4) || raw[1].type != _IDNT)
+    if (args.type == _STRNG && args.subtype == -1)
+      return args;
+    // A single vector is an integrand, not a comma-separated argument list.
+    vecteur v = args.type == _VECT && args.subtype == _SEQ__VECT ? *args._VECTptr
+                                                                 : makevecteur(args, vx_var);
+    if ((v.size() != 2 && v.size() != 4) || v[1].type != _IDNT)
       return gensizeerr(contextptr);
-    vecteur v = raw;
+    gen original = v[1];
     v[0] = integral_radicands(v[0], contextptr);
     bool bound = bind_integral(v, contextptr);
     for (unsigned i = 0; i < v.size(); ++i)
       if (i != 1)
         v[i] = eval(v[i], 1, contextptr);
-    gen result = school_steps(gen(v, _SEQ__VECT), contextptr);
-    return bound ? integral_name(result, v[1], raw[1]) : result;
+    gen result = school_steps(v, contextptr);
+    return bound ? integral_name(result, v[1], original) : result;
   }
 
   static const char steps_name[] = "intsteps";

@@ -54,6 +54,9 @@ all: khicas90.g3a khicas90.ac2 emucas90.g3a khicas90.882 khicas50.g3a khicas50.a
 qrcodegen.o: qrcodegen.c
 	$(CC) -std=c99 $(CFLAGS) -c $<
 
+# SH4 GCC 7.3 duplicates branches in the teaching rules even at -Os.
+zschool.o: CXXFLAGS += -fno-tree-dominator-opts
+zschool.o: zschool.cc $(wildcard school_*.inc)
 memory.o: CFLAGS += -O2 -ffreestanding -fno-tree-loop-distribute-patterns
 
 %.o: %.c

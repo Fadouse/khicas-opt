@@ -49,9 +49,9 @@ bool exponential_parts(lesson & s, const polynomial & p, const gen & a, const ge
     gen U = p.value(s.x, contextptr), du = derivative.value(s.x, contextptr);
     gen product = school_scale(1 / a, U * wave);
     if (school_number(du) && is_strictly_positive(-du, contextptr))
-      s.first = product + unevaluated_integral(school_scale(-du, wave), s.x);
+      s.first = s.by_parts(product, school_scale(-du, wave), true);
     else
-      s.first = product - unevaluated_integral(school_scale(du, wave), s.x);
+      s.first = s.by_parts(product, school_scale(du, wave));
   } else
     s.present(school_scale(p.c[0], wave));
   return true;
@@ -123,12 +123,12 @@ bool logarithmic_parts(lesson & s, const polynomial & p, const gen & a, const ge
     gen term = pow(f, n - 1, contextptr);
     gen V = is_exactly_zero(b) ? school_scale(p.c[0], s.x)
                                : school_scale(p.c[0] / a, f._SYMBptr->feuille);
-    s.first = V * pow(f, n, contextptr) - unevaluated_integral(school_scale(n * p.c[0], term), s.x);
+    s.first = s.by_parts(V * pow(f, n, contextptr), school_scale(n * p.c[0], term));
   } else {
     gen V = p.integral(s.x, contextptr);
     gen rem = is_exactly_zero(b) ? ratnormal(V / s.x, contextptr)
                                  : school_scale(a, V) / f._SYMBptr->feuille;
-    s.first = V * f - unevaluated_integral(rem, s.x);
+    s.first = s.by_parts(V * f, rem);
   }
   return true;
 }
@@ -203,7 +203,7 @@ bool inverse_hyper_parts(lesson & s, const gen & fn, const gen & k, GIAC_CONTEXT
   gen product = is_exactly_zero(b) ? school_scale(k, s.x * wave) : school_scale(m, z * wave);
   s.F = product - school_scale(m, root);
   if (s.teaching)
-    s.first = product - unevaluated_integral(over(school_scale(k, z), root), s.x);
+    s.first = s.by_parts(product, over(school_scale(k, z), root));
   return true;
 }
 
@@ -228,8 +228,8 @@ bool atan_linear_parts(lesson & s, const gen & wave, const gen & a, const gen & 
   gen product = school_scale(m, square * wave);
   s.F = product - school_scale(m / a, s.x) + school_scale(m / (a * a), wave);
   if (s.teaching) {
-    gen first = product - unevaluated_integral(over(school_scale(m * a, square), den), s.x);
-    gen second = product - unevaluated_integral(m / a - over(m / a, den), s.x);
+    gen first = s.by_parts(product, over(school_scale(m * a, square), den));
+    gen second = s.by_parts(product, m / a - over(m / a, den));
     s.first = gen(makevecteur(first, second), _LIST__VECT);
   }
   return true;
@@ -302,12 +302,12 @@ bool parts_lesson(lesson & s, const factored & f, GIAC_CONTEXT) {
         gen V = p.integral(s.x, contextptr);
         gen square = ratnormal(pow(fn._SYMBptr->feuille, 2, contextptr), contextptr);
         gen denom = op == at_asin ? gen(symb_pow(1 - square, plus_one_half)) : 1 + square;
-        s.first = V * fn - unevaluated_integral(school_scale(a, V) / denom, s.x);
+        s.first = s.by_parts(V * fn, school_scale(a, V) / denom);
       } else {
         gen V = school_scale(op == at_sin ? -1 / a : 1 / a,
                              symbolic(op == at_sin ? at_cos : at_sin, fn._SYMBptr->feuille));
         gen U = p.value(s.x, contextptr);
-        s.first = U * V - unevaluated_integral(derive(U, s.x, contextptr) * V, s.x);
+        s.first = s.by_parts(U * V, derive(U, s.x, contextptr) * V);
       }
     }
     return true;

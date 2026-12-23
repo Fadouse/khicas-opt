@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from display import capture, mode
+from oxfordaqa import lesson_pages
 from oxford_math import split_args
 from run import build_dir
 
@@ -33,14 +34,12 @@ def jobs(papers, integrals):
             first = row['机内第一项']
             # F1 from the first page selects the value. Repeated F2 advances
             # through every individual line of the working.
-            n = len(split_args(first[5:-1])) if first.startswith('list[') else 1
             definite = len(split_args(expr[9:-1])) == 4
-            total = n + 1 + int(definite)
-            for i in range(n):
-                yield title, 'work' + str(i + 1), '2' * i + 'X', expr, setup, (i + 1, total)
-            if definite:
-                yield title, 'primitive', '11X', expr, setup, (total - 1, total)
-            yield title, 'last', '1X', expr, setup, (total, total)
+            pages = lesson_pages(first, definite)
+            for i, name in enumerate(pages):
+                prev = len(pages) - i
+                path = '1' * prev if prev < i else '2' * i
+                yield title, name, path + 'X', expr, setup, (i + 1, len(pages))
 
 
 def main():

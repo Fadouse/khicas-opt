@@ -56,19 +56,38 @@ def check_substitution(source, limits, first):
                for term, part in zip((body.left, body.right), fields))
 
 
-def check_rewrite(source, fields):
+def same_bounds(printed, limits):
+    if len(printed) != len(limits):
+        raise AssertionError(('missing or extra bounds', printed, limits))
+    for shown, expected in zip(printed, limits):
+        if shown == expected:
+            continue
+        for env in inputs():
+            if not close(calc(shown, env)[0], calc(expected, env)[0]):
+                raise AssertionError(('changed bound', shown, expected))
+
+
+def original_integrand(text, limits):
+    body, var, *bounds = integral(text)
+    if var != 'x':
+        raise AssertionError(('unexpected variable', text))
+    same_bounds(bounds, limits)
+    return body
+
+
+def check_rewrite(source, fields, limits):
     text = next(x for x in fields if x.startswith('integrate('))
     terms = text.split(')-integrate(')
     if len(terms) == 2:
-        lhs = integral(terms[0]+')')[0]
-        rhs = integral('integrate('+terms[1])[0]
+        lhs = original_integrand(terms[0]+')', limits)
+        rhs = original_integrand('integrate('+terms[1], limits)
         check_identity(source, lambda env: calc(lhs, env)[0]-calc(rhs, env)[0])
     else:
-        integrand = integral(text)[0]
+        integrand = original_integrand(text, limits)
         check_identity(source, lambda env: calc(integrand, env)[0])
 
 
-def check_parts(source, fields):
+def check_parts(source, fields, limits):
     if fields[-1].startswith('2*integrate(') and '=' in fields[-1]:
         left, right = fields[-1].split('=', 1)
         if integral(left[2:]) != [source, 'x']:
@@ -79,7 +98,18 @@ def check_parts(source, fields):
         for op, sign in (('-integrate(', -1), ('+integrate(', 1)):
             if op in text:
                 product, integral_text = text.split(op)
-                remaining = integral('integrate('+integral_text)[0]
+                remaining = original_integrand('integrate('+integral_text, limits)
+                if limits:
+                    # A definite product term is uv(upper) - uv(lower).
+                    if not (product.startswith('(subst(') and product.endswith('))')):
+                        raise ValueError(product)
+                    upper, lower = product[7:-2].split('))-(subst(')
+                    high, var, b = split_args(upper)
+                    low, other, a = split_args(lower)
+                    if high != low or var != 'x' or other != var:
+                        raise AssertionError(product)
+                    same_bounds([a, b], limits)
+                    product = high
                 check_identity(source, lambda env: calc(product, env)[1]+sign*calc(remaining, env)[0])
                 break
         else:
@@ -144,11 +174,11 @@ def verify_work(rows):
                     if not changes:
                         raise AssertionError('missing substitution')
                 elif method == 'B':
-                    check_parts(source, fields)
+                    check_parts(source, fields, limits)
                 elif method == 'I':
                     check_limit(source, limits, fields)
                 elif method in ('W', 'T', 'H', 'F'):
-                    check_rewrite(source, fields)
+                    check_rewrite(source, fields, limits)
                 else:
                     raise ValueError(method)
                 counts['reviewed'] += 1

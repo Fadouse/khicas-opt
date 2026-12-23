@@ -178,10 +178,9 @@ bool square_speed(lesson & s, const power_sum & q, const gen & k, GIAC_CONTEXT) 
     s.answer = school_number(s.answer) ? school_scale(s.answer, k) : school_scale(k, s.answer);
   if (s.teaching) {
     gen change = school_scale(k, gen(symb_pow(s.x, plus_one_half)) * (P + over(Q, s.x)));
-    s.first = gen(makevecteur(unevaluated_integral(change, s.x),
-                              unevaluated_integral(
-                                  school_scale(k, t.expression(s.x, false, contextptr)), s.x)),
-                  _LIST__VECT);
+    s.first = gen(
+        makevecteur(s.held(change), s.held(school_scale(k, t.expression(s.x, false, contextptr)))),
+        _LIST__VECT);
   }
   return true;
 }

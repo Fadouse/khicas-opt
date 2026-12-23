@@ -50,8 +50,24 @@ struct lesson {
 
   void present(const gen & e) {
     if (teaching)
-      first = unevaluated_integral(e, x);
+      first = held(e);
   }
+
+  // On a finite interval both terms of integration by parts have bounds.
+  // Hold the two substitutions so the product is still visible at uv.
+  gen by_parts(const gen & uv, const gen & rem, bool add = false) const {
+    gen product = uv;
+    if (definite) {
+      if (is_inf(lo()) || is_inf(hi()) || is_undef(answer) || is_inf(answer))
+        return held(g);
+      gen high = symbolic(at_subst, makesequence(uv, x, hi()));
+      gen low = symbolic(at_subst, makesequence(uv, x, lo()));
+      product = symbolic(at_binary_minus, makesequence(high, low));
+    }
+    return add ? product + held(rem) : product - held(rem);
+  }
+
+  gen first_step() const;
 
   // Hold the derivative of the actual change of variable. Printing diff(u,x)
   // for an independent, unassigned u would incorrectly suggest a zero derivative.
@@ -94,7 +110,7 @@ struct lesson {
   gen finish() const {
     if (!teaching)
       return definite ? answer : F;
-    vecteur steps = makevecteur(is_exactly_zero(first) ? unevaluated_integral(g, x) : first, F);
+    vecteur steps = makevecteur(is_exactly_zero(first) ? held(g) : first, F);
     if (definite)
       steps.push_back(answer);
     return gen(steps, _LIST__VECT);

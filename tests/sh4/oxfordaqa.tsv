@@ -15,24 +15,24 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2024-01	P1	7c.i	16	D	35+4*x-x^2/4,x	35*x+2*x^2-x^3/12
 2024-01	P1	7c.ii	17	D	35+4*x-x^2/4-(2*x+14),x,-6,14	1000/3
 2024-01	P1	8c	19	W	4*(1-sqrt(x))^3+(1+sqrt(x))^3,x	5*x-6*x^(3/2)+15*x^2/2-6*x^(5/2)/5	integrate(-3*x^(3/2)+15*x-9*x^(1/2)+5,x)	W	展开两组三次式，再按 sqrt(x) 的幂次合并。
-2023-06	P1	8	15	W	(6*x+5*x^2)/(x^2*sqrt(x)),x,a^2,25*a^2	40*abs(a)+48/(5*abs(a))	list[a!=0,integrate(5*x^(-1/2)+6*x^(-3/2),x)]	W	化为 6*x^(-3/2)+5*x^(-1/2)，sqrt(a^2) 在实数域为 abs(a)。
+2023-06	P1	8	15	W	(6*x+5*x^2)/(x^2*sqrt(x)),x,a^2,25*a^2	40*abs(a)+48/(5*abs(a))	list[a!=0,integrate(5*x^(-1/2)+6*x^(-3/2),x,a^2,25*a^2)]	W	化为 6*x^(-3/2)+5*x^(-1/2)，sqrt(a^2) 在实数域为 abs(a)。
 2023-01	P1	9b.i	18	W	(3-2*sqrt(x))^3/sqrt(x)+12,x	54*sqrt(x)-42*x+24*x^(3/2)-4*x^2	integrate(-8*x+36*x^(1/2)-42+27*x^(-1/2),x)	W	展开三次式再除以 sqrt(x)，常数项合并为 -42。
-2023-01	P1	9b.ii	19	W	(3-2*sqrt(x))^3/sqrt(x)+12,x,4,9	40	integrate(-8*x+36*x^(1/2)-42+27*x^(-1/2),x)	W	沿用上一问的幂次展开，计算 F(9)-F(4)。
+2023-01	P1	9b.ii	19	W	(3-2*sqrt(x))^3/sqrt(x)+12,x,4,9	40	integrate(-8*x+36*x^(1/2)-42+27*x^(-1/2),x,4,9)	W	沿用上一问的幂次展开，计算 F(9)-F(4)。
 2022-06	P1	7a.i	11	D	2+7*x-x^2,x	2*x+7*x^2/2-x^3/3
 2022-06	P1	7a.ii	11	D	2+7*x-x^2,x,1,3	70/3
 2022-01	P1	6b	12	D	2*x^2-5*x-12,x	2*x^3/3-5*x^2/2-12*x
 2021-01	P1	5b	11	D	a*x^2-b*x+5,x,2,3	19*a/3-5*b/2+5
-2021-01	P1	8	17	W	sqrt(x)+1/(6*sqrt(x)),x,64,16*k	sqrt(k)*(128*k/3+4/3)-344	list[k>=0,integrate(x^(1/2)+x^(-1/2)/6,x),(2*(16*k)^(3/2)/3+sqrt(16*k)/3)-(2*64^(3/2)/3+sqrt(64)/3)]	W	把两个幂写成 x^(1/2) 与 x^(-1/2)/6，再代入 16*k 和 64。原题还给出 k>4，机内 k>=0 仅表示实根的定义域。
+2021-01	P1	8	17	W	sqrt(x)+1/(6*sqrt(x)),x,64,16*k	sqrt(k)*(128*k/3+4/3)-344	list[k>=0,integrate(x^(1/2)+x^(-1/2)/6,x,64,16*k),(2*(16*k)^(3/2)/3+sqrt(16*k)/3)-(2*64^(3/2)/3+sqrt(64)/3)]	W	把两个幂写成 x^(1/2) 与 x^(-1/2)/6，再代入 16*k 和 64。原题还给出 k>4，机内 k>=0 仅表示实根的定义域。
 2020-01	P1	7a	9	D	3*x^2+a*x-36,x	x^3+a*x^2/2-36*x
 2020-01	P1	9a	11	W	(x^(1/3)-4)^2-11,x	3*x^(5/3)/5-6*x^(4/3)+5*x	integrate(x^(2/3)-8*x^(1/3)+5,x)	W	先展开平方，得到 x^(2/3)-8*x^(1/3)+5。
-2020-01	P1	9b	11	W	(x^(1/3)-4)^2-11,x,1,8	-182/5	integrate(x^(2/3)-8*x^(1/3)+5,x)	W	沿用 9(a) 展开后的三个幂次，代入 8 和 1。
+2020-01	P1	9b	11	W	(x^(1/3)-4)^2-11,x,1,8	-182/5	integrate(x^(2/3)-8*x^(1/3)+5,x,1,8)	W	沿用 9(a) 展开后的三个幂次，代入 8 和 1。
 2019-06	P1	7b	9	D	4+7*x/2-x^2/2,x	4*x+7*x^2/4-x^3/6
 2019-06	P1	7c	9	D	4+7*x/2-x^2/2,x,-1,2	63/4
 2019-01	P1	9c	12	W	(x^3+5*x^2-x-21)/(sqrt(x)*(x+3)),x	2*x^(5/2)/5+4*x^(3/2)/3-14*sqrt(x)	integrate(x^(3/2)+2*x^(1/2)-7*x^(-1/2),x)	W	先消去因子 x+3，再把每项除以 sqrt(x)。
 2018-06	P1	6a	7	D	12*x^2-26*x-12,x	4*x^3-13*x^2-12*x
 2018-06	P1	8a.i	8	D	x^2-8*x+1/x^2+7,x	x^3/3-4*x^2-1/x+7*x
 2018-06	P1	8a.ii	8	D	x^2-8*x+1/x^2+7,x,2,5	-237/10
-2026-06	P2	7	12	T	(sqrt(x)*cos(2*x))^2,x,0,pi/4	(pi^2-4)/64	integrate(x*(1+cos(4*x))/2,x)	T	平方得到 x*(1+cos(4*x))/2，再分部。体积另乘 pi。
+2026-06	P2	7	12	T	(sqrt(x)*cos(2*x))^2,x,0,pi/4	(pi^2-4)/64	integrate(x*(1+cos(4*x))/2,x,0,pi/4)	T	平方得到 x*(1+cos(4*x))/2，再分部。体积另乘 pi。
 2026-06	P2	11	19	U	2*x^3/sqrt(x^2-8),x,3,4	(128*sqrt(2)-50)/3	list[u=(x^2-8),diff(x^2-8,x)=(2*x),integrate(sqrt(u)+8/sqrt(u),u,1,8)]	U	令 u=x^2-8，原来的 3 和 4 对应新上下限 1 和 8。注意 2*x^3 dx=(u+8)du。
 2026-06	P2	13.i	21	D	2/(x+3),x	2*ln(abs(x+3))
 2026-06	P2	13.ii	21	D	x/(x^2+1),x	ln(x^2+1)/2
@@ -41,15 +41,15 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2026-01	P2	12c.ii	20	B	ln(5*x+3),x	x*ln(5*x+3)-(5*x+3)/5+3*ln(5*x+3)/5	x*ln(5*x+3)-integrate(5*x/(5*x+3),x)	B	取 u=ln(5*x+3)，dv=dx，余下的分式可用上一问。
 2026-01	P2	13.i	21	D	exp(x/2),x	2*exp(x/2)
 2026-01	P2	13.ii	21	T	sin(2*x)/(1+sin(x)^2),x	ln(1+sin(x)^2)	integrate(2*sin(x)*cos(x)/(1+sin(x)^2),x)	T	用 sin(2*x)=2*sin(x)*cos(x)，分子就是分母的导数。
-2026-01	P2	14b	23	T	(tan(x)+2*sin(x))^2,x,0,pi/6	(pi-12-sqrt(3)+12*ln(3))/6	integrate(1+sec(x)^2+4*sec(x)-4*cos(x)-2*cos(2*x),x)	T	用 tan(x)^2=sec(x)^2-1 和二倍角。体积另乘 pi。
+2026-01	P2	14b	23	T	(tan(x)+2*sin(x))^2,x,0,pi/6	(pi-12-sqrt(3)+12*ln(3))/6	integrate(1+sec(x)^2+4*sec(x)-4*cos(x)-2*cos(2*x),x,0,pi/6)	T	用 tan(x)^2=sec(x)^2-1 和二倍角。体积另乘 pi。
 2025-06	P2	7.i	11	D	1/(2-5*x),x	-ln(abs(2-5*x))/5
 2025-06	P2	7.ii	11	D	1/cos(x)^2,x	tan(x)
-2025-06	P2	9	13	B	exp(2*x)*sin(3*x),x,0,pi/2	(3-2*exp(pi))/13	exp(2*x)/2*sin(3*x)-integrate(3*cos(3*x)*exp(2*x)/2,x)	B	第一次分部取 u=sin(3*x)，dv=exp(2*x) dx，再分部一次后移项。
-2025-06	P2	10c	14	T	(2-csc(2*x))^2,x,1/2,1	2-cot(2)/2+cot(1)/2-2*ln(tan(1))+2*ln(tan(1/2))	integrate(4-4*csc(2*x)+csc(2*x)^2,x)	T	先平方展开为 4+csc(2*x)^2-4*csc(2*x)。原题体积再乘 pi，保留三位小数。
+2025-06	P2	9	13	B	exp(2*x)*sin(3*x),x,0,pi/2	(3-2*exp(pi))/13	(subst(exp(2*x)/2*sin(3*x),x,pi/2))-(subst(exp(2*x)/2*sin(3*x),x,0))-integrate(3*cos(3*x)*exp(2*x)/2,x,0,pi/2)	B	第一次分部取 u=sin(3*x)，dv=exp(2*x) dx，再分部一次后移项。
+2025-06	P2	10c	14	T	(2-csc(2*x))^2,x,1/2,1	2-cot(2)/2+cot(1)/2-2*ln(tan(1))+2*ln(tan(1/2))	integrate(4-4*csc(2*x)+csc(2*x)^2,x,1/2,1)	T	先平方展开为 4+csc(2*x)^2-4*csc(2*x)。原题体积再乘 pi，保留三位小数。
 2025-06	P2	13a	19	F	x/(x^2-x-6),x	2*ln(abs(x+2))/5+3*ln(abs(x-3))/5	integrate(3/(5*(x-3))+2/(5*(x+2)),x)	F	部分分式的两个系数是 3/5 和 2/5，分母分别为 x-3 与 x+2。
 2025-06	P2	13b	20	U	x^2*sqrt(1-2*x),x,0,1/2	2/105	list[u=(1-2*x),diff(1-2*x,x)=-2,integrate(-u^(5/2)/8+u^(3/2)/4-sqrt(u)/8,u,1,0)]	U	令 u=1-2*x，新上下限 1 与 0，注意 dx=-du/2。
-2025-01	P2	5	10	T	(1+sin(x))^2,x,0,pi/3	pi/2+1-sqrt(3)/8	integrate(3/2+2*sin(x)-cos(2*x)/2,x)	T	平方展开后用二倍角。体积另乘 pi。
-2025-01	P2	8	13	B	ln(2*x+1),x,0,1	3*ln(3)/2-1	x*ln(2*x+1)-integrate(2*x/(2*x+1),x)	B	取 u=ln(2*x+1)，dv=dx。余下分式写成 1-1/(2*x+1)。
+2025-01	P2	5	10	T	(1+sin(x))^2,x,0,pi/3	pi/2+1-sqrt(3)/8	integrate(3/2+2*sin(x)-cos(2*x)/2,x,0,pi/3)	T	平方展开后用二倍角。体积另乘 pi。
+2025-01	P2	8	13	B	ln(2*x+1),x,0,1	3*ln(3)/2-1	(subst(x*ln(2*x+1),x,1))-(subst(x*ln(2*x+1),x,0))-integrate(2*x/(2*x+1),x,0,1)	B	取 u=ln(2*x+1)，dv=dx。余下分式写成 1-1/(2*x+1)。
 2025-01	P2	10a	15	D	exp(2*x)/4-3*exp(-2*x),x	exp(2*x)/8+3*exp(-2*x)/2
 2025-01	P2	10b.ii	16	D	3*exp(-2*x)-2-(exp(2*x)-9)/4,x,ln(3/2)/2,ln(2)	5/16-ln(3/8)/8			用上方曲线减下方曲线，与 MS 先积分再取绝对值等价。
 2025-01	P2	12a	18	U	x*sqrt(x-2),x	2*(x-2)^(5/2)/5+4*(x-2)^(3/2)/3	list[u=(sqrt(x-2)),diff(sqrt(x-2),x)=(1/(2*sqrt(x-2))),integrate(2*u^4+4*u^2,u)]	U	题目指定 u=sqrt(x-2)。分部也能算出原函数，但不算指定换元。
@@ -57,14 +57,14 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2024-06	P2	7a	15	D	(x-2)/(2*x^2-8*x+3),x	ln(abs(2*x^2-8*x+3))/4
 2024-06	P2	7b	15	W	(5*x+1)/(5*x-1),x	x+2*ln(abs(5*x-1))/5	integrate(1+2/(5*x-1),x)	W	先做除法得到 1+2/(5*x-1)。
 2024-06	P2	7c	15	T	sin(3*x)^2,x	x/2-sin(6*x)/12	integrate(1/2-cos(6*x)/2,x)	T	用 sin(3*x)^2=(1-cos(6*x))/2。
-2024-06	P2	8c	17	B	(5-4*x)*exp(-x/2),x,0,5/4	16*exp(-5/8)-6	-2*(-4*x+5)*exp(-x/2)-integrate(8*exp(-x/2),x)	B	取 u=5-4*x，dv=exp(-x/2) dx。题中面积还需用三角形面积相减。
+2024-06	P2	8c	17	B	(5-4*x)*exp(-x/2),x,0,5/4	16*exp(-5/8)-6	(subst(-2*(-4*x+5)*exp(-x/2),x,5/4))-(subst(-2*(-4*x+5)*exp(-x/2),x,0))-integrate(8*exp(-x/2),x,0,5/4)	B	取 u=5-4*x，dv=exp(-x/2) dx。题中面积还需用三角形面积相减。
 2024-06	P2	12.i	23	D	x/(x^2+5),x	ln(x^2+5)/2
 2024-06	P2	12.ii	23	F	2/(16-x^2),x	ln(abs((4+x)/(4-x)))/4	integrate(1/(4*(x+4))+1/(4*(-x+4)),x)	F	对 4+x 和 4-x 部分分式分解，两个系数均为 1/4。
 2024-06	P2	14a.ii	26	U	csc(x)^2/(1+cot(x))^2,x,pi/6,pi/4	1-sqrt(3)/2	list[u=(cot(x)+1),diff(cot(x)+1,x)=(-csc(x)^2),integrate(-1/u^2,u,sqrt(3)+1,2)]	U	令 u=1+cot(x)，变成 -1/u^2。
 2024-06	P2	14b	27	W	1/(sqrt(2*x+1)+sqrt(2*x-1)),x	((2*x+1)^(3/2)-(2*x-1)^(3/2))/6	integrate((sqrt(2*x+1)-sqrt(2*x-1))/2,x)	W	用共轭式有理化分母，得到两个根式之差的一半。
 2024-01	P2	3b.i	7	D	x/(4*x^2+5),x	ln(4*x^2+5)/8
-2024-01	P2	3b.ii	7	B	x*cos(x),x,0,pi/2	pi/2-1	x*sin(x)-integrate(sin(x),x)	B	取 u=x，dv=cos(x) dx。
-2024-01	P2	8	16	W	(5-1/(2*x))^2,x,1/10,1	99/4-5*ln(10)	integrate(25-5/x+1/(4*x^2),x)	W	先写成 25-5/x+1/(4*x^2)。原题绕纵轴旋转，体积另乘 pi。
+2024-01	P2	3b.ii	7	B	x*cos(x),x,0,pi/2	pi/2-1	(subst(x*sin(x),x,pi/2))-(subst(x*sin(x),x,0))-integrate(sin(x),x,0,pi/2)	B	取 u=x，dv=cos(x) dx。
+2024-01	P2	8	16	W	(5-1/(2*x))^2,x,1/10,1	99/4-5*ln(10)	integrate(25-5/x+1/(4*x^2),x,1/10,1)	W	先写成 25-5/x+1/(4*x^2)。原题绕纵轴旋转，体积另乘 pi。
 2024-01	P2	9b.i.L	17	D	exp(-2*x),x	-exp(-2*x)/2
 2024-01	P2	9b.i.R	17	D	4*x-1,x	2*x^2-x
 2024-01	P2	11	20	U	x^3/sqrt(9-x^2),x,0,1	18-38*sqrt(2)/3	list[u=(sqrt(9-x^2)),diff(sqrt(9-x^2),x)=(-x/sqrt(9-x^2)),integrate(u^2-9,u,3,2*sqrt(2))]	U	令 u=sqrt(9-x^2)，新上下限 3 与 sqrt(8)，变成 u^2-9。
@@ -72,16 +72,16 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2023-06	P2	1b.ii	5	D	(8*x+6)/(2*x^2+3*x-1)^3,x	-1/(2*x^2+3*x-1)^2
 2023-06	P2	8b.i	16	F	1/(4-x^2),x	ln(abs((2+x)/(2-x)))/4	integrate(1/(4*(x+2))+1/(4*(-x+2)),x)	F	拆成 1/(4*(2-x))+1/(4*(2+x))。
 2023-06	P2	8b.ii	16	D	1/(2*x),x	ln(abs(x))/2
-2023-06	P2	9b	17	B	(sqrt(x)*exp(-x/2))^2,x,1,2	2*exp(-1)-3*exp(-2)	-x*exp(-x)+integrate(exp(-x),x)	B	平方后为 x*exp(-x)，取 u=x 分部。体积另乘 pi。
+2023-06	P2	9b	17	B	(sqrt(x)*exp(-x/2))^2,x,1,2	2*exp(-1)-3*exp(-2)	(subst(-x*exp(-x),x,2))-(subst(-x*exp(-x),x,1))+integrate(exp(-x),x,1,2)	B	平方后为 x*exp(-x)，取 u=x 分部。体积另乘 pi。
 2023-06	P2	10	18	U	cos(x)^3/(1+sin(x))^(3/2),x,0,pi/2	2*(4*sqrt(2)-5)/3	list[u=(1+sin(x)),diff(1+sin(x),x)=(cos(x)),integrate(-sqrt(u)+2/sqrt(u),u,1,2)]	U	令 u=1+sin(x)，化为 2*u^(-1/2)-u^(1/2)，上下限 1 与 2。
-2023-01	P2	9b	17	B	ln(2*x)^2,x,1/2,4	4*ln(8)^2-8*ln(8)+7	x*ln(2*x)^2-integrate(2*ln(2*x),x)	B	取 u=ln(2*x)^2，dv=dx，连续分部两次。体积另乘 pi。
+2023-01	P2	9b	17	B	ln(2*x)^2,x,1/2,4	4*ln(8)^2-8*ln(8)+7	(subst(x*ln(2*x)^2,x,4))-(subst(x*ln(2*x)^2,x,1/2))-integrate(2*ln(2*x),x,1/2,4)	B	取 u=ln(2*x)^2，dv=dx，连续分部两次。体积另乘 pi。
 2023-01	P2	10	18	F	1/((3*a-2*x)*(a-x)),x	ln(abs((3*a-2*x)/(a-x)))/a	list[a!=0,integrate(-2/(a*(3*a-2*x))+1/(a*(a-x)),x)]	F	部分分式系数为 -2/a 和 1/a，分母分别是 3*a-2*x 和 a-x。
 2023-01	P2	11a	19	T	4*cos(x)^2,x	sin(2*x)+2*x	integrate(2*cos(2*x)+2,x)	T	用 2*cos(x)^2=1+cos(2*x)。
 2023-01	P2	11b	19	U	sin(2*x)/(3+cos(x)^2),x,0,pi/6	ln(16/15)	list[u=(sin(x)),diff(sin(x),x)=(cos(x)),integrate(2*u/(4-u^2),u,0,1/2)]	U	令 t=sin(x)，变为 2*t/(4-t^2)，上限 1/2。
-2022-06	P2	8a.ii	11	F	6/(x^3+x),x,1,2	ln(512/125)	integrate(6/x-6*x/(x^2+1),x)	F	拆成 6/x-6*x/(x^2+1)，最后合成一个对数。
+2022-06	P2	8a.ii	11	F	6/(x^3+x),x,1,2	ln(512/125)	integrate(6/x-6*x/(x^2+1),x,1,2)	F	拆成 6/x-6*x/(x^2+1)，最后合成一个对数。
 2022-06	P2	8b.ii	12	U	x/(1-x^2)^(3/2),x,0,1/2	2/sqrt(3)-1	list[x=(sin(u)),diff(sin(u),u)=(cos(u)),integrate(sec(u)*tan(u),u,0,pi/6)]	U	令 x=sin(u)，变成 sec(u)*tan(u)，上限为 pi/6。
 2022-06	P2	9b	14	F	1/((30-x)*(10-x)),x	ln(abs((30-x)/(10-x)))/20	integrate(-1/(20*(30-x))+1/(20*(10-x)),x)	F	拆成 1/(20*(10-x))-1/(20*(30-x))。
-2022-06	P2	11c	17	B	(5+2*x)*exp(-x),x,-5/2,0	-7+2*exp(5/2)	-(2*x+5)*exp(-x)+integrate(2*exp(-x),x)	B	取 u=5+2*x，dv=exp(-x) dx。面积还要扣除三角形。
+2022-06	P2	11c	17	B	(5+2*x)*exp(-x),x,-5/2,0	-7+2*exp(5/2)	(subst(-(2*x+5)*exp(-x),x,0))-(subst(-(2*x+5)*exp(-x),x,-5/2))+integrate(2*exp(-x),x,-5/2,0)	B	取 u=5+2*x，dv=exp(-x) dx。面积还要扣除三角形。
 2022-01	P2	4a.i	8	D	x^2,x	x^3/3
 2022-01	P2	4a.ii	8	D	2*x,x	x^2
 2022-01	P2	4b.i	8	D	2*x,x	x^2
@@ -89,21 +89,21 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2022-01	P2	7a	13	U	1/(exp(4*x)+1),x,0,ln(2)	ln(32/17)/4	list[u=(exp(4*x)+1),diff(exp(4*x)+1,x)=(4*exp(4*x)),integrate(1/(4*u*(u-1)),u,2,17)]	U	令 u=exp(4*x)+1，积分变成 1/(4*u*(u-1))，上下限 2 与 17。
 2022-01	P2	7b	13	D	exp(4*x)/(1+2*exp(4*x)),x	ln(1+2*exp(4*x))/8
 2022-01	P2	10b	18	T	x*cos(2*x)^3,x	3*x*sin(2*x)/8+x*sin(6*x)/24+3*cos(2*x)/16+cos(6*x)/144	integrate(x*(3*cos(2*x)+cos(6*x))/4,x)	T	先用 cos(2*x)^3=(3*cos(2*x)+cos(6*x))/4，再分部。
-2021-01	P2	4c	8	T	(1+2*cos(x))^2,x,-2*pi/3,2*pi/3	4*pi+3*sqrt(3)	integrate(3+4*cos(x)+2*cos(2*x),x)	T	展开平方，利用 cos(x)^2=(1+cos(2*x))/2。体积另乘 pi。
+2021-01	P2	4c	8	T	(1+2*cos(x))^2,x,-2*pi/3,2*pi/3	4*pi+3*sqrt(3)	integrate(3+4*cos(x)+2*cos(2*x),x,-2*pi/3,2*pi/3)	T	展开平方，利用 cos(x)^2=(1+cos(2*x))/2。体积另乘 pi。
 2021-01	P2	5b	9	D	1+x^2/2-x^4/8,x,0,1/2	1/2+1/48-1/1280			测试的是上一问截断至四次的多项式，最终按题意保留五位小数。
 2021-01	P2	10b	16	D	1/x,x	ln(abs(x))
-2021-01	P2	11a	17	B	x*exp(-x/2),x,0,6	4-16*exp(-3)	-2*x*exp(-x/2)+integrate(2*exp(-x/2),x)	B	取 u=x，dv=exp(-x/2) dx。
+2021-01	P2	11a	17	B	x*exp(-x/2),x,0,6	4-16*exp(-3)	(subst(-2*x*exp(-x/2),x,6))-(subst(-2*x*exp(-x/2),x,0))+integrate(2*exp(-x/2),x,0,6)	B	取 u=x，dv=exp(-x/2) dx。
 2021-01	P2	11b	17	U	sqrt(x+1)/(x-3),x,8,15	2*(1+ln(5/3))	list[u=(sqrt(x+1)),diff(sqrt(x+1),x)=(1/(2*sqrt(x+1))),integrate(2*u^2/(u^2-4),u,3,4)]	U	令 u=sqrt(x+1)，新上下限 3 与 4，再做部分分式。
 2020-01	P2	3a	6	B	x*ln(x),x	x^2*ln(x)/2-x^2/4	x^2/2*ln(x)-integrate(x/2,x)	B	取 u=ln(x)，dv=x dx。
 2020-01	P2	3b	6	B	ln(x),x	x*ln(x)-x	x*ln(x)-integrate(1,x)	B	取 u=ln(x)，dv=dx。
 2020-01	P2	5b	8	U	12*cos(x)/(8+cos(x)^2),x,pi/6,pi/2	ln(100/49)	list[u=(sin(x)),diff(sin(x),x)=(cos(x)),integrate(12/(9-u^2),u,1/2,1)]	U	令 u=sin(x)，新上下限是 1/2 与 1。再拆 12/(9-u^2)。
 2020-01	P2	8b	11	D	1/(80-x),x	-ln(abs(80-x))
-2020-01	P2	9	12	W	((1-2*x)/x)^2,x,1/5,1/4	6/5+4*ln(4/5)	integrate(4-4/x+1/x^2,x)	W	先展开为 x^(-2)-4/x+4。体积另乘 pi。
+2020-01	P2	9	12	W	((1-2*x)/x)^2,x,1/5,1/4	6/5+4*ln(4/5)	integrate(4-4/x+1/x^2,x,1/5,1/4)	W	先展开为 x^(-2)-4/x+4。体积另乘 pi。
 2019-06	P2	6b	9	T	sin(x)^3,x	-3*cos(x)/4+cos(3*x)/12	integrate((3*sin(x)-sin(3*x))/4,x)	T	按前一问用 sin(x)^3=(3*sin(x)-sin(3*x))/4。
 2019-06	P2	7b	10	U	1/(x^2*sqrt(x^2-4)),x,4/sqrt(3),4	(sqrt(3)-1)/8	list[x=(2*sec(u)),diff(2*sec(u),u)=(2*sec(u)*tan(u)),integrate(cos(u)/4,u,1/6*pi,1/3*pi)]	U	令 x=2*sec(u)，新上下限是 pi/6 与 pi/3。对结果再用 simplify。
 2019-06	P2	10a.i	13	D	1/x,x	ln(abs(x))
 2019-06	P2	10a.ii	13	D	1/sqrt(2*x-1),x	sqrt(2*x-1)
-2019-06	P2	12	15	B	(x*exp(-3*x/2))^2,x,0,1	2/27-17*exp(-3)/27	-x^2*exp(-3*x)/3-integrate(-2*x/3*exp(-3*x),x)	B	平方后为 x^2*exp(-3*x)，连续分部两次。体积另乘 pi。
+2019-06	P2	12	15	B	(x*exp(-3*x/2))^2,x,0,1	2/27-17*exp(-3)/27	(subst(-x^2*exp(-3*x)/3,x,1))-(subst(-x^2*exp(-3*x)/3,x,0))-integrate(-2*x/3*exp(-3*x),x,0,1)	B	平方后为 x^2*exp(-3*x)，连续分部两次。体积另乘 pi。
 2026-01	FP1	4b	8	I	1/x^2,x,-3,5	+infinity	limit(integrate(1/x^2,x,-3,h),h,0,-1)+limit(integrate(1/x^2,x,h,5),h,0,1)	I	在 0 处分成两段。两侧的被积式都为正，两个单侧积分都趋向正无穷。
 2025-06	FP1	7b.ii	12	I	2/surd(x,3),x,-1,2	3*(4^(1/3)-1)	limit(integrate(2/(surd(x,3)),x,-1,h),h,0,-1)+limit(integrate(2/(surd(x,3)),x,h,2),h,0,1)	I	在 0 处分成两段，各取单侧极限。跨过负半轴时实立方根用 surd(x,3)。
 2024-01	FP1	8b	16	I	x^(-3/4),x,0,4	4*sqrt(2)	limit(integrate(x^(-3/4),x,h,4),h,0,1)	I	先把下限换成正数 h，积分后令 h 从右侧趋向 0。
@@ -119,24 +119,24 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2019-06	FP1	8b.ii	7	I	1/surd(x,3),x,8,+infinity	+infinity	limit(integrate(1/(surd(x,3)),x,8,h),h,+infinity)	I	保留一个有限上限，最后令它趋向正无穷，判断积分是否收敛。
 2019-01	FP1	4a	6	I	x^(-1/2),x,0,12	4*sqrt(3)	limit(integrate(1/sqrt(x),x,h,12),h,0,1)	I	先把下限换成正数 h，积分后令 h 从右侧趋向 0。
 2019-01	FP1	4b	6	I	x^(-4),x,0,12	+infinity	limit(integrate(1/x^4,x,h,12),h,0,1)	I	先把下限换成正数 h，积分后令 h 从右侧趋向 0。
-2026-06	FP2	3	6	W	sqrt((15*x^(3/2))^2+(15*x^(11/4))^2),x,0,1	8*sqrt(2)-4	integrate(15*x^(3/2)*sqrt(1+x^(5/2)),x)	W	在 x 非负时提取 15*x^(3/2)，余下为 sqrt(1+x^(5/2))。
+2026-06	FP2	3	6	W	sqrt((15*x^(3/2))^2+(15*x^(11/4))^2),x,0,1	8*sqrt(2)-4	integrate(15*x^(3/2)*sqrt(1+x^(5/2)),x,0,1)	W	在 x 非负时提取 15*x^(3/2)，余下为 sqrt(1+x^(5/2))。
 2026-06	FP2	7a.i	13	D	1/(x+2),x	ln(abs(x+2))
 2026-06	FP2	7a.ii	13	H	(x+2)/(4*x^2+12*x+10),x	ln(4*x^2+12*x+10)/8+atan(2*x+3)/4	integrate((8*x+12)/(4*x^2+12*x+10)/8+1/(2*((2*x+3)^2+1)),x)	H	分子拆出分母导数的 1/8，分母配成 (2*x+3)^2+1。
 2026-01	FP2	2b	5	I	(1+x^2)*ln(x),x,0,1	-10/9	limit(integrate((1+x^2)*ln(x),x,h,1),h,0,1)	I	取 u=ln(x)，dv=(1+x^2) dx。还要说明下限的右极限。
-2026-01	FP2	5b	9	B	acosh(x)*x/sqrt(x^2-1),x,1,3	2*(sqrt(2)*ln(3+2*sqrt(2))-1)	sqrt(x^2-1)*acosh(x)-integrate(1,x)	B	取 u=acosh(x)，dv=x/sqrt(x^2-1) dx。表面积另乘 2*pi。
+2026-01	FP2	5b	9	B	acosh(x)*x/sqrt(x^2-1),x,1,3	2*(sqrt(2)*ln(3+2*sqrt(2))-1)	(subst(sqrt(x^2-1)*acosh(x),x,3))-(subst(sqrt(x^2-1)*acosh(x),x,1))-integrate(1,x,1,3)	B	取 u=acosh(x)，dv=x/sqrt(x^2-1) dx。表面积另乘 2*pi。
 2026-01	FP2	7a.i	11	D	-x/(x^2+1),x	-ln(x^2+1)/2
 2026-01	FP2	7a.ii	11	W	(x+1)/sqrt(x^2+1),x	sqrt(x^2+1)+asinh(x)	integrate(x/sqrt(x^2+1)+1/sqrt(x^2+1),x)	W	分子拆成 x 与 1，分别得到 sqrt(x^2+1) 与 asinh(x)。
-2026-01	FP2	13b	24	T	(((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3)	31/4*ln((3+sqrt(10))/(1+sqrt(2)))-7*sqrt(10)/4-3*sqrt(2)/4	list[integrate(8-6*sech(x)^2-8*tanh(x)*sech(x),x)-integrate((cosh(2*x)+1)/4,x),(8*x-6*tanh(x)+8*sech(x))-(x/4+sinh(2*x)/8),(8*ln((3+sqrt(10))/(1+sqrt(2)))-sqrt(10)-sqrt(2))-(1/4*ln((3+sqrt(10))/(1+sqrt(2)))+3*sqrt(10)/4-sqrt(2)/4)]	T	由交点得到 sinh(x)=1 或 3。分别用两种恒等式求扇形面积，最后逐项相减。详见 MS 第 24–25 页。
-2025-06	FP2	6	10	W	sqrt((x^2-x)^2+(2*x^(3/2))^2),x,0,sqrt(2)	2*sqrt(2)/3+1	integrate(x^2+x,x)	W	根号内配成 (x^2+x)^2。区间上 x>=0，所以可去掉绝对值再逐项积分。
+2026-01	FP2	13b	24	T	(((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3)	31/4*ln((3+sqrt(10))/(1+sqrt(2)))-7*sqrt(10)/4-3*sqrt(2)/4	list[integrate(8-6*sech(x)^2-8*tanh(x)*sech(x),x,ln(1+sqrt(2)),ln(3+sqrt(10)))-integrate((cosh(2*x)+1)/4,x,ln(1+sqrt(2)),ln(3+sqrt(10))),(8*x-6*tanh(x)+8*sech(x))-(x/4+sinh(2*x)/8),(31*ln(3+sqrt(10))/4-7*sqrt(10)/4)-(31*ln(1+sqrt(2))/4+3*sqrt(2)/4)]	T	由交点得到 sinh(x)=1 或 3。分别用两种恒等式求扇形面积，最后逐项相减。详见 MS 第 24–25 页。
+2025-06	FP2	6	10	W	sqrt((x^2-x)^2+(2*x^(3/2))^2),x,0,sqrt(2)	2*sqrt(2)/3+1	integrate(x^2+x,x,0,sqrt(2))	W	根号内配成 (x^2+x)^2。区间上 x>=0，所以可去掉绝对值再逐项积分。
 2025-06	FP2	10a.i	17	D	-1/x,x	-ln(abs(x))
 2025-06	FP2	10a.ii	17	B	asin(x)/sqrt(1-x^2),x	asin(x)^2/2	list[integrate(asin(x)/sqrt(1-x^2),x)=(asin(x)^2-integrate(asin(x)/sqrt(1-x^2),x)),2*integrate(asin(x)/sqrt(1-x^2),x)=(asin(x)^2)]	B	分部积分后等式两边都有原积分。移项得到两倍原积分等于 asin(x)^2。
 2025-01	FP2	4b	7	I	1/sqrt(4-x^2),x,0,2	pi/2	limit(integrate(1/sqrt(4-x^2),x,0,h),h,2,-1)	I	原函数为 asin(x/2)，上限从 2 左侧逼近。
 2025-01	FP2	7	11	U	(1+tan(x))*sec(x)^4,x,0,pi/6	(21+40*sqrt(3))/108	list[u=(tan(x)),diff(tan(x),x)=(sec(x)^2),integrate(u^3+u^2+u+1,u,0,sqrt(3)/3)]	U	令 u=tan(x)，变成 (1+u)*(1+u^2)，也可分项求积。
-2025-01	FP2	9	14	T	sin(x)^2,x,0,pi/6	pi/12-sqrt(3)/8	integrate(1/2-cos(2*x)/2,x)	T	用 sin(x)^2=(1-cos(2*x))/2。表面积另乘 2*pi。
-2025-01	FP2	14b	22	T	sin(x)^6,x,0,pi/6	(5*pi-9*sqrt(3))/96	integrate((10-15*cos(2*x)+6*cos(4*x)-cos(6*x))/32,x)	T	用上一问的六次幂降幂公式，再逐项积分。
+2025-01	FP2	9	14	T	sin(x)^2,x,0,pi/6	pi/12-sqrt(3)/8	integrate(1/2-cos(2*x)/2,x,0,pi/6)	T	用 sin(x)^2=(1-cos(2*x))/2。表面积另乘 2*pi。
+2025-01	FP2	14b	22	T	sin(x)^6,x,0,pi/6	(5*pi-9*sqrt(3))/96	integrate((10-15*cos(2*x)+6*cos(4*x)-cos(6*x))/32,x,0,pi/6)	T	用上一问的六次幂降幂公式，再逐项积分。
 2025-01	FP2	15a.i	23	D	tan(x),x	-ln(abs(cos(x)))
 2025-01	FP2	15a.ii	23	H	(2*x+5)/(x^2+4*x+5),x	ln(x^2+4*x+5)+atan(x+2)	integrate((2*x+4)/(x^2+4*x+5)+1/((x+2)^2+1),x)	H	分子写成 (2*x+4)+1，分母写成 (x+2)^2+1。
-2024-06	FP2	4	7	W	2*sqrt(x)*sqrt(1+1/x),x,3,4	4*(5*sqrt(5)-8)/3	integrate(2*sqrt(x+1),x)	W	在区间上化成 2*sqrt(x+1)，表面积另乘 2*pi。
+2024-06	FP2	4	7	W	2*sqrt(x)*sqrt(1+1/x),x,3,4	4*(5*sqrt(5)-8)/3	integrate(2*sqrt(x+1),x,3,4)	W	在区间上化成 2*sqrt(x+1)，表面积另乘 2*pi。
 2024-06	FP2	5.i	8	D	1/x,x	ln(abs(x))
 2024-06	FP2	5.ii	8	B	asin(x),x	x*asin(x)+sqrt(1-x^2)	x*asin(x)-integrate(x/sqrt(1-x^2),x)	B	取 u=asin(x)，dv=dx。
 2024-06	FP2	9	13	I	(1+2*x)/(x+x^2)-sin(2*x)/(1-cos(2*x)),x,0,pi/4	ln(sqrt(2)*pi*(4+pi)/16)	limit(ln(sqrt(2)*pi*(4+pi)/16)-ln((h+h^2)/sin(h)),h,0,1)	I	两项使用同一个下限，合并对数后求右极限。分开求值会遇到无穷相减。
@@ -145,44 +145,44 @@ session	unit	item	page	method	args	reference	first	observed	hint	assumptions
 2024-01	FP2	5.ii	9	T	(cos(x)+tan(x))*(sec(x)+tan(x)),x	tan(x)-cos(x)+sec(x)	integrate(sec(x)^2+tan(x)*sec(x)+sin(x),x)	T	乘开后用 1+tan(x)^2=sec(x)^2。
 2024-01	FP2	7b	11	I	(x-3)/exp(x),x,3,+infinity	exp(-3)	limit(integrate((x-3)/exp(x),x,3,h),h,+infinity)	I	取 u=x-3，dv=exp(-x) dx。最后令上限趋向正无穷。
 2024-01	FP2	13a.ii	21	U	sech(x),x,-1,1	2*atan(exp(1))-2*atan(exp(-1))	list[u=(exp(x)),diff(exp(x),x)=(exp(x)),integrate(2/(u^2+1),u,exp(-1),exp(1))]	U	用 sech(x)=2*exp(x)/(exp(2*x)+1)，令 u=exp(x)。
-2024-01	FP2	14c	24	T	(5+4*cos(x))^2,x,pi-acos(3/4),pi	33*acos(3/4)-17*sqrt(7)/2	integrate(33+40*cos(x)+8*cos(2*x),x)	T	设 a=acos(3/4)，展开平方并降幂。区域面积为 3*sqrt(7)/4 减去此积分。
-2023-06	FP2	4b	7	W	(x*sqrt(x)-sqrt(x)/3)*(3*sqrt(x)/2+1/(6*sqrt(x))),x,1,4	173/6	integrate(3*x^2/2-x/3-1/18,x)	W	先展开为 3*x^2/2-x/3-1/18。表面积另乘 2*pi。
+2024-01	FP2	14c	24	T	(5+4*cos(x))^2,x,pi-acos(3/4),pi	33*acos(3/4)-17*sqrt(7)/2	integrate(33+40*cos(x)+8*cos(2*x),x,pi-acos(3/4),pi)	T	设 a=acos(3/4)，展开平方并降幂。区域面积为 3*sqrt(7)/4 减去此积分。
+2023-06	FP2	4b	7	W	(x*sqrt(x)-sqrt(x)/3)*(3*sqrt(x)/2+1/(6*sqrt(x))),x,1,4	173/6	integrate(3*x^2/2-x/3-1/18,x,1,4)	W	先展开为 3*x^2/2-x/3-1/18。表面积另乘 2*pi。
 2023-06	FP2	5	8	I	9*x^2*ln(x)+4/(1+4*x^2),x,0,exp(1)	2*exp(3)+2*atan(2*exp(1))	list[limit(integrate(9*x^2*ln(x),x,h,exp(1)),h,0,1),integrate(4/((2*x)^2+1),x,0,exp(1))]	I	第一项分部并在 0 取右极限，第二项用 atan。
 2023-06	FP2	6.i	9	D	8*x/(x^2+2),x	4*ln(x^2+2)
 2023-06	FP2	6.ii	9	U	2*x^3*(x^2+2)^4+1/sqrt(x^2+2),x	(x^2+2)^6/6-2*(x^2+2)^5/5+asinh(x/sqrt(2))	list[list[u=(x^2+2),diff(x^2+2,x)=(2*x),integrate(u^5-2*u^4,u)],integrate(1/sqrt(x^2+2),x)]	U	第一项令 u=x^2+2，第二项用 asinh。
 2023-06	FP2	14c.ii	22	U	(1+cot(x/2)^2)*csc(x/2)^2,x	-2*cot(x/2)-2*cot(x/2)^3/3	list[u=(cot(x/2)),diff(cot(x/2),x)=(-csc(x/2)^2/2),integrate(-2*u^2-2,u)]	U	令 u=cot(x/2)，du/dx=-csc(x/2)^2/2。也可先用 1+cot(x/2)^2=csc(x/2)^2。
-2023-06	FP2	14c.iii	23	T	9*csc(x/2)^4/8,x,pi/3,4*pi/3	16*sqrt(3)/3	list[integrate(9*(1+cot(x/2)^2)*csc(x/2)^2/8,x),u=(cot(x/2)),diff(cot(x/2),x)=(-csc(x/2)^2/2),integrate(-9/4-9*u^2/4,u,sqrt(3),(-sqrt(3))/3),(5*sqrt(3)/6)-(-9*sqrt(3)/2)]	T	使用上一问的四次余割原函数，再代入上下限。
-2023-01	FP2	1b	4	T	(6+2*sin(x))^2/2,x,0,2*pi	38*pi	integrate(19+12*sin(x)-cos(2*x),x)	T	展开平方并降幂。此处是第一条曲线内面积，另减去圆面积 9*pi。
-2023-01	FP2	3	6	B	2*x*atan(x),x,1,sqrt(3)	5*pi/6+1-sqrt(3)	list[x^2*atan(x)-integrate(x^2/(1+x^2),x),x^2*atan(x)-integrate(1-1/(1+x^2),x)]	B	取 u=atan(x)，dv=2*x dx。余下的分式可写成 1-1/(1+x^2)。
+2023-06	FP2	14c.iii	23	T	9*csc(x/2)^4/8,x,pi/3,4*pi/3	16*sqrt(3)/3	list[integrate(9*(1+cot(x/2)^2)*csc(x/2)^2/8,x,pi/3,4*pi/3),u=(cot(x/2)),diff(cot(x/2),x)=(-csc(x/2)^2/2),integrate(-9/4-9*u^2/4,u,sqrt(3),(-sqrt(3))/3),(5*sqrt(3)/6)-(-9*sqrt(3)/2)]	T	使用上一问的四次余割原函数，再代入上下限。
+2023-01	FP2	1b	4	T	(6+2*sin(x))^2/2,x,0,2*pi	38*pi	integrate(19+12*sin(x)-cos(2*x),x,0,2*pi)	T	展开平方并降幂。此处是第一条曲线内面积，另减去圆面积 9*pi。
+2023-01	FP2	3	6	B	2*x*atan(x),x,1,sqrt(3)	5*pi/6+1-sqrt(3)	list[(subst(x^2*atan(x),x,sqrt(3)))-(subst(x^2*atan(x),x,1))-integrate(x^2/(1+x^2),x,1,sqrt(3)),(subst(x^2*atan(x),x,sqrt(3)))-(subst(x^2*atan(x),x,1))-integrate(1-1/(1+x^2),x,1,sqrt(3))]	B	取 u=atan(x)，dv=2*x dx。余下的分式可写成 1-1/(1+x^2)。
 2023-01	FP2	6.i	9	D	tan(x),x	-ln(abs(cos(x)))
 2023-01	FP2	6.ii	9	U	tan(x)^3*sec(x),x	sec(x)^3/3-sec(x)	list[u=(sec(x)),diff(sec(x),x)=(sec(x)*tan(x)),integrate(u^2-1,u)]	U	令 u=sec(x)，余下为 u^2-1。
-2023-01	FP2	13b	22	W	sqrt(1+1/x^2),x,7/24,12/5	187/120+ln(14/3)	integrate(x/sqrt(x^2+1)+1/(x*sqrt(x^2+1)),x)	W	在 x>0 时拆成 x/sqrt(x^2+1)+1/(x*sqrt(x^2+1))，利用上一问。
+2023-01	FP2	13b	22	W	sqrt(1+1/x^2),x,7/24,12/5	187/120+ln(14/3)	integrate(x/sqrt(x^2+1)+1/(x*sqrt(x^2+1)),x,7/24,12/5)	W	在 x>0 时拆成 x/sqrt(x^2+1)+1/(x*sqrt(x^2+1))，利用上一问。
 2022-06	FP2	5b	8	I	ln(x),x,0,exp(2)	exp(2)	limit(integrate(ln(x),x,h,exp(2)),h,0,1)	I	取 u=ln(x) 分部，下限用正数 a 代替后令 a 趋向 0。
 2022-06	FP2	13b.i	18	D	x/(1+x^2),x	ln(1+x^2)/2
 2022-06	FP2	13b.ii	18	U	2*sqrt(1+x^2),x	x*sqrt(1+x^2)+asinh(x)	list[x=(sinh(u)),diff(sinh(u),u)=(cosh(u)),integrate(2*cosh(u)^2,u)]	U	令 x=sinh(u)，转化为 2*cosh(u)^2。MS 也列了分部法。
 2022-06	FP2	14a	20	D	sqrt(5)*exp(x/2),x,0,pi	2*sqrt(5)*(exp(pi/2)-1)
-2022-06	FP2	14b.ii	20	W	((2*exp(x/2))^2-(2*exp(x/2)-1)^2)/2,x,0,pi	(8*exp(pi/2)-8-pi)/2	integrate(2*exp(x/2)-1/2,x)	W	用平方差化简为 (4*exp(x/2)-1)/2。
+2022-06	FP2	14b.ii	20	W	((2*exp(x/2))^2-(2*exp(x/2)-1)^2)/2,x,0,pi	(8*exp(pi/2)-8-pi)/2	integrate(2*exp(x/2)-1/2,x,0,pi)	W	用平方差化简为 (4*exp(x/2)-1)/2。
 2022-01	FP2	6	9	I	(x^2+1)*exp(-x),x,0,+infinity	3	limit(integrate((x^2+1)*exp(-x),x,0,h),h,+infinity)	I	以 x^2+1 为第一项连续分部两次，最后取无穷极限。
 2022-01	FP2	7a.i	10	D	1/x-1/(x+2),x	ln(abs(x))-ln(abs(x+2))
 2022-01	FP2	7a.ii	10	W	x^2/(x+2),x	x^2/2-2*x+4*ln(abs(x+2))	integrate(x-2+4/(x+2),x)	W	先做除法得到 x-2+4/(x+2)。
 2022-01	FP2	11a	19	D	2*x*sqrt(4*x^2+4),x,0,sqrt(3)	28/3
 2022-01	FP2	11b	19	B	sqrt(4*x^2+4),x,0,sqrt(3)	2*sqrt(3)+asinh(sqrt(3))	list[x=(sinh(u)),diff(sinh(u),u)=(cosh(u)),integrate(2*cosh(u)^2,u,0,asinh(sqrt(3)))]	U	MS 第 19 页给出分部积分法，第 20 页给出 x=sinh(u) 的替代解法。机内展示后者。
-2022-01	FP2	12b.ii	22	T	(32*sin(x)^3*cos(x))^2/2,x,pi/3,pi/2	10*pi/3+9*sqrt(3)/4	integrate(4*(5-4*cos(2*x)-4*cos(4*x)+4*cos(6*x)-cos(8*x)),x)	T	用上一问的恒等式，把 128*sin(x)^6*cos(x)^2 化成余弦和。
+2022-01	FP2	12b.ii	22	T	(32*sin(x)^3*cos(x))^2/2,x,pi/3,pi/2	10*pi/3+9*sqrt(3)/4	integrate(4*(5-4*cos(2*x)-4*cos(4*x)+4*cos(6*x)-cos(8*x)),x,pi/3,pi/2)	T	用上一问的恒等式，把 128*sin(x)^6*cos(x)^2 化成余弦和。
 2021-01	FP2	2	5	I	(1+x)*exp(-2*x),x,-1,+infinity	exp(2)/4	limit(integrate((1+x)*exp(-2*x),x,-1,h),h,+infinity)	I	取 u=1+x 分部，保留有限上限，最后取极限。
 2021-01	FP2	4.i	7	D	tanh(x),x	ln(cosh(x))
 2021-01	FP2	4.ii	7	T	cosh(x)^3+2*exp(x)*cosh(x),x	sinh(x)+sinh(x)^3/3+exp(2*x)/2+x	integrate(exp(2*x)+1+(sinh(x)^2+1)*cosh(x),x)	T	把 cosh(x)^3 写为 (1+sinh(x)^2)*cosh(x)，其余项用指数定义。
 2021-01	FP2	9b	14	D	1/(1+x^2),x	atan(x)
-2021-01	FP2	10b	15	T	(3+cosh(4*x))*cosh(4*x),x,0,1/2	3*sinh(2)/4+sinh(4)/16+1/4	integrate(1/2+3*cosh(4*x)+cosh(8*x)/2,x)	T	把 cosh(4*x)^2 化为 (1+cosh(8*x))/2，表面积另乘 pi/2。
+2021-01	FP2	10b	15	T	(3+cosh(4*x))*cosh(4*x),x,0,1/2	3*sinh(2)/4+sinh(4)/16+1/4	integrate(1/2+3*cosh(4*x)+cosh(8*x)/2,x,0,1/2)	T	把 cosh(4*x)^2 化为 (1+cosh(8*x))/2，表面积另乘 pi/2。
 2021-01	FP2	12a	18	U	(3-tan(x)^2)^2*sec(x)^2/2,x,-pi/3,pi/3	24*sqrt(3)/5	list[u=(tan(x)),diff(tan(x),x)=(sec(x)^2),integrate(u^4/2-3*u^2+9/2,u,-sqrt(3),sqrt(3))]	U	令 u=tan(x)，变为 (3-u^2)^2/2，利用偶对称性。
 2020-01	FP2	2	5	I	2*x/(x^2+9)-6/(3*x+2),x,0,+infinity	ln(4/81)	limit(ln((h^2+9)/(3*h+2)^2)-ln(9/4),h,+infinity)	I	两项共用一个上限，先合并对数再令上限趋向正无穷。
 2020-01	FP2	10a.i	14	D	2/x,x	2*ln(abs(x))
 2020-01	FP2	10a.ii	14	B	x*cos(x),x	x*sin(x)+cos(x)	x*sin(x)-integrate(sin(x),x)	B	取 u=x，dv=cos(x) dx。
-2020-01	FP2	12a.ii	16	T	sin(x-pi/6)^2/2,x,pi/6,7*pi/6	pi/4	integrate(1/4-cos((-pi+6*x)/3)/4,x)	T	将 sin(x-pi/6)^2 用二倍角降幂，保留相位。
-2020-01	FP2	13a	18	T	sqrt(1+sinh(x/a)^2),x,-d,d	2*a*sinh(d/a)	integrate(cosh(x/a),x)	T	题设 a,d 为正，用 1+sinh(x/a)^2=cosh(x/a)^2。
+2020-01	FP2	12a.ii	16	T	sin(x-pi/6)^2/2,x,pi/6,7*pi/6	pi/4	integrate(1/4-cos((-pi+6*x)/3)/4,x,pi/6,7*pi/6)	T	将 sin(x-pi/6)^2 用二倍角降幂，保留相位。
+2020-01	FP2	13a	18	T	sqrt(1+sinh(x/a)^2),x,-d,d	2*a*sinh(d/a)	integrate(cosh(x/a),x,-d,d)	T	题设 a,d 为正，用 1+sinh(x/a)^2=cosh(x/a)^2。
 2019-06	FP2	8a	11	F	1/(x*(x+1)),x	ln(abs(x))-ln(abs(x+1))	integrate(1/x-1/(x+1),x)	F	拆成 1/x-1/(x+1)，积分后取指数得到积分因子。
 2019-06	FP2	8b	11	W	x*(2*x+3)/(x+1),x	x^2+x-ln(abs(x+1))	integrate(2*x+1-1/(x+1),x)	W	先做除法得到 2*x+1-1/(x+1)。
 2019-06	FP2	10b	13	U	2*sin(x/2)^2*(2*sin(x/2)),x,pi/3,pi/2	(9*sqrt(3)-10*sqrt(2))/3	list[u=(cos(x/2)),diff(cos(x/2),x)=(-sin(x/2)/2),integrate(8*u^2-8,u,sqrt(3)/2,sqrt(2)/2)]	U	先用 1-cos(x/2)^2 代替 sin(x/2)^2，再令 u=cos(x/2)。表面积另乘 2*pi。
-2019-06	FP2	11c	15	T	(2*sin(x)^3)^2/2,x,0,pi	5*pi/8	integrate((10-15*cos(2*x)+6*cos(4*x)-cos(6*x))/16,x)	T	用上一问的六次幂降幂公式，余弦项在上下限消去。这里测叶片面积。
+2019-06	FP2	11c	15	T	(2*sin(x)^3)^2/2,x,0,pi	5*pi/8	integrate((10-15*cos(2*x)+6*cos(4*x)-cos(6*x))/16,x,0,pi)	T	用上一问的六次幂降幂公式，余弦项在上下限消去。这里测叶片面积。
 2026-01	PSM1	12b	20	D	x^3-k*x^2,x	x^4/4-k*x^3/3
 2025-06	PSM1	12b	17	D	k*(3+2*x-x^2),x	k*(3*x+x^2-x^3/3)
 2025-01	PSM1	10b	18	D	-x^2/2+19*x/10,x,0,2	37/15

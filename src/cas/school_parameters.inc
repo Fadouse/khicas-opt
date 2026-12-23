@@ -277,9 +277,8 @@ bool parameter_fractions(lesson & s, const factored & f, GIAC_CONTEXT) {
   s.F = school_scale(k, log_abs(L / M)) / p;
   if (s.teaching) {
     gen split = over(k * a, p * L) - over(k * c, p * M);
-    s.first = gen(makevecteur(symbolic(at_different, makesequence(p, zero)),
-                              unevaluated_integral(split, s.x)),
-                  _LIST__VECT);
+    s.first =
+        gen(makevecteur(symbolic(at_different, makesequence(p, zero)), s.held(split)), _LIST__VECT);
   }
   return true;
 }

@@ -89,7 +89,7 @@ def summarize(case, measurements):
     # Future changes in presentation require a new review, never an auto-pass.
     observed = case['first']
     if observed == 'same':
-        observed = 'integrate(' + ','.join(pieces[:2]) + ')'
+        observed = 'integrate(' + ','.join(pieces) + ')'
     step = '不计'
     if observed:
         if first != observed:
@@ -130,6 +130,23 @@ def display_steps(value, index='[0]'):
         yield from display_steps(item, f'{index}[{i}]')
 
 
+def lesson_pages(first, definite):
+    """Keep public list indices while following the on-screen teaching order."""
+    work = split_args(first[5:-1]) if first.startswith('list[') else [first]
+    # A retained top-level difference of two endpoint values follows F.
+    # A parts step also contains '-' but still includes a held integral.
+    tail = work[-1]
+    difference = (definite and len(work) > 1 and tail.startswith('(')
+                  and ')-' in tail and 'integrate(' not in tail and '=' not in tail)
+    pages = [f'work{i+1}' for i in range(len(work) - int(difference))]
+    if definite:
+        pages.append('primitive')
+        if difference:
+            pages.append('endpoints')
+    pages.append('last')
+    return pages
+
+
 def export(rows, dest, identity, area):
     dest.mkdir(exist_ok=True, parents=True)
     with (dest / 'oxfordaqa-ms.csv').open('w', encoding='utf-8-sig', newline='') as output:
@@ -144,6 +161,8 @@ def export(rows, dest, identity, area):
         if row['first'].startswith(('list[', '[')):
             item['work'] = list(display_steps(row['first']))
         item['definite'] = len(split_args(row['args'])) == 4
+        if 'work' in item and 'endpoints' in lesson_pages(row['first'], item['definite']):
+            item['endpoints'] = item['work'].pop()
         data['rows'].append(item)
     payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
     (dest / 'oxfordaqa-ms.html').write_text(template.replace('/*DATA*/null', payload),

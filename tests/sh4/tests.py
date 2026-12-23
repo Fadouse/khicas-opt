@@ -227,7 +227,8 @@ def check_results(results, cases):
 def recovery(directory, target):
     invalid = ['evalf(1/3,20000000)', 'ranm(-1,2)', 'ranm(200000,200000)', 'ranm(999,999,1,3)', 'ranm(2,2,4,-2)',
                'randvector(-1,0,3)', 'randvector(200000,0,1)', 'randvector(4,1,-2)',
-               'intsteps([[x,x]],x)', 'intsteps(x,2)', 'det([])', 'det([[1,2],[3]])', 'rref([[],[]])', 'inv([[1,2],[2,4]])',
+               'intsteps([[x,x]],x)', 'intsteps(x,2)', 'intsteps()', 'intsteps(x,x,1)',
+               'det([])', 'det([[1,2],[3]])', 'rref([[],[]])', 'inv([[1,2],[2,4]])',
                'comb(4,-1)', 'expand((x+1)^100000)', 'expand((x+y+z)^500)',
                '('*1040+'3'+')'*1040, '1'+' '*6155, 'simplify(x+)', ']']
     expressions = ['@help', '@script', '@pool', '@pool', '@schur', '@alias', '@cancel', '2+2', '@reload', '@cancel']

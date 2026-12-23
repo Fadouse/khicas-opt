@@ -158,6 +158,7 @@ function detail(d,r,source){
     rows.push([index+'　'+kind,value,'work']);
   }
   rows.push(['[1]　原函数 · '+r.derivative,r.primitive]);
+  if(r.endpoints)rows.push([r.endpoints[0]+'　代入上下限',r.endpoints[1],'work']);
   if(r.definite)rows.push(['[2]　定积分 · '+r.answer,r.last]);
   if(r.assumptions)rows.push(['带条件复测 · '+r.conditional,r.conditional_value]);
   rows.push(['积分环节参考式',r.reference],['int · '+r.direct,r.direct_value],

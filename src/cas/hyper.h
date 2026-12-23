@@ -45,6 +45,6 @@ namespace giac {
   bool school_decay(const gen & g, const gen & x, const gen & lo, gen & out, bool steps,
                     GIAC_CONTEXT);
   bool integrate_school(const vecteur & args, gen & out, GIAC_CONTEXT);
-  bool integrate_hyper(const vecteur & args, gen & out, GIAC_CONTEXT);
+  bool integrate_hyper(const vecteur & args, gen & out, GIAC_CONTEXT, gen * endpoints = 0);
 } // namespace giac
 #endif

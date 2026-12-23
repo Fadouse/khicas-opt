@@ -109,7 +109,7 @@ static bool alias_test() {
 static bool help_test() {
   const char *how = 0, *syntax = 0, *examples = 0, *related = 0;
   return giac::has_static_help("intsteps", 2, how, syntax, examples, related) && how && *how &&
-         syntax && !strcmp(syntax, "intsteps(f,x[,a,b])") && examples && *examples && related &&
+         syntax && !strcmp(syntax, "intsteps(f[,x[,a,b]])") && examples && *examples && related &&
          *related && giac::has_static_help("sech", 2, how, syntax, examples, related);
 }
 
@@ -242,12 +242,14 @@ static bool menu_test(bool custom) {
 // Exercise the normal result dispatcher and keyboard loop. Export the last
 // frame in lossless runs of RGB565 pixels, excluding the OS status line.
 static void view_test(const char * input, bool draft) {
-  unsigned char keys[50];
+  unsigned char keys[144];
   unsigned n = 0;
   if (draft)
-    keys[n++] = 24; // unshifted fraction key, labelled G
-  const char * choices = "123456LURDXEAG";
-  const unsigned char codes[] = {0, 1, 2, 3, 4, 5, 10, 11, 17, 16, 15, 52, 35, 24};
+    keys[n++] = 24;                             // unshifted fraction key, labelled G
+  const char choices[] = "123456LURDXEAG0+-<>"; // < and > hold F5 and F6
+  const unsigned char codes[] = {0,  1,  2,  3,  4,  5,  10, 11,  17, 16,
+                                 15, 52, 35, 24, 48, 45, 46, 132, 133};
+  static_assert(sizeof(choices) - 1 == sizeof(codes), "key table mismatch");
   bool copied = false;
   while (*input && *input != ':' && n < sizeof(keys) - unsigned(draft)) {
     const char * k = strchr(choices, *input++);

@@ -12,13 +12,28 @@ from run import build_dir, guest
 
 WIDTH, HEIGHT = 384, 192  # user area, immediately below the 24 px OS status line
 POLAR = 'intsteps((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))'
+WIDE = 'x^2+2*x+1+3*x^3-7*x+1+sqrt(x^2+1)/(x-1)+sin(2*x)+exp(-x)'
+GROUP = '[x^2+2*x+1,3*x^3-7*x+1,sqrt(x^2+1)/(x-1)]'
+LONG_GROUP = GROUP[:-1] + ',ln(x)+x^5]'
 VIEWS = {
     'fraction': ('X', '1/3'),
     'negative': ('X', '-5/7'),
     'polar': ('1X', POLAR),
-    'primitive': ('11X', POLAR),
+    'primitive': ('22X', POLAR),
+    'primitive_right': ('22RRRRX', POLAR),
     'work': ('X', POLAR),
-    'bounds': ('22X', POLAR),
+    'work_right': ('RRRRRX', POLAR),
+    'work_lower': ('DX', POLAR),
+    'split_primitive': ('2X', POLAR),
+    'bounds': ('222X', POLAR),
+    'bounds_right': ('222RRRRX', POLAR),
+    'limits_pi': ('2222X', 'intsteps(sec(x)^4,x,0,pi/4)'),
+    'limits_a': ('22X', 'intsteps(sqrt(x),x,0,a)'),
+    'default_x': ('X', 'intsteps(x^2)'),
+    'default_primitive': ('2X', 'intsteps(x^2)'),
+    'reverse': ('2X', 'intsteps(x^2,x,2,0)'),
+    'pole': ('2X', 'intsteps(1/x,x,-1,1)'),
+    'last_limit': ('DX', 'intsteps(1/x,x,-1,1)'),
     'identity': ('X', 'intsteps(x*exp(x),x,0,1)'),
     'matrix': ('X', 'simplify([[x+x,ln(4)],[sqrt(8),sin(x)^2+cos(x)^2]])'),
     'column': ('X', '[[1],[4]]'),
@@ -77,41 +92,79 @@ DRAFTS = {
     'input_sum': ('X', 'sum(k^2,k,1,n)'),
     'input_store': ('X', 'b:=(x+1)/sqrt(2*x)'),
     'input_area': ('X', POLAR),
+    'input_default': ('X', 'intsteps(x^2)'),
+    'input_group': ('X', GROUP),
+    'input_group_next': ('6666DX', GROUP),
+    'input_group_large': ('X', LONG_GROUP),
+    'input_group_last': ('DDDX', LONG_GROUP),
+    'input_wide': ('X', WIDE),
+    'input_wide_right': ('RRRRX', WIDE),
+    'input_equations': ('DX', '[x^2+2*y=5,x-y^2=sin(x+y),3*x+2*y=sqrt(2*x+3)]'),
+    'input_wide_matrix': ('RX', '[[123456,123456,123456,123456,123456,123456]]'),
+    'input_hold': ('>X', 'sqrt(x^2+1)/(x-1)'),
 }
 
 # Reviewed RGB565 frames. The OS paints the soft keys, checked separately.
 GOLDEN = {
-    'fraction': '438de4980d0ba378',
-    'polar': '6c0ba3555ee73645',
-    'bounds': '2a1417240a477a5f',
-    'matrix': '9b39175892e2689e',
-    'matrix_text': 'c8e8ccdf7b927a59',
-    'matrix_back': 'b08b1d3ef2cf3d8c',
-    'column': '309aa219d01f5477',
-    'radical': 'd6ac23cc84176d9d',
-    'integral': '151ed74b6d7b3064',
-    'derivative': '5b3696bbb8b76bfb',
-    'sum': '2e90a0011baeb4c9',
-    'condition': '7bbeb6757807abcf',
-    'improper': 'e7a1e8a49c8aa60f',
-    'decimals': '59d3e11b36d27d63',
-    'parameter': '7c308ad9640eb0d1',
-    'parameter_raw': 'f0416d32fb58da34',
-    'input_algebra': '3a6487de24d849e4',
-    'input_text': '26f32ac83419669b',
-    'input_store': 'f01a81076beb47e2',
-    'input_area': '8212657c8ae625a5',
-    'input_columns': '1a93523df9865700',
-    'input_small': '9accf8c561250bd3',
-    'input_symbolic': '585fe37a185708ed',
-    'input_third': 'e33fcb6e0f4f1ce7',
-    'input_index': '83c5f9a01673b8d7',
-    'input_subscripts': '89f4a4d7d4f7e77a',
-    'input_map': 'c75147b4387c08d4',
+    'fraction': '3d62dc1c43ad7b0a',
+    'polar': '088cc0d23837a10a',
+    'bounds': '0a8cca029624d186',
+    'matrix': 'be63b46e9a91f8f2',
+    'matrix_text': '6fd635f028c057c8',
+    'matrix_back': '14b973429461c3d7',
+    'column': '4f618b7a46113795',
+    'radical': '56251b64d3bfbfc7',
+    'integral': '2853eab52e5a1564',
+    'derivative': '8e2d2f718af6c472',
+    'sum': 'f505c8b22a721b77',
+    'condition': 'e0e12668c1e6a175',
+    'improper': 'cb0468aeabe5323c',
+    'decimals': '991826b8e23ef4a1',
+    'parameter': '7bfa2c0e35f6567d',
+    'parameter_raw': '5d9b485ad5d29074',
+    'input_algebra': 'e176d743feec6b0e',
+    'input_text': '9c8800c0ee4772b9',
+    'input_store': 'd73d6bef6aa7035d',
+    'input_area': '146ac53fbb44fafc',
+    'input_columns': 'bb8a2b301bd7f0cb',
+    'input_small': '21cb1d23d4bbb259',
+    'input_symbolic': 'ad9fb13d79002168',
+    'input_third': 'c09ceba3a2ea833e',
+    'input_index': '4a486f67a3dd4965',
+    'input_subscripts': '62e5c0a81118348f',
+    'input_map': '6ba514453e1317ec',
+    'primitive': 'ce64c38271df392b',
+    'primitive_right': 'e67e4f4af612a1fe',
+    'work': '43b54a07f0d82799',
+    'work_right': '1df17b58cb8590cf',
+    'work_lower': '27366fbe2d1f75b1',
+    'split_primitive': 'a69348f928f8d90e',
+    'bounds_right': '229eb4955da5b537',
+    'limits_pi': '84b74785b45f08b0',
+    'limits_a': '4c8305a2034d7752',
+    'default_x': '15370c320a5a151f',
+    'default_primitive': 'd9857e1a794317e9',
+    'reverse': '6fd271f328ebf4e8',
+    'pole': '50a2a278eb1202f0',
+    'last_limit': 'e0b2c05c6347351e',
+    'identity': 'e0e3fa988c2991da',
+    'zoom': 'dc4b0e5ec96a5f50',
+    'piecewise': '0267da8374f94e0f',
+    'density': 'd2757edbb9dcf9ad',
+    'input_group': 'c79fcfbc79492944',
+    'input_group_next': '86afe57c41641ac1',
+    'input_group_large': '2e0ff3772a68fabb',
+    'input_group_last': '7e80490b07a7e07f',
+    'input_wide': 'ef1e094f20b7ba2b',
+    'input_wide_right': '1865ada7dc326080',
+    'input_equations': 'a6858c3f6e637082',
+    'input_wide_matrix': 'a60c29bd8ccf96a4',
+    'input_hold': '1263eb8ff4fd3c83',
 }
 
 # Different syntaxes and entry paths must produce identical pixels.
 MATCH = {
+    'input_default': 'default_x',
     'input_fraction': 'fraction',
     'input_half': 'radical',
     'input_root': 'radical',
@@ -153,7 +206,11 @@ def capture(directory, keys, expr, setup=(), *, draft=False):
 def mode(frame, keys):
     if len(keys) != 6 or keys[2] not in ('Edit', '') or keys[4:] != ('Size-', 'Size+'):
         raise AssertionError(('unexpected soft keys', keys))
-    if keys[:2] != ('Auto', 'Copy'):
+    if keys[1] == 'Copy' and keys[0] != 'Auto':
+        m = re.fullmatch(r'(\d+)/(\d+)', keys[0])
+        if not m or not 1 <= int(m[1]) <= int(m[2]) <= 99:
+            raise AssertionError(('row navigation', keys))
+    elif keys[:2] != ('Auto', 'Copy'):
         m = re.fullmatch(r'< (\d+)/(\d+)', keys[0])
         if not m or keys[1] != 'Next' or not 1 <= int(m[1]) <= int(m[2]) <= 34:
             raise AssertionError(('page navigation', keys))
@@ -222,11 +279,40 @@ def controls(directory):
         raise AssertionError((serial[-140:], menus, answers))
     # The parser stores some modes' array indices relative to zero. Keep
     # the original one-based spelling intact if it cannot be typeset.
-    _, original, _ = capture(directory, '45X', 'w[2]', draft=True)
+    _, original, _ = capture(directory, '4X', 'w[2]', draft=True)
     _, fallback, keys = capture(directory, 'X', 'w[2]', ('xcas_mode(1)',), draft=True)
     if mode(fallback, keys) != 'text' or fallback != original:
         raise AssertionError('one-based index changed')
     print('8 G sequences, input, clipboard, F3, long line, last and index mode checked')
+
+    def frame(seq, expr, draft=False):
+        _, image, keys = capture(directory, seq + 'X', expr, draft=draft)
+        if mode(image, keys) != 'math':
+            raise AssertionError((expr, seq, keys))
+        return image, keys[0]
+
+    # Treat a long sum as one expression. Distinct results reflow only at
+    # the width threshold. Changing rows resets the horizontal position.
+    joined = frame('', GROUP, True)
+    assert joined[1] == 'Auto' and frame('6666D', GROUP, True)[1] == '2/3'
+    assert frame('6666DD5555', GROUP, True) == joined
+    assert frame('DDDD', LONG_GROUP, True)[1] == '4/4'
+    assert frame('DRU', LONG_GROUP, True) == frame('', LONG_GROUP, True)
+    assert frame('D', WIDE, True) == frame('', WIDE, True) != frame('R', WIDE, True)
+    assert frame('RRRRD', POLAR) == frame('D', POLAR) != frame('', POLAR)
+    assert frame('DU', POLAR) == frame('', POLAR)
+    assert frame('D2', POLAR) == frame('2', POLAR)
+    assert frame('111', POLAR) == frame('22', POLAR)
+    assert frame('11', POLAR) == frame('222', POLAR)
+    assert frame('>2', POLAR) == frame('2' + '6'*10, POLAR)
+    # The guest holds the real F5/F6 key codes for 410 ms.
+    assert frame('>', test) == frame('666666', test)
+    assert frame('<', test) == frame('555555', test)
+    assert frame('66+', test) == frame('666', test)
+    assert len({frame('6'*i, test)[0] for i in range(9)}) == 9
+    assert frame('>0', test) == frame('', test)
+    assert frame('6'*105 + '0', test) == frame('5'*25 + '0', test) == frame('', test)
+    print('Zoom, hold, reset, page order, independent rows and horizontal pan checked')
 
 
 def main():

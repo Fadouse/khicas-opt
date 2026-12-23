@@ -1,10 +1,10 @@
 // A difference of squared radii can be checked as two sector integrals.
 // Show the two rewrites, their primitives and the endpoint subtraction.
 // The outer intsteps slots still hold the combined primitive and area.
-bool split_sectors(lesson & s, GIAC_CONTEXT) {
+bool split_sectors(lesson & s, const gen & endpoints, GIAC_CONTEXT) {
   exact_product p;
-  if (!s.teaching || !s.definite || !p.read(s.g) || p.factors.size() != 1 ||
-      !is_strictly_positive(p.k, contextptr))
+  if (!endpoints.is_symb_of_sommet(at_binary_minus) || taille(endpoints, 128) >= 128 ||
+      !p.read(s.g) || p.factors.size() != 1 || !is_strictly_positive(p.k, contextptr))
     return false;
   const gen & sum = p.factors[0];
   if (!sum.is_symb_of_sommet(at_plus) || sum._SYMBptr->feuille.type != _VECT)
@@ -15,22 +15,22 @@ bool split_sectors(lesson & s, GIAC_CONTEXT) {
   unsigned j = v.front().is_symb_of_sommet(at_neg) ? 0 : 1;
   if (!v[j].is_symb_of_sommet(at_neg))
     return false;
-  gen terms[2] = {v[1 - j], v[j]._SYMBptr->feuille}, I[2], F[2], A[2];
+  gen terms[2] = {v[1 - j], v[j]._SYMBptr->feuille}, I[2], F[2];
   for (unsigned i = 0; i < 2; ++i) {
     gen base, n, rewrite;
     if (!split_power(terms[i], base, n) || n != 2)
       return false;
     gen part = school_scale(p.k, terms[i]);
+    // The full Cosh-basis pass has already checked the real interval and
+    // both squared terms. Its only denominators are powers of cosh.
     if (!trig_rewrite(part, rewrite, contextptr) ||
-        !integrate_hyper(makevecteur(part, s.x), F[i], contextptr) ||
-        !integrate_hyper(makevecteur(part, s.x, s.lo(), s.hi()), A[i], contextptr) ||
-        is_undef(A[i]) || is_inf(A[i]) || taille(A[i], 64) >= 64)
+        !integrate_hyper(makevecteur(part, s.x), F[i], contextptr))
       return false;
-    I[i] = unevaluated_integral(common_fraction(rewrite, 2), s.x);
+    I[i] = s.held(common_fraction(rewrite, 2));
   }
-  s.first = gen(makevecteur(I[0] - I[1], symbolic(at_binary_minus, makesequence(F[0], F[1])),
-                            symbolic(at_binary_minus, makesequence(A[0], A[1]))),
-                _LIST__VECT);
+  s.first =
+      gen(makevecteur(I[0] - I[1], symbolic(at_binary_minus, makesequence(F[0], F[1])), endpoints),
+          _LIST__VECT);
   return true;
 }
 
@@ -192,7 +192,7 @@ bool hyper_odd(lesson & s, GIAC_CONTEXT) {
         g = school_scale(p.k / a, pow(pow(u, 2, contextptr) + sign, m, contextptr));
     s.substitution(u, y, school_scale(a, base), g, l, h);
     gen rewrite = school_scale(p.k, pow(pow(y, 2, contextptr) + sign, m, contextptr) * base);
-    s.first._VECTptr->insert(s.first._VECTptr->begin(), unevaluated_integral(rewrite, s.x));
+    s.first._VECTptr->insert(s.first._VECTptr->begin(), s.held(rewrite));
   }
   return true;
 }
@@ -235,13 +235,14 @@ bool hyper_lesson(lesson & s, GIAC_CONTEXT) {
     }
     return true;
   }
-  if (s.definite && integrate_hyper(s.args, s.answer, contextptr)) {
+  gen endpoints;
+  if (s.definite && integrate_hyper(s.args, s.answer, contextptr, s.teaching ? &endpoints : 0)) {
     if (!s.teaching)
       return true;
     gen rewrite;
     if (!integrate_hyper(makevecteur(g, x), s.F, contextptr))
       return false;
-    if (!split_sectors(s, contextptr) && trig_rewrite(g, rewrite, contextptr))
+    if (!split_sectors(s, endpoints, contextptr) && trig_rewrite(g, rewrite, contextptr))
       s.present(rewrite);
     return true;
   }

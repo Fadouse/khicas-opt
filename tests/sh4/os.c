@@ -60,6 +60,7 @@ static unsigned capture_at;
 static unsigned short * snapshot;
 static char footer[64];
 static unsigned status_draws;
+static unsigned hold_ms, held_key;
 
 // A console preview repaints the edit line before Console_GetKey returns.
 // Save that preview at its final key wait. PrintMini belongs to the OS,
@@ -80,6 +81,7 @@ void vm_keys(const unsigned char * sequence, unsigned count) {
   remaining = count;
   highlight[0] = 0;
   displays = 0;
+  hold_ms = 0;
 }
 
 int vm_selected(const char * expected) {
@@ -156,6 +158,11 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, u
     }
     unsigned code = *keys++;
     --remaining;
+    if (code == 132 || code == 133) {
+      code -= 128;
+      held_key = code == 4 ? 39 : 29;
+      hold_ms = 410;
+    }
     *(int *)a = code == 35 ? 1 : 7 - code % 6;
     *(int *)b = 10 - code / 6;
     return 1;
@@ -186,7 +193,8 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, u
   case 0x0272:
     return 0; // Bdisp_AllClr_VRAM
   case 0x1bb4:
-    return 0; // OS_InnerWait_ms on an error path
+    hold_ms = a < hold_ms ? hold_ms - a : 0;
+    return 0; // OS_InnerWait_ms
   case 0x02c7:
     return 0;  // HourGlass
   case 0x08d9: // Timer_Install
@@ -210,8 +218,8 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, u
     timer = NULL;
     return 0;
   case 0x0d39: // PRGM_GetKey_OS
-    ((unsigned char *)a)[1] = pressed;
-    ((unsigned char *)a)[2] = 0;
+    ((unsigned char *)a)[1] = hold_ms ? held_key / 10 : pressed;
+    ((unsigned char *)a)[2] = hold_ms ? (held_key % 10) << 4 : 0;
     return 0;
   case 0x1ddc: // Bfile_StrToName_ncpy
     for (unsigned i = 0; i < c; ++i)

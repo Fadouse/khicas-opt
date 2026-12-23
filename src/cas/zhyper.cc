@@ -420,7 +420,7 @@ namespace giac {
     return true;
   }
 
-  bool integrate_hyper(const vecteur & v, gen & out, GIAC_CONTEXT) {
+  bool integrate_hyper(const vecteur & v, gen & out, GIAC_CONTEXT, gen * endpoints) {
     if ((v.size() != 2 && v.size() != 4) || !angle_radian(contextptr) || complex_mode(contextptr) ||
         complex_variables(contextptr) || step_infolevel(contextptr) || approx_mode(contextptr) ||
         calc_mode(contextptr) == 1)
@@ -461,6 +461,8 @@ namespace giac {
             lower = subst(F, x, v[2], false, contextptr);
         if (is_undef(upper) || is_inf(upper) || is_undef(lower) || is_inf(lower))
           return false;
+        if (endpoints)
+          *endpoints = symbolic(at_binary_minus, makesequence(upper, lower));
         out = upper - lower;
         return true;
       }
@@ -485,6 +487,11 @@ namespace giac {
       delta = ln(v[3]._SYMBptr->feuille / v[2]._SYMBptr->feuille, contextptr);
     gen upper = p.endpoint(v[3], sb, cb, contextptr);
     gen lower = p.endpoint(v[2], sa, ca, contextptr);
+    // Keep the two values of the same primitive, before combining logs.
+    // They also certify the original ordering if the bounds are reversed.
+    if (endpoints)
+      *endpoints = symbolic(at_binary_minus, makesequence(school_scale(linear, v[3]) + upper,
+                                                          school_scale(linear, v[2]) + lower));
     out = linear * delta + upper - lower;
     return !is_undef(out);
   }

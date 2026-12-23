@@ -13,11 +13,11 @@ PRIMITIVE = '31*x/4-6*tanh(x)+8*sech(x)-sinh(x)*cosh(x)/4'
 VALUE = '31/4*ln((3+sqrt(10))/(1+sqrt(2)))-7*sqrt(10)/4-3*sqrt(2)/4'
 INTEGRAL = f'int({AREA},x,asinh(1),asinh(3))'
 
-LOG_RATIO = 'ln((3+sqrt(10))/(1+sqrt(2)))'
 SECTOR_STEPS = [
-    'integrate(8-6*sech(x)^2-8*tanh(x)*sech(x),x)-integrate((cosh(2*x)+1)/4,x)',
+    f'integrate(8-6*sech(x)^2-8*tanh(x)*sech(x),x,{LOW},{HIGH})-'
+    f'integrate((cosh(2*x)+1)/4,x,{LOW},{HIGH})',
     '(8*x-6*tanh(x)+8*sech(x))-(x/4+sinh(2*x)/8)',
-    f'(8*{LOG_RATIO}-sqrt(10)-sqrt(2))-(1/4*{LOG_RATIO}+3*sqrt(10)/4-sqrt(2)/4)',
+    f'(31*{HIGH}/4-7*sqrt(10)/4)-(31*{LOW}/4+3*sqrt(2)/4)',
 ]
 
 FORMS = [
@@ -31,7 +31,7 @@ FORMS = [
     # Cambridge 9231/01 June 2007, surface of revolution, polar area,
     # and the first two members of a reduction formula.
     ('int(8*pi*sqrt(t)*sqrt((1-1/t)^2+4/t),t,1,4)', '160/3*pi'),
-    ('intsteps(exp(x)^2/2,x,0,pi/2)', 'list[integrate(exp(2*x)/2,x),exp(2*x)/4,(exp(pi)-1)/4]'),
+    ('intsteps(exp(x)^2/2,x,0,pi/2)', 'list[integrate(exp(2*x)/2,x,0,pi/2),exp(2*x)/4,(exp(pi)-1)/4]'),
     ('int(1/(4-x^2),x,0,1)', 'ln(3)/4'),
     ('int(1/(4-x^2)^2,x,0,1)', '(3*ln(3)+4)/96'),
     ('int(exp(3*x)^2,x)', 'exp(6*x)/6'),
@@ -119,7 +119,7 @@ FORMS = [
      'list[list[u=(2*x+5),diff(2*x+5,x)=2,integrate(u^(3/2)/4-5*sqrt(u)/4,u)],(2*x+5)^(5/2)/10-5*(2*x+5)^(3/2)/6]'),
     ('intsteps((x*cos(2*x))^2,x)',
      'list[integrate(x^2*(1+cos(4*x))/2,x),x^2*sin(4*x)/8+x*cos(4*x)/16-sin(4*x)/64+x^3/6]'),
-    ('intsteps(1/(x*(x+1)),x,1,3)', 'list[integrate(1/x-1/(x+1),x),ln(abs(x))-ln(abs(x+1)),ln(3/2)]'),
+    ('intsteps(1/(x*(x+1)),x,1,3)', 'list[integrate(1/x-1/(x+1),x,1,3),ln(abs(x))-ln(abs(x+1)),ln(3/2)]'),
     ('intsteps(exp(2*x)*sin(3*x),x)',
      'list[exp(2*x)/2*sin(3*x)-integrate(3*cos(3*x)*exp(2*x)/2,x),exp(2*x)*(2*sin(3*x)-3*cos(3*x))/13]'),
     ('int(1/(x-1),x,0,2)', 'undef'),
@@ -154,22 +154,30 @@ FORMS = [
     ('int(1/surd(x,3),x,-8,1)', '-9/2'),
     ('int(sqrt(x^4+2*x^3+x^2),x,-1,0)', '1/6'),
     ('intsteps(sqrt((x^2-x)^2+(2*x^(3/2))^2),x,0,sqrt(2))',
-     'list[integrate(x^2+x,x),x^3/3+x^2/2,2*sqrt(2)/3+1]'),
+     'list[integrate(x^2+x,x,0,sqrt(2)),x^3/3+x^2/2,2*sqrt(2)/3+1]'),
     ('intsteps(x/(1-x^2)^(3/2),x,0,1/2)',
      'list[list[x=(sin(u)),diff(sin(u),u)=(cos(u)),integrate(sec(u)*tan(u),u,0,pi/6)],1/sqrt(1-x^2),2/sqrt(3)-1]'),
-    ('intsteps([x,2*x+1],x,0,1)', 'list[[integrate(x,x),integrate(2*x+1,x)],[x^2/2,x^2+x],[1/2,2]]'),
+    ('intsteps([x,2*x+1],x,0,1)', 'list[[integrate(x,x,0,1),integrate(2*x+1,x,0,1)],[x^2/2,x^2+x],[1/2,2]]'),
+    ('intsteps([x,2*x])', 'list[[integrate(x,x),integrate(2*x,x)],[x^2/2,x^2]]'),
+    ('intsteps(x*exp(x),x,0,1)',
+     'list[(subst(x*exp(x),x,1))-(subst(x*exp(x),x,0))-integrate(exp(x),x,0,1),(x-1)*exp(x),1]'),
+    ('intsteps(x^2,x,2,0)', 'list[integrate(x^2,x,2,0),x^3/3,-8/3]'),
+    ('intsteps(1/(x-1),x,0,2)', 'list[integrate(1/(x-1),x,0,2),ln(abs(x-1)),undef]'),
+    ('intsteps(x^2,t)[1]', 'x^2*t'),
     ('intsteps((2*x+3)/(x+1),x)', 'list[integrate(2+1/(x+1),x),2*x+ln(abs(x+1))]'),
     ('int(2*x/(x^2+9)-6/(3*x+2),x,0,+infinity)', 'ln(4/81)'),
     ('int((1+2*x)/(x+x^2)-sin(2*x)/(1-cos(2*x)),x,0,pi/4)', 'ln(sqrt(2)*pi*(4+pi)/16)'),
     ('int((2+2*cot(x/2))*csc(x/2)^4,x,pi/3,2*pi/3)', '(176*sqrt(3)+384)/27'),
     ('intsteps(2/(sqrt(2*x+3)+sqrt(2*x-1)),x,1,4)',
-     'list[integrate((sqrt(2*x+3)-sqrt(2*x-1))/2,x),((2*x+3)^(3/2)-(2*x-1)^(3/2))/6,(-5*sqrt(5)+11*sqrt(11)-7*sqrt(7)+1)/6]'),
+     'list[integrate((sqrt(2*x+3)-sqrt(2*x-1))/2,x,1,4),((2*x+3)^(3/2)-(2*x-1)^(3/2))/6,(-5*sqrt(5)+11*sqrt(11)-7*sqrt(7)+1)/6]'),
     ('intsteps((x+2)/(4*x^2+12*x+10),x,0,2)[2]', 'atan(7)/4-atan(3)/4+ln(5)/8'),
     ('x:=5', '5'),
     ('int(x^2,x)', 'x^3/3'),
     ('int(x^2,x,0,1)', '1/3'),
     ('int(x^2,x,0,x)', '125/3'),
-    ('intsteps(x^2,x,0,1)', 'list[integrate(x^2,x),x^3/3,1/3]'),
+    ('intsteps(x^2,x,0,1)', 'list[integrate(x^2,x,0,1),x^3/3,1/3]'),
+    ('intsteps(x^2)', 'list[integrate(x^2,x),x^3/3]'),
+    ('intsteps(x*ln(x))', 'list[x^2/2*ln(x)-integrate(x/2,x),x^2*ln(x)/2-x^2/4]'),
     ('x', '5'), ('purge(x)', '5'),
     ('u:=3', '3'),
     ('intsteps(1/(exp(u)+1),u)',

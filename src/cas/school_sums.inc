@@ -33,7 +33,7 @@ bool exponential_wave(lesson & s, GIAC_CONTEXT) {
       }
     }
     if (s.teaching)
-      s.first = first_step(s.g, s.x, contextptr);
+      s.first = s.first_step();
     return true;
   }
   if (!f.is_symb_of_sommet(at_cosh) && !f.is_symb_of_sommet(at_sinh))
@@ -104,14 +104,11 @@ bool sum_lesson(lesson & s, GIAC_CONTEXT) {
     if (s.teaching) {
       if (is_exactly_zero(t.first))
         t.present(t.g);
-      if (t.first.is_symb_of_sommet(at_integrate)) {
-        const gen & expr = t.first._SYMBptr->feuille._VECTptr->front();
-        displays.push_back(s.definite ? held_definite(expr, s.x, s.lo(), s.hi()) : t.first);
-        rewrite += expr;
-      } else {
-        displays.push_back(t.first);
+      displays.push_back(t.first);
+      if (t.first.is_symb_of_sommet(at_integrate))
+        rewrite += t.first._SYMBptr->feuille._VECTptr->front();
+      else
         separate = true;
-      }
     }
   }
   if (s.definite)

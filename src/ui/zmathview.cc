@@ -23,7 +23,7 @@ namespace giac {
       product_glyph,
       dot_glyph,
       theta_glyph,
-      times_glyph = theta_glyph + 12,
+      times_glyph = theta_glyph + 11,
       italic_start = face_size - 52,
       top = STATUS_AREA_PX,
       footer = top + softkey_y,
@@ -33,6 +33,10 @@ namespace giac {
       available = LCD_WIDTH_PX - 16,
       height = content_bottom - content_top,
       ink = 0x10e5,
+      normal_scale = 256,
+      zoom_step = 8,
+      min_scale = 96,
+      max_scale = 1024,
       teal = 0x036d,
       rule = 0xc698,
       paper = 0xffff,
@@ -50,6 +54,12 @@ namespace giac {
       return n < 0 ? 0 : smaller(n, larger(0, high));
     }
 
+    // Keep the original layout in 24 px design units. Adjacent strokes
+    // share scaled endpoints even when their lengths are fractional.
+    inline int scaled(int n, int scale) {
+      return (n * scale + 128) >> 8;
+    }
+
     // Units are pixels relative to a horizontal math axis. A box owns a
     // contiguous range of marks. Moving it never changes the source gen.
     struct box {
@@ -62,7 +72,24 @@ namespace giac {
 
     struct surface {
       unsigned short * vram;
-      int first, last;
+      int first, last, scale;
+      unsigned short * offsets;
+      unsigned char * cache;
+      int capacity, next;
+
+      // After layout, the unused tail of the mark buffer is free until the
+      // next rebuild. Cache only complete, resampled glyphs there. Long
+      // formulas can use every mark and simply bypass this optimization.
+      void reset_cache(mark * ops, int used) {
+        static_assert(max_marks * sizeof(mark) <= 65535, "16-bit glyph offsets");
+        capacity = int((max_marks - used) * sizeof(mark)) - int(face_size * sizeof(unsigned short));
+        next = 1;
+        if (capacity <= 0)
+          return;
+        offsets = (unsigned short *)(ops + used);
+        memset(offsets, 0, face_size * sizeof(unsigned short));
+        cache = (unsigned char *)(offsets + face_size);
+      }
       // Full rows are a multiple of sixteen RGB565 pixels. SH4 traps on
       // unaligned word stores, so retain the clipped halfword path too.
       __attribute__((section(".mathpaint"), noinline)) void band(int y, int rows,
@@ -82,8 +109,9 @@ namespace giac {
       }
       __attribute__((section(".mathpaint"))) void rect(int x, int y, int w, int h,
                                                        int color) const {
-        int right = smaller(screen, x + w), bottom = smaller(last, y + h);
-        x = larger(0, x);
+        int margin = first == content_top ? 8 : 0;
+        int right = smaller(screen - margin, x + w), bottom = smaller(last, y + h);
+        x = larger(margin, x);
         y = larger(y, first);
         if (right <= x || bottom <= y)
           return;
@@ -94,15 +122,18 @@ namespace giac {
         }
       }
       void stroke(int x, int y, int dx, int dy, int color) const {
+        int weight = larger(1, scaled(1, scale));
         if (!dx || !dy) {
-          rect(x + smaller(0, dx), y + smaller(0, dy), __builtin_abs(dx) + 1, __builtin_abs(dy) + 1,
-               color);
+          rect(x + smaller(0, dx), y + smaller(0, dy), __builtin_abs(dx) + weight,
+               __builtin_abs(dy) + weight, color);
           return;
         }
         int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1, ax = __builtin_abs(dx),
             ay = __builtin_abs(dy), err = ax - ay;
         for (int n = larger(ax, ay); n >= 0; --n) {
-          if (unsigned(x) < screen && y >= first && y < last)
+          if (weight > 1)
+            rect(x, y, weight, weight, color);
+          else if (unsigned(x - 8) < available && y >= first && y < last)
             vram[y * screen + x] = color;
           int e = 2 * err;
           if (e > -ay) {
@@ -115,20 +146,48 @@ namespace giac {
           }
         }
       }
-      __attribute__((section(".mathpaint"))) void paint(const mark & m, int left, int axis,
-                                                        const unsigned short * palette) const {
-        int x = left + m.x, y = axis + m.y;
+      __attribute__((section(".mathpaint"), noinline)) void
+      paint(const mark & m, int left, int axis, const unsigned short * palette) {
+        int x = scaled(m.x, scale), y = scaled(m.y, scale);
+        int dw = scaled(m.x + m.dx, scale) - x, dh = scaled(m.y + m.dy, scale) - y;
+        x += left;
+        y += axis;
         if (m.code < 0) {
-          stroke(x, y, m.dx, m.dy, palette[3]);
+          stroke(x, y, dw, dh, ink);
           return;
         }
+        dw = larger(1, dw);
+        dh = larger(1, dh);
+        if (x >= screen - 8 || y >= last || x + dw <= 8 || y + dh <= first)
+          return;
         const unsigned char * g = face_bitmap + face_offsets[m.code];
         int w = g[1], h = g[2];
-        if (x >= screen || y >= last || x + w <= 0 || y + h <= first)
-          return;
-        // Expand at most one visible glyph. Block masks omit transparent
-        // runs without losing any antialiasing coverage or allocating a cache.
-        unsigned char bytes[glyph_bytes];
+        int start = larger(0, 8 - x), stop = smaller(dw, screen - 8 - x);
+        unsigned char * save = 0;
+        if (capacity > 0 && (w != dw || h != dh)) {
+          unsigned off = offsets[m.code];
+          if (off && cache[off] == dw && cache[off + 1] == dh) {
+            for (int j = larger(0, first - y); j < dh && y + j < last; ++j) {
+              const unsigned char * src = cache + off + 2 + j * dw;
+              unsigned short * p = vram + (y + j) * screen + x + start;
+              for (int i = start; i < stop; ++i, ++p)
+                if (src[i])
+                  *p = palette[src[i]];
+            }
+            return;
+          }
+          if (!start && stop == dw && y >= first && y + dh <= last &&
+              next + 2 + dw * dh <= capacity) {
+            offsets[m.code] = next;
+            cache[next++] = dw;
+            cache[next++] = dh;
+            save = cache + next;
+            next += dw * dh;
+          }
+        }
+        // Expand only this visible glyph. The scratch space is independent
+        // of the zoom factor and never holds a scaled screen or formula.
+        unsigned char pixels[4 * glyph_bytes];
         int count = (w * h + 3) >> 2;
         if (count > glyph_bytes)
           return;
@@ -136,14 +195,48 @@ namespace giac {
         for (int i = 0; i < count;) {
           unsigned mask = *src++;
           int end = smaller(count, i + 8);
-          for (; i < end; ++i, mask >>= 1)
-            bytes[i] = mask & 1 ? *src++ : 0;
+          for (; i < end; ++i, mask >>= 1) {
+            unsigned bits = mask & 1 ? *src++ : 0;
+            pixels[4 * i] = bits & 3;
+            pixels[4 * i + 1] = (bits >> 2) & 3;
+            pixels[4 * i + 2] = (bits >> 4) & 3;
+            pixels[4 * i + 3] = bits >> 6;
+          }
         }
-        int start = larger(0, -x), stop = smaller(w, screen - x);
-        for (int j = larger(0, first - y); j < h && y + j < last; ++j) {
+        int dx = w == dw ? 256 : (w << 8) / dw, dy = h == dh ? 256 : (h << 8) / dh;
+        unsigned short source_x[glyph_width * max_scale / normal_scale];
+        bool native = dx == 256 && dy == 256;
+        if (!native) {
+          if (w > glyph_width || dw > int(sizeof(source_x) / sizeof(*source_x)))
+            return;
+          for (int i = start; i < stop; ++i)
+            source_x[i] = clamp(i * dx + dx / 2 - 128, (w - 1) << 8);
+        }
+        for (int j = larger(0, first - y); j < dh && y + j < last; ++j) {
           unsigned short * p = vram + (y + j) * screen + x + start;
-          for (int i = start, k = j * w + start; i < stop; ++i, ++k, ++p) {
-            unsigned a = (bytes[k >> 2] >> ((k & 3) * 2)) & 3;
+          if (native) {
+            for (int i = start; i < stop; ++i, ++p) {
+              unsigned a = pixels[j * w + i];
+              if (a)
+                *p = palette[a * 5];
+            }
+            continue;
+          }
+          // Interpolate vertically once per source column. The extra
+          // sample duplicates the edge when the horizontal weight is zero.
+          int sy = clamp(j * dy + dy / 2 - 128, (h - 1) << 8), v = sy & 255;
+          const unsigned char * top_row = pixels + (sy >> 8) * w;
+          const unsigned char * bottom_row = top_row + (v ? w : 0);
+          unsigned short row[glyph_width + 1];
+          for (int k = 0; k < w; ++k)
+            row[k] = (top_row[k] << 8) + (bottom_row[k] - top_row[k]) * v;
+          row[w] = row[w - 1];
+          for (int i = start; i < stop; ++i, ++p) {
+            int sx = source_x[i], l = sx >> 8;
+            int value = (row[l] << 8) + (row[l + 1] - row[l]) * (sx & 255);
+            unsigned a = (value * 5 + 32768) >> 16;
+            if (save)
+              *save++ = a;
             if (a)
               *p = palette[a];
           }
@@ -154,11 +247,16 @@ namespace giac {
     struct formula {
       mark * ops;
       int used, depth, visited;
-      bool failed;
+      bool failed, teaching;
       const context * ctx;
 
-      formula(mark * buffer, GIAC_CONTEXT)
-          : ops(buffer), used(0), depth(0), visited(0), failed(false), ctx(contextptr) {}
+      formula(mark * buffer, bool steps, GIAC_CONTEXT)
+          : ops(buffer), used(0), depth(0), visited(0), failed(false), teaching(steps),
+            ctx(contextptr) {}
+      void clear() {
+        used = visited = 0;
+        failed = false;
+      }
       box stop() {
         failed = true;
         return box(used);
@@ -197,15 +295,16 @@ namespace giac {
         box a(used);
         if (index < 0 || index >= face_size)
           return stop();
-        index += large ? face_size : 0;
         const unsigned char * g = face_bitmap + face_offsets[index];
-        int rise = g[3] - 32;
+        int factor = large ? normal_scale : 192;
+        int rise = scaled(g[3] - 32, factor);
+        int w = scaled(g[1], factor), h = scaled(g[2], factor);
+        a.w = scaled(g[0], factor);
         if (g[1])
-          push((g[0] - g[1]) / 2, -rise, index);
+          push((a.w - w) / 2, -rise, index, w, h);
         a.end = used;
-        a.w = g[0];
         a.up = larger(0, rise);
-        a.down = larger(0, g[2] - rise);
+        a.down = larger(0, h - rise);
         return a;
       }
       void append(box & a, const box & b, int gap = 0, int dy = 0) {
@@ -310,23 +409,16 @@ namespace giac {
         append(base, exponent, 1, -rise);
         return base;
       }
-      box bounds(box symbol, const box & lo, const box & hi, bool integral) {
-        if (integral) {
-          int x = symbol.w + 1;
-          move(lo, x - 3, lo.up + 5);
-          move(hi, x, -hi.down - 7);
-          symbol.w = x + larger(lo.w, hi.w);
-          symbol.down = larger(symbol.down, lo.up + lo.down + 5);
-          symbol.up = larger(symbol.up, hi.up + hi.down + 7);
-        } else {
-          int w = larger(symbol.w, larger(lo.w, hi.w));
-          move(symbol, (w - symbol.w) / 2, 0);
-          move(lo, (w - lo.w) / 2, symbol.down + lo.up + 2);
-          move(hi, (w - hi.w) / 2, -symbol.up - hi.down - 2);
-          symbol.w = w;
-          symbol.up += hi.up + hi.down + 2;
-          symbol.down += lo.up + lo.down + 2;
-        }
+      // Sums and limits are centred. Integrals and evaluation brackets
+      // use side scripts anchored to the top and bottom of the operator.
+      box bounds(box symbol, const box & lo, const box & hi) {
+        int w = larger(symbol.w, larger(lo.w, hi.w));
+        move(symbol, (w - symbol.w) / 2, 0);
+        move(lo, (w - lo.w) / 2, symbol.down + lo.up + 2);
+        move(hi, (w - hi.w) / 2, -symbol.up - hi.down - 2);
+        symbol.w = w;
+        symbol.up += hi.up + hi.down + 2;
+        symbol.down += lo.up + lo.down + 2;
         symbol.end = used;
         return symbol;
       }
@@ -338,12 +430,34 @@ namespace giac {
         --depth;
         return a;
       }
+      __attribute__((section(".mathpaint"))) box side_limits(box a, const box & lower,
+                                                             const box & upper, bool integral) {
+        // The lower hook of the display integral leans to the left.
+        // Keep a small gap from the ink at each end independently.
+        int xhi = a.w + (integral ? 1 : 3);
+        int xlo = integral ? a.w / 2 + 1 : xhi;
+        int ylo = larger(lower.up + 2, a.down - 1 + (lower.up - lower.down) / 2);
+        int yhi = smaller(-upper.down - 2, -a.up + (upper.up - upper.down) / 2);
+        move(lower, xlo, ylo);
+        move(upper, xhi, yhi);
+        a.up = upper.up - yhi;
+        a.down = lower.down + ylo;
+        a.w = larger(xlo + lower.w, xhi + upper.w);
+        a.end = used;
+        return a;
+      }
+      box evaluation(const gen & body, const gen & lo, const gen & hi, bool large) {
+        box a = fence(layout(body, large), '[', large);
+        box lower = layout(lo, false);
+        box upper = layout(hi, false);
+        return side_limits(a, lower, upper, false);
+      }
       box expression(const gen & g, bool large, int precedence);
       box function(const gen & g, bool large, int precedence);
-      box sequence(const vecteur & v, bool large, bool rows);
+      box sequence(const vecteur & v, bool large);
       box matrix(const vecteur & v, bool large);
       box cases(const vecteur & v, bool large);
-      box series(const vecteur & v, bool large, bool product, bool wrap);
+      box series(const vecteur & v, bool large, bool product);
       box calculus(const unary_function_ptr & op, const vecteur & v, bool large);
     };
 
@@ -420,23 +534,12 @@ namespace giac {
       return fence(a, '[', large);
     }
 
-    box formula::sequence(const vecteur & v, bool large, bool rows) {
+    box formula::sequence(const vecteur & v, bool large) {
       box a(used);
-      int x = 0, axis = 0;
       for (unsigned i = 0; i < v.size() && !failed; ++i) {
-        box b = layout(v[i], large);
-        if (i + 1 < v.size())
-          append(b, word(",", large), 1);
-        if (rows && i && x + b.w > available - 18) {
-          x = 2;
-          axis = a.down + b.up + 8;
-        }
-        move(b, x, axis);
-        a.up = larger(a.up, b.up - axis);
-        a.down = larger(a.down, b.down + axis);
-        a.w = larger(a.w, x + b.w);
-        a.end = used;
-        x += b.w + 4;
+        if (i)
+          append(a, glyph(',' - 32, large), 1);
+        append(a, layout(v[i], large), i ? 4 : 0);
       }
       return a;
     }
@@ -459,7 +562,13 @@ namespace giac {
              !den.subtype && den.val == 2;
     }
 
-    box formula::series(const vecteur & v, bool large, bool product, bool wrap) {
+    bool trig_function(const unary_function_ptr & op) {
+      return op == at_sin || op == at_cos || op == at_tan || op == at_cot || op == at_sec ||
+             op == at_csc || op == at_sinh || op == at_cosh || op == at_tanh || op == at_sech ||
+             op == at_csch || op == at_coth;
+    }
+
+    box formula::series(const vecteur & v, bool large, bool product) {
       if (v.empty())
         return stop();
       // A trailing reciprocal is the common representation of a quotient.
@@ -469,7 +578,6 @@ namespace giac {
       if (divide)
         --count;
       box a(used);
-      int x = 0, axis = 0;
       for (unsigned i = 0; i < count && !failed; ++i) {
         const gen & t = v[i];
         box item(used);
@@ -485,10 +593,16 @@ namespace giac {
                                     !t.is_symb_of_sommet(at_neg) && !t.is_symb_of_sommet(at_pow));
             if (t.is_symb_of_sommet(at_pow)) {
               const gen & f = t._SYMBptr->feuille;
-              if (f.type == _VECT && f._VECTptr->size() == 2)
-                letter = f._VECTptr->front().type == _IDNT || half_power(f._VECTptr->back());
+              if (f.type == _VECT && f._VECTptr->size() == 2) {
+                const gen & base = f._VECTptr->front();
+                letter = base.type == _IDNT || half_power(f._VECTptr->back()) ||
+                         (base.type == _SYMB && trig_function(base._SYMBptr->sommet));
+              }
             }
-            if (!numeric || !letter)
+            if (l.type == _SYMB && t.type == _SYMB && trig_function(l._SYMBptr->sommet) &&
+                trig_function(t._SYMBptr->sommet))
+              item.w = 3;
+            else if (!numeric || !letter)
               append(item, glyph(dot_glyph, large));
           }
         }
@@ -503,16 +617,7 @@ namespace giac {
           }
         }
         append(item, term, item.w ? 2 : 0);
-        if (i && wrap && !product && x + item.w > available) {
-          x = 10;
-          axis = a.down + item.up + 7;
-        }
-        move(item, x, axis);
-        a.up = larger(a.up, item.up - axis);
-        a.down = larger(a.down, item.down + axis);
-        a.w = larger(a.w, x + item.w);
-        a.end = used;
-        x += item.w + (product ? 1 : 3);
+        append(a, item, a.w ? (product ? 1 : 3) : 0);
       }
       if (divide) {
         box b = layout(v.back()._SYMBptr->feuille, large);
@@ -521,7 +626,8 @@ namespace giac {
       return a;
     }
 
-    box formula::calculus(const unary_function_ptr & op, const vecteur & v, bool large) {
+    __attribute__((section(".mathpaint"), noinline)) box
+    formula::calculus(const unary_function_ptr & op, const vecteur & v, bool large) {
       if (op == at_derive) {
         box a = word("d", large);
         if (v.size() == 3)
@@ -540,8 +646,8 @@ namespace giac {
                             : op == at_sum ? sum_glyph
                                            : product_glyph,
                             true);
+      box lo(used), hi(used);
       if (v.size() >= 3) {
-        box lo(used);
         if (!integral) {
           append(lo, layout(v[1], false));
           append(lo, limit ? glyph(arrow_glyph, false) : sign('=', false), 1);
@@ -552,12 +658,14 @@ namespace giac {
             return stop();
           lo = power(lo, sign(v[3] == 1 ? '+' : '-', false), false);
         }
-        box hi(used);
         if (!limit && v.size() == 4)
           hi = layout(v[3], false);
-        a = bounds(a, lo, hi, integral);
+        a = integral ? side_limits(a, lo, hi, true) : bounds(a, lo, hi);
       }
-      append(a, layout(v[0], large, 3), 4);
+      // Keep the integrand on a single horizontal axis. Wide integrals
+      // pan left/right independently of the vertically separated terms.
+      box body = layout(v[0], large, 3);
+      append(a, body, 5, integral && body.up + body.down > 36 ? (body.up - body.down) / 2 : 0);
       if (integral) {
         append(a, word("d", large), 5);
         append(a, layout(v[1], large, 5), 1);
@@ -632,7 +740,7 @@ namespace giac {
       }
       if (op == at_neg) {
         a = sign('-', large);
-        append(a, layout(arg, large, 3), 1);
+        append(a, layout(arg, large, arg.is_symb_of_sommet(at_integrate) ? 0 : 3), 2);
         return precedence > 3 ? fence(a, '(', large) : a;
       }
       if (op == at_inv) {
@@ -648,7 +756,7 @@ namespace giac {
         if (!args)
           return stop();
         bool mul = op == at_prod;
-        a = series(*args, large, mul, depth == 1);
+        a = series(*args, large, mul);
         return precedence > (mul ? 3 : 2) ? fence(a, '(', large) : a;
       }
       // An inline map argument is a parameter, a placeholder and a body.
@@ -688,11 +796,15 @@ namespace giac {
           // Keep inverse functions unambiguous: only positive integer powers.
           if (right.type == _INT_ && !right.subtype && right.val >= 2 && left.type == _SYMB) {
             const unary_function_ptr & fn = left._SYMBptr->sommet;
-            if (fn == at_sin || fn == at_cos || fn == at_tan || fn == at_sinh || fn == at_cosh ||
-                fn == at_tanh || fn == at_sech) {
+            if (trig_function(fn)) {
               a = word(fn.ptr()->s, large);
               a = power(a, layout(right, false), large);
-              append(a, fence(layout(left._SYMBptr->feuille, large), '(', large), 1);
+              const gen & u = left._SYMBptr->feuille;
+              box argument = layout(u, large);
+              if (u.type == _IDNT)
+                append(a, argument, 4);
+              else
+                append(a, fence(argument, '(', large), 1);
               return precedence > 4 ? fence(a, '(', large) : a;
             }
           }
@@ -701,16 +813,19 @@ namespace giac {
           return precedence > 4 ? fence(a, '(', large) : a;
         }
         if (op == at_binary_minus) {
+          // The product term in definite integration by parts is held
+          // as subst(uv,x,b)-subst(uv,x,a). Never execute a substitution.
+          if (teaching && left.is_symb_of_sommet(at_subst) && right.is_symb_of_sommet(at_subst)) {
+            const gen &h = left._SYMBptr->feuille, &l = right._SYMBptr->feuille;
+            if (h.type == _VECT && l.type == _VECT && h._VECTptr->size() == 3 &&
+                l._VECTptr->size() == 3 && (*h._VECTptr)[1].type == _IDNT &&
+                (*h._VECTptr)[1] == (*l._VECTptr)[1] && h._VECTptr->front() == l._VECTptr->front())
+              return evaluation(h._VECTptr->front(), l._VECTptr->back(), h._VECTptr->back(), large);
+          }
           a = layout(left, large, 2);
           box minus = sign('-', large);
           append(minus, layout(right, large, 3), 3);
-          if (depth == 1 && a.w + minus.w + 3 > available) {
-            move(minus, 8, a.down + minus.up + 7);
-            a.down += minus.up + minus.down + 7;
-            a.end = used;
-            a.w = larger(a.w, minus.w + 8);
-          } else
-            append(a, minus, 3);
+          append(a, minus, 3);
           return precedence > 2 ? fence(a, '(', large) : a;
         }
         int cmp = op == at_equal              ? '=' - 32
@@ -731,7 +846,7 @@ namespace giac {
         if ((op == at_of && left.type == _IDNT) || (op == at_at && !array_start(ctx))) {
           a = layout(left, large, 5);
           box b = right.type == _VECT && right.subtype == _SEQ__VECT
-                      ? sequence(*right._VECTptr, large, false)
+                      ? sequence(*right._VECTptr, large)
                       : layout(right, large);
           append(a, fence(b, op == at_at ? '[' : '(', large), 1);
           return a;
@@ -741,6 +856,10 @@ namespace giac {
       // their original operator and do not yet have a list of result pages.
       bool integral =
           op == at_integrate || op == at_intsteps || (op == at_int && xcas_mode(ctx) != 3);
+      if (op == at_intsteps && (!args || arg.subtype != _SEQ__VECT)) {
+        a = calculus(*at_integrate, makevecteur(arg, vx_var), large);
+        return precedence >= 3 ? fence(a, '(', large) : a;
+      }
       if ((integral && (n == 2 || n == 4)) || ((op == at_sum || op == at_product) && n == 4) ||
           (op == at_limit && (n == 3 || n == 4)) ||
           (op == at_derive &&
@@ -756,9 +875,11 @@ namespace giac {
       if (!*name || !isalpha((unsigned char)*name))
         return stop();
       a = word(name, large);
-      box b =
-          args && arg.subtype == _SEQ__VECT ? sequence(*args, large, false) : layout(arg, large);
-      append(a, fence(b, '(', large), 1);
+      box b = args && arg.subtype == _SEQ__VECT ? sequence(*args, large) : layout(arg, large);
+      if (precedence <= 4 && arg.type == _IDNT && trig_function(op))
+        append(a, b, 4);
+      else
+        append(a, fence(b, '(', large), 1);
       return a;
     }
 
@@ -775,11 +896,11 @@ namespace giac {
           return matrix(v, large);
         if (g.subtype == _SET__VECT) {
           box a = word("{", large);
-          append(a, sequence(v, large, false), 2);
+          append(a, sequence(v, large), 2);
           append(a, word("}", large), 2);
           return a;
         }
-        return fence(sequence(v, large, depth == 1), g.subtype == _SEQ__VECT ? '(' : '[', large);
+        return fence(sequence(v, large), g.subtype == _SEQ__VECT ? '(' : '[', large);
       }
       if (g.type == _FRAC) {
         const gen & num = g._FRACptr->num;
@@ -878,8 +999,9 @@ namespace giac {
       return precedence > 3 && s[0] == '-' ? fence(a, '(', large) : a;
     }
 
-    const unsigned short black[] = {paper, 0xad76, 0x634d, ink};
-    box plain(formula & f, const gen & value, const char * source, bool large) {
+    const unsigned short black[] = {paper,  0xef9e, 0xdf1c, 0xce9b, 0xbe1a, 0xad76, 0x9d15, 0x8c94,
+                                    0x7c12, 0x6b90, 0x634d, 0x52eb, 0x426a, 0x31e8, 0x2167, ink};
+    box plain(formula & f, const gen & value, const char * source) {
       const string text = source ? string(source) : value.print(f.ctx);
       if (text.empty() || text.size() > max_marks)
         return f.stop();
@@ -891,16 +1013,12 @@ namespace giac {
           continue;
         if (ch == '\n') {
           x = 0;
-          y += large ? 24 : 18;
+          y += 28;
           continue;
         }
         if (ch < 32 || ch > 126)
           return f.stop();
-        box t = f.glyph(ch - 32, large);
-        if (x + t.w > available) {
-          x = 0;
-          y += large ? 24 : 18;
-        }
+        box t = f.glyph(ch - 32, true);
         f.move(t, x, y);
         a.w = larger(a.w, x + t.w);
         a.up = larger(a.up, t.up - y);
@@ -926,17 +1044,51 @@ namespace giac {
 
     // Only the result of an actual intsteps call is a lesson. A list with
     // two or three elements can also represent an ordinary vector.
-    bool lesson_result(const gen & request, const gen & result) {
+    const gen * lesson_input(const gen & request, const gen & result) {
       const gen * call = &request;
       if (request.is_symb_of_sommet(at_sto)) {
         const gen & arg = request._SYMBptr->feuille;
         if (arg.type != _VECT || arg._VECTptr->size() != 2)
-          return false;
+          return 0;
         call = &arg._VECTptr->front();
       }
-      return call->is_symb_of_sommet(at_intsteps) && result.type == _VECT &&
-             result.subtype == _LIST__VECT &&
-             (result._VECTptr->size() == 2 || result._VECTptr->size() == 3);
+      if (!call->is_symb_of_sommet(at_intsteps) || result.type != _VECT ||
+          result.subtype != _LIST__VECT ||
+          (result._VECTptr->size() != 2 && result._VECTptr->size() != 3))
+        return 0;
+      return &call->_SYMBptr->feuille;
+    }
+
+    // Only independent top-level expressions can be browsed vertically.
+    // Keep function arguments, matrix cells and an ordinary sum together.
+    __attribute__((section(".mathpaint"), noinline)) const vecteur *
+    expression_rows(const gen & g, bool labelled, bool solutions) {
+      if (g.type == _VECT) {
+        const vecteur & items = *g._VECTptr;
+        if (labelled && items.size() == 1 && items.front().type == _VECT)
+          return items.front()._VECTptr;
+        if (items.size() < 2 || items.size() > 99)
+          return 0;
+        if (!labelled && !solutions && items.front().type == _VECT && ckmatrix(g))
+          return 0;
+        if (g.subtype == 0 || g.subtype == _SEQ__VECT || g.subtype == _LIST__VECT ||
+            g.subtype == _SET__VECT || g.subtype == _VECTOR__VECT || solutions)
+          return &items;
+        return 0;
+      }
+      if (!g.is_symb_of_sommet(at_plus) && !g.is_symb_of_sommet(at_binary_minus))
+        return 0;
+      const gen & args = g._SYMBptr->feuille;
+      if (args.type != _VECT || args._VECTptr->size() < 2 || args._VECTptr->size() > 32)
+        return 0;
+      const vecteur & v = *args._VECTptr;
+      for (unsigned i = 0; i < v.size(); ++i) {
+        const gen & t = v[i].is_symb_of_sommet(at_neg) ? v[i]._SYMBptr->feuille : v[i];
+        if (!t.is_symb_of_sommet(at_integrate) && !t.is_symb_of_sommet(at_int) &&
+            !(t.is_symb_of_sommet(at_limit) && has_op(t, *at_integrate)))
+          return 0;
+      }
+      return &v;
     }
 
     // A lesson has at most 32 working lines, a primitive and a value.
@@ -948,52 +1100,107 @@ namespace giac {
       return p;
     }
 
-    bool present(formula & f, const gen & request, const gen & result, const gen * labels,
-                 bool editable, const char * source) {
-      const vecteur * lesson = !source && lesson_result(request, result) ? result._VECTptr : 0;
+    // Poll the physical soft keys only while zooming. A tap changes the
+    // scale once. A hold repeats after a short delay, without blocking EXIT.
+    __attribute__((section(".mathpaint"), noinline)) bool zoom_held(int key, int wait) {
+      unsigned char state[12] = {};
+      int code = key == KEY_CTRL_F5 ? KEY_PRGM_F5 : KEY_PRGM_F6;
+      for (;;) {
+        PRGM_GetKey_OS(state);
+        if ((state[1] & 15) * 10 + (state[2] >> 4) != code)
+          return false;
+        if (!wait--)
+          return true;
+        OS_InnerWait_ms(20);
+      }
+    }
+
+    bool present(formula & f, const gen * input, const gen & result, const gen * labels,
+                 bool editable, const char * source, bool solutions) {
+      const vecteur * lesson = input ? result._VECTptr : 0;
+      const bool definite = lesson && lesson->size() == 3;
       const vecteur * work = 0;
       if (lesson && lesson->front().type == _VECT && lesson->front().subtype == _LIST__VECT &&
           !lesson->front()._VECTptr->empty() && lesson->front()._VECTptr->size() <= 32)
         work = lesson->front()._VECTptr;
       int extra = work ? int(work->size()) - 1 : 0;
       int pages = lesson ? int(lesson->size()) + extra : 1;
-      int page = 0, mode = 0, x = 0, y = 0;
+      // A held endpoint difference closes the working list. Show it
+      // after the primitive while retaining the three public result slots.
+      bool endpoints = definite && work && work->back().is_symb_of_sommet(at_binary_minus);
+      const vecteur * limits =
+          definite && input->type == _VECT && input->_VECTptr->size() == 4 ? input->_VECTptr : 0;
+      if (limits && (is_inf((*limits)[2]) || is_inf((*limits)[3]) || is_inf(lesson->back()) ||
+                     is_undef(lesson->back()) || lesson->back().is_symb_of_sommet(at_when) ||
+                     has_op(lesson->front(), *at_limit) || has_op((*lesson)[1], *at_integrate)))
+        limits = 0;
+      int page = 0, row = 0, zoom = 0, x = 0, y = 0, repeat = 0, delay = 0;
+      const vecteur * rows = 0;
+      int joined_width = 0;
       bool raw = false, fallback = false, rebuild = true;
       char menu[48];
       box layout;
-      surface s = {(unsigned short *)GetVRAMAddress(), top, LCD_HEIGHT_PX};
+      surface s = {(unsigned short *)GetVRAMAddress(), top, LCD_HEIGHT_PX, normal_scale};
       if (!s.vram)
         return false;
       for (;;) {
-        int index = larger(0, page - extra);
-        const gen & item = !lesson ? result : work && !index ? (*work)[page] : (*lesson)[index];
+        int pos = page;
+        if (endpoints && (page == extra || page == extra + 1))
+          pos = page == extra ? extra + 1 : extra;
+        int index = larger(0, pos - extra);
+        const gen & item = !lesson ? result : work && !index ? (*work)[pos] : (*lesson)[index];
         if (rebuild) {
           fallback = false;
-          f.failed = false;
-          f.used = f.visited = 0;
-          bool big = mode >= 0;
-          const gen & shown = labels ? *labels : item;
-          layout = raw ? plain(f, item, source, big) : f.layout(shown, big);
-          if (!raw && !mode && !f.failed &&
-              (layout.w > available || layout.up + layout.down > height)) {
-            f.used = f.visited = 0;
-            layout = f.layout(shown, false);
+          f.clear();
+          const gen & whole = labels ? *labels : item;
+          bool bracket =
+              limits &&
+              (index == 1 || (endpoints && pos < extra && item.is_symb_of_sommet(at_binary_minus)));
+          // Reuse the joined width when changing rows. Crossing the width
+          // threshold when zooming switches the navigation axes.
+          if (!joined_width || !rows) {
+            rows = raw ? 0 : expression_rows(whole, labels, solutions);
+            layout = raw       ? plain(f, item, source)
+                     : bracket ? f.evaluation(whole, (*limits)[2], (*limits)[3], true)
+                               : f.layout(whole, true);
+            joined_width = rows ? (f.failed ? max_coord : layout.w) : 0;
+            if (scaled(joined_width, zoom ? zoom : normal_scale) <= available)
+              rows = 0;
+          }
+          if (rows) {
+            f.clear();
+            const gen & part = (*rows)[row];
+            bool subtract = whole.is_symb_of_sommet(at_binary_minus);
+            if (whole.type == _SYMB && row && (subtract || !part.is_symb_of_sommet(at_neg))) {
+              layout = f.sign(subtract ? '-' : '+', true);
+              box operand = f.layout(part, true);
+              if (subtract && part.is_symb_of_sommet(at_neg))
+                operand = f.fence(operand, '(', true);
+              f.append(layout, operand, 4);
+            } else
+              layout = bracket ? f.evaluation(part, (*limits)[2], (*limits)[3], true)
+                               : f.layout(part, true);
           }
           if (f.failed && !raw && (lesson || source)) {
-            f.failed = false;
-            f.used = f.visited = 0;
-            layout = plain(f, item, source, false);
+            rows = 0;
+            joined_width = row = 0;
+            f.clear();
+            layout = plain(f, item, source);
             fallback = true;
           }
           if (f.failed || !layout.w)
             return false;
+          s.scale = zoom ? zoom : rows && whole.type == _SYMB ? 288 : normal_scale;
+          s.reset_cache(f.ops, f.used);
           // Native Cas50 PrintMini draws all six soft keys. The page index
           // shares the previous-page key, leaving the full canvas for math.
           strcpy(menu, pages > 1 ? "<      | Next |" : " Auto  | Copy |");
-          if (pages > 1) {
-            char * p = page_number(menu + 2, page + 1);
+          if (pages > 1 || rows) {
+            if (pages == 1)
+              memset(menu, ' ', 7);
+            char * p = pages > 1 ? page_number(menu + 2, page + 1) : page_number(menu + 1, row + 1);
             *p++ = '/';
-            page_number(p, pages);
+            page_number(p, pages > 1 ? pages : int(rows->size()));
           }
           strcat(menu, editable ? " Edit  |" : "       |");
           strcat(menu, (raw || fallback) ? " Math |" : " Text |");
@@ -1001,27 +1208,40 @@ namespace giac {
           x = y = 0;
           rebuild = false;
         }
-        int h = layout.up + layout.down;
-        x = clamp(x, layout.w - available);
+        int width = scaled(layout.w, s.scale);
+        int h = scaled(layout.up + layout.down, s.scale);
+        x = clamp(x, width - available);
         y = clamp(y, h - height);
         s.band(top, LCD_HEIGHT_PX - top, paper);
         s.first = content_top;
         s.last = content_bottom;
-        int left = 8 + larger(0, (available - layout.w) / 2) - x;
-        int axis = content_top + layout.up + larger(0, (height - h) / 2) - y;
+        int left = 8 + larger(0, (available - width) / 2) - x;
+        int axis = content_top + scaled(layout.up, s.scale) + larger(0, (height - h) / 2) - y;
         for (int i = 0; i < layout.end; ++i)
           s.paint(f.ops[i], left, axis, black);
         s.first = top;
         s.last = LCD_HEIGHT_PX;
-        scrollbar(s, x, layout.w, available, false);
-        scrollbar(s, y, h, height, true);
+        scrollbar(s, x, width, available, false);
+        int stride = larger(h, height);
+        scrollbar(s, row * stride + y, rows ? int(rows->size()) * stride : h, height, true);
         int key = 0;
         casiostatus(0, 0, 0, 0);
+        if (repeat && zoom_held(repeat, 0)) {
+          casiostatus(menu, menu, menu, equation_menu_bg);
+          DisplayStatusArea();
+          Bdisp_PutDisp_DD();
+          if (zoom_held(repeat, delay))
+            key = repeat;
+        }
         // A held G key repeats while the input preview is already visible.
-        do {
-          if (in_ckgetkey(&key, 1, menu, menu, menu, equation_menu_bg) < 0)
-            return true;
-        } while (source && key == KEY_CHAR_FRAC);
+        delay = key ? 2 : 11;
+        repeat = 0;
+        if (!key) {
+          do {
+            if (in_ckgetkey(&key, 1, menu, menu, menu, equation_menu_bg) < 0)
+              return true;
+          } while (source && key == KEY_CHAR_FRAC);
+        }
         if (key == KEY_CTRL_EXIT || key == KEY_CTRL_AC)
           return true;
         if (key == KEY_CTRL_EXE) {
@@ -1037,18 +1257,31 @@ namespace giac {
         }
         if (key == KEY_CTRL_F4) {
           raw = !(raw || fallback);
+          joined_width = row = 0;
           rebuild = true;
         }
-        if (key == KEY_CTRL_F5 || key == KEY_CHAR_MINUS) {
-          mode = -1;
-          rebuild = true;
+        bool out = key == KEY_CTRL_F5 || key == KEY_CHAR_MINUS;
+        if (out || key == KEY_CTRL_F6 || key == KEY_CHAR_PLUS) {
+          zoom = larger(min_scale, smaller(max_scale, s.scale + (out ? -zoom_step : zoom_step)));
+          if (zoom != s.scale) {
+            // When already panned, keep the centre of the viewport in place.
+            if (x)
+              x = (x + available / 2) * zoom / s.scale - available / 2;
+            if (y)
+              y = (y + height / 2) * zoom / s.scale - height / 2;
+            s.scale = zoom;
+            s.reset_cache(f.ops, f.used);
+            if (joined_width && (scaled(joined_width, zoom) > available) != bool(rows)) {
+              joined_width = row = 0;
+              rebuild = true;
+            }
+            if (key == KEY_CTRL_F5 || key == KEY_CTRL_F6)
+              repeat = key;
+          }
         }
-        if (key == KEY_CTRL_F6 || key == KEY_CHAR_PLUS) {
-          mode = 1;
-          rebuild = true;
-        }
-        if (pages == 1 && key == KEY_CTRL_F1) {
-          mode = 0;
+        if ((pages == 1 && key == KEY_CTRL_F1) || key == '0') {
+          zoom = 0;
+          joined_width = row = 0;
           raw = false;
           rebuild = true;
         }
@@ -1059,11 +1292,21 @@ namespace giac {
         if (key == KEY_SHIFT_LEFT)
           x = 0;
         if (key == KEY_SHIFT_RIGHT)
-          x = layout.w;
-        if (key == KEY_CTRL_UP)
-          y -= 36;
-        if (key == KEY_CTRL_DOWN)
-          y += 36;
+          x = width;
+        if (key == KEY_CTRL_UP) {
+          if (rows && !y && row) {
+            --row;
+            rebuild = true;
+          } else
+            y -= 36;
+        }
+        if (key == KEY_CTRL_DOWN) {
+          if (rows && y + height >= h && row + 1 < int(rows->size())) {
+            ++row;
+            rebuild = true;
+          } else
+            y += 36;
+        }
         if (pages > 1) {
           int next = page;
           if (key == KEY_CTRL_F1 || key == KEY_CTRL_PAGEUP)
@@ -1072,6 +1315,7 @@ namespace giac {
             next = (page + 1) % pages;
           if (next != page) {
             page = next;
+            joined_width = row = 0;
             rebuild = true;
           }
         } else {
@@ -1086,13 +1330,15 @@ namespace giac {
 
   bool math_view(const gen & request, const gen & result, GIAC_CONTEXT, const gen * labels,
                  bool editable, const char * source) {
-    if (!editable && !source && !lesson_result(request, result))
+    const gen * input = source ? 0 : lesson_input(request, result);
+    if (!editable && !source && !input)
       return false;
     mark * items = (mark *)malloc(max_marks * sizeof(mark));
     if (!items)
       return false;
-    formula f(items, contextptr);
-    bool handled = present(f, request, result, labels, editable, source);
+    formula f(items, input != 0, contextptr);
+    bool handled =
+        present(f, input, result, labels, editable, source, request.is_symb_of_sommet(at_solve));
     free(items);
     return handled;
   }

@@ -69,7 +69,7 @@ bool inverse_change(lesson & s, const factored & f, unsigned j, const polynomial
     gen product = school_scale(factor, gen(symb_pow(f.base[j], plus_one_half)) * change);
     s.F = product - school_scale(factor, u);
     if (s.teaching)
-      s.first = product - unevaluated_integral(factor * a, s.x);
+      s.first = s.by_parts(product, factor * a);
   } else {
     s.F = school_scale(factor / 2, pow(change, 2, contextptr));
     if (s.teaching && !s.definite) {
@@ -345,7 +345,7 @@ bool double_wave_change(lesson & s, const factored & f, GIAC_CONTEXT) {
     gen num = school_scale(k, symb_sin(angle) * symb_cos(angle));
     gen e = n < 0 ? num / present_power(Q, -n, false, contextptr)
                   : num * present_power(Q, n, false, contextptr);
-    s.first._VECTptr->insert(s.first._VECTptr->begin(), unevaluated_integral(e, s.x));
+    s.first._VECTptr->insert(s.first._VECTptr->begin(), s.held(e));
   }
   return true;
 }
