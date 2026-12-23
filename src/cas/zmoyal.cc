@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++ -DHAVE_CONFIG_H -m32 -I. -I.. -DIN_GIAC -DGIAC_GENERIC_CONSTANTS  -g -c -fno-strict-aliasing moyal.cc" -*-
 #include "giacPCH.h"
+#include "hyper.h"
 /*
  *  Copyright (C) 2000,2014 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
  *
@@ -271,6 +272,8 @@ namespace giac {
   gen _UTPN(const gen & args, GIAC_CONTEXT) {
     if (args.type == _STRNG && args.subtype == -1)
       return args;
+    if (args.type == _DOUBLE_)
+      return .5 * ::erfc(args._DOUBLE_val * .7071067811865475244);
     if (args.type != _VECT)
       return erfc(args / plus_sqrt2, contextptr) / 2;
     vecteur & v = *args._VECTptr;
@@ -487,25 +490,10 @@ namespace giac {
   // proba that X<x for X following a normal distrib of mean mean and dev dev
   // arg = vector [mean,dev,x] or x alone (mean=0, dev=1)
   static gen normal_cdf(const gen & g, GIAC_CONTEXT) {
-    if (g.type == _DOUBLE_) {
-      double x = -g._DOUBLE_val * std::sqrt(2.0) / 2;
-#if 1
-      if (x > 0) {
-        // erf is odd, (erf(sqrt(2)/2*g)+1)/2=(1-erf(x))/2=erfc(x)/2
-        return .5 * erfc(x, contextptr);
-      }
-#else
-    if (x > 5) {
-      double p = .3275911, a1 = .254829592, a2 = -.284496736, a3 = 1.421413741, a4 = -1.453152027,
-             a5 = 1.061405429;
-      double t = 1.0 / (1 + p * x);
-      return .5 * std::exp(-x * x) * t * (a1 + t * (a2 + t * (a3 + t * (a4 + t * a5))));
-      //double p=0.47047,a1=.3480242,a2=-0.0958798,a3=.7478556;
-      //double t=1.0/(1+p*x);
-      //return .5*std::exp(-x*x)*t*(a1+t*(a2+t*a3));
-    }
-#endif
-    }
+    // The target already links libm's complementary error function.
+    // Evaluate the lower tail directly, without subtracting from one.
+    if (g.type == _DOUBLE_)
+      return .5 * ::erfc(-g._DOUBLE_val * .7071067811865475244);
     return rdiv(erf(ratnormal(plus_sqrt2_2 * g, contextptr), contextptr) + plus_one, 2, contextptr);
   }
   gen _normal_cdf(const gen & g, GIAC_CONTEXT) {
@@ -521,6 +509,9 @@ namespace giac {
       s += 2;
       // return normal_cdf(v[1],contextptr)-normal_cdf(v[0],contextptr);
     }
+    if ((s == 3 || s == 4) && (v[1].type == _DOUBLE_ || school_number(v[1])) &&
+        !is_strictly_positive(v[1], contextptr))
+      return gensizeerr(contextptr);
     if (s == 3)
       return normal_cdf((v[2] - v[0]) / v[1], contextptr);
     if (s == 4) {
@@ -554,6 +545,29 @@ namespace giac {
     return t;
   }
   static gen utpn_inverse(double y, GIAC_CONTEXT) {
+    // Work in the smaller tail. Halley's correction uses the normal density
+    // directly, avoiding repeated symbolic differentiation and substitution.
+    if (y == .5)
+      return gen(0.0);
+    double q = y < .5 ? y : 1 - y;
+    if (q >= 1e-300 && q < .5) {
+      double z = utpn_initial_guess(q);
+      for (int i = 0; i < 5 && !ctrl_c && !interrupted; ++i) {
+        double error = .5 * ::erfc(z * .7071067811865475244) - q;
+        if (fabs(error) <= 5e-14 * q)
+          return gen(y > .5 ? -z : z);
+        double density = .398942280401432678 * std::exp(-.5 * z * z);
+        double correction = density - .5 * z * error;
+        if (!(correction > 0))
+          break;
+        double next = z + error / correction;
+        if (next == z)
+          return gen(y > .5 ? -z : z);
+        z = next;
+      }
+    }
+    if (ctrl_c || interrupted)
+      return undef;
     identificateur x(" x");
     return newton(erf(x / std::sqrt(2.0), contextptr) + 2 * y - 1, x, utpn_initial_guess(y),
                   NEWTON_DEFAULT_ITERATION, 1e-5, 1e-12, true, 1, 0, 1, 0, .5, contextptr);
@@ -568,7 +582,8 @@ namespace giac {
       return minus_inf;
     if (g._DOUBLE_val == 1)
       return plus_inf;
-    return utpn_inverse(1 - g._DOUBLE_val, contextptr);
+    return g._DOUBLE_val < .5 ? -utpn_inverse(g._DOUBLE_val, contextptr)
+                              : utpn_inverse(1 - g._DOUBLE_val, contextptr);
     // identificateur x(" x");
     // plus_sqrt2*newton(erf(x)+1-2*g,x,0);
   }
@@ -584,7 +599,8 @@ namespace giac {
       v = makevecteur(0, 1, v[0], v[1]);
       s = 4;
     }
-    if (s < 3)
+    if (s < 3 || s > 4 ||
+        ((v[1].type == _DOUBLE_ || school_number(v[1])) && !is_strictly_positive(v[1], contextptr)))
       return gensizeerr(contextptr);
     if (s == 4 && v.back() == at_centre)
       v[2] = (1 - v[2]) / 2;
@@ -1387,7 +1403,7 @@ namespace giac {
   static double FCS(double fac, double term, int j, double res) {
     for (;;) {
       j -= 2;
-      if (j <= 1)
+      if (j <= 1 || (j > 300 && (j & 63) < 2 && (ctrl_c || interrupted)))
         return res;
       res = ((j - 1) * fac * res) / j + term;
     }
@@ -1411,10 +1427,14 @@ namespace giac {
   }
   static double TTS(int dof, int j, double term, double res, double cs2) {
     for (;;) {
+      if (j > INT32_MAX - 2 || ((j & 63) == 0 && (ctrl_c || interrupted)))
+        return -1;
       j += 2;
       term = (term * cs2 * (j - 1)) / j;
       double ores = res;
-      res = res + term / (dof + j);
+      res = res + term / (double(dof) + j);
+      if (!(res >= 0))
+        return -1;
       if (ores == res)
         return res;
     }
@@ -1431,7 +1451,7 @@ namespace giac {
     if (n.type != _INT_ || x1.type != _DOUBLE_)
       return symbolic(at_UTPT, makesequence(n, x0));
     int dof = n.val;
-    if (dof <= 0)
+    if (dof <= 0 || dof > INT32_MAX - 2)
       return gendimerr(contextptr);
     double x = x1._DOUBLE_val, x2 = x * x, y2 = x2 / dof;
     if (0 && dof >= 100) {
@@ -1451,6 +1471,8 @@ namespace giac {
         res = 0;
       else
         res = FCS(cs2, y, dof, y);
+      if (ctrl_c || interrupted)
+        return undef;
       if (dof % 2)
         res = 2 / M_PI * (std::atan(y) + cs2 * res);
       else
@@ -1461,7 +1483,11 @@ namespace giac {
         return (1 + res) / 2;
     } else {
       double res = TTS(dof, 0, dof, 1, cs2);
+      if (!(res >= 0))
+        return undef;
       res = FCS(cs2, 0, dof + 2, res);
+      if (ctrl_c || interrupted)
+        return undef;
       if (dof % 2)
         res = 2 / M_PI * std::sqrt(cs2) * res;
       res /= 2;
@@ -1485,14 +1511,18 @@ namespace giac {
   static define_unary_function_eval(__UTPT, &_UTPT, _UTPT_s);
   define_unary_function_ptr5(at_UTPT, alias_at_UTPT, &__UTPT, 0, true);
 
+  static double normal_seed(double y, GIAC_CONTEXT) {
+    gen z = utpn_inverse(y, contextptr);
+    return z.type == _DOUBLE_ ? z._DOUBLE_val : 0;
+  }
+
   // 26.7.5 in Abramowitz & Stegun
   static double utpt_initial_guess(int n, double y, GIAC_CONTEXT) {
-    // double xp=utpn_initial_guess(y);
-    double xp = utpn_inverse(y, contextptr)._DOUBLE_val;
+    double xp = normal_seed(y, contextptr);
     double xp2 = xp * xp;
     double g1xp = xp * (xp2 + 1) / 4;
     double g2xp = ((5 * xp2 + 16) * xp2 + 3) * xp / 96;
-    xp = xp + g1xp / n + g2xp / (n * n);
+    xp = xp + g1xp / n + g2xp / (double(n) * n);
     return xp;
   }
 
@@ -1501,7 +1531,8 @@ namespace giac {
     gen X2 = evalf_double(x2, 1, contextptr);
     gen X1 = evalf_double(x1, 1, contextptr);
     gen dof(dof0);
-    if (!is_integral(dof) || dof.val < 1 || X1.type != _DOUBLE_ || X2.type != _DOUBLE_) {
+    if (!is_integral(dof) || dof.type != _INT_ || dof.val < 1 || X1.type != _DOUBLE_ ||
+        X2.type != _DOUBLE_) {
       if (!is_inf(X1) && !is_inf(X2))
         return symbolic(at_student_cdf, gen(makevecteur(dof0, x1, x2), _SEQ__VECT));
     }
@@ -1528,28 +1559,133 @@ namespace giac {
   static define_unary_function_eval(__studentd_cdf, &_student_cdf, _studentd_cdf_s);
   define_unary_function_ptr5(at_studentd_cdf, alias_at_studentd_cdf, &__studentd_cdf, 0, true);
 
+  // Refine the existing analytic estimates with a bounded secant iteration.
+  // Accept a solution only if the directly measured tail residual is small.
+  // The general solver remains available for extreme tails or a poor seed.
+  enum tail_family { student_tail, chi_tail, fisher_tail };
+  // Chi-square(1) is the square of a standard normal and F(1,n) the
+  // square of a Student variate. In a small symmetric interval around zero,
+  // evaluating 1-2*tail(x) loses significant digits on the calculator.
+  // Integrate the density's even series directly and invert its central mass.
+  static bool central_square(int n, double p, gen & result) {
+    if (!(p > 0 && p <= .01))
+      return false;
+    double c = .39894228040143267794;
+    if (n) {
+      c = n % 2 ? 1 / M_PI : .5;
+      for (int j = n % 2 ? 1 : 2; j < n; j += 2)
+        c *= (j + 1.) / j;
+      c /= std::sqrt(double(n));
+    }
+    double z = p / (2 * c), x = z;
+    for (int k = 0; k < 6; ++k) {
+      double term = 1, sum = 1;
+      for (int j = 1; j <= 6; ++j) {
+        term *= -x * x / (2 * j);
+        if (n)
+          term *= (n + 2. * j - 1) / n;
+        sum += term / (2 * j + 1);
+      }
+      if (fabs(x * sum - z) <= 2e-15 * z) {
+        result = x * x;
+        return true;
+      }
+      x = z / sum;
+    }
+    return false;
+  }
+
+  // Lower regularized gamma at shape n/2 and argument x/2. All terms
+  // are positive. Below the mean this avoids subtracting an upper tail
+  // very close to one, notably for small odd numbers of degrees of freedom.
+  static bool chi_lower(int n, double x, double & probability) {
+    if (n < 1 || n > 300 || !(x > 0 && x <= n))
+      return false;
+    double factor = std::exp(-x / 2);
+    if (n % 2)
+      factor *= std::sqrt(2 * x / M_PI);
+    for (int j = n % 2 + 2; j <= n; j += 2)
+      factor *= x / j;
+    double term = 1, sum = 1;
+    for (int j = n + 2; j <= n + 256; j += 2) {
+      term *= x / j;
+      sum += term;
+      if (term <= 1e-16 * sum) {
+        probability = factor * sum;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool refine_tail(tail_family family, const gen & m, const gen & n, double p, double start,
+                          gen & result, GIAC_CONTEXT) {
+    if (!(p >= 1e-7 && p <= 1 - 1e-7) || m.type != _INT_ || m.val < 1 || m.val > 300 ||
+        (family == fisher_tail && (n.type != _INT_ || n.val < 1 || n.val > 300)))
+      return false;
+    double goal = 1 - p, x = start, oldx = 0, oldf = 0;
+    // The cube-root estimate can cross zero in the lower tail. The CDF
+    // there grows as x^(m/2), which supplies a positive starting scale.
+    if (family == chi_tail && x <= 0)
+      x = m.val * std::pow(p, 2. / m.val);
+    for (unsigned i = 0; i < 12 && !ctrl_c && !interrupted; ++i) {
+      if (!(fabs(x) < 10000) || (family != student_tail && x <= 0))
+        return false;
+      double residual, lower;
+      if (family == chi_tail && p < .5 && chi_lower(m.val, x, lower))
+        residual = p - lower;
+      else {
+        gen val = family == student_tail ? UTPT(m, x, contextptr)
+                  : family == chi_tail   ? UTPC(m, x, contextptr)
+                                         : UTPF(m, n, x, contextptr);
+        if (val.type != _DOUBLE_ || !(val._DOUBLE_val >= 0 && val._DOUBLE_val <= 1))
+          return false;
+        residual = val._DOUBLE_val - goal;
+      }
+      if (fabs(residual) <= 2e-15 + 1e-13 * (p < goal ? p : goal)) {
+        result = x;
+        return true;
+      }
+      if (i && residual == oldf)
+        return false;
+      double next = i ? x - residual * (x - oldx) / (residual - oldf)
+                      : x + (residual < 0 ? -.001 : .001) * (fabs(x) + .01);
+      oldf = residual;
+      oldx = x;
+      x = next;
+    }
+    return false;
+  }
+
   gen student_icdf(const gen & m0, const gen & t_orig, GIAC_CONTEXT) {
     gen t = evalf_double(t_orig, 1, contextptr);
     gen m(m0);
-    if (!is_integral(m) || m.val < 1 || t.type != _DOUBLE_ || t._DOUBLE_val < 0 ||
-        t._DOUBLE_val > 1)
+    if (!is_integral(m) || t.type != _DOUBLE_)
       return symbolic(at_student_icdf, makesequence(m, t));
+    if (m.type != _INT_ || m.val < 1 || t._DOUBLE_val < 0 || t._DOUBLE_val > 1)
+      return gensizeerr(contextptr);
     if (t._DOUBLE_val == 0)
-      return zero;
+      return minus_inf;
     if (t._DOUBLE_val == 1)
       return plus_inf;
     double y = t._DOUBLE_val;
-    double x0 = utpt_initial_guess(m.val, 1 - y, contextptr);
-    // return x0;
-    // FIXME: use an iterative method to improve the initial guess
+    if (y == .5)
+      return zero;
+    if (m.val == 1)
+      return gen((y < .5 ? -1. : 1.) / std::tan(M_PI * (y < .5 ? y : 1 - y)));
+    if (m.val == 2)
+      return (2 * y - 1) / std::sqrt(2 * y * (1 - y));
+    double x0 = y < .5 ? -utpt_initial_guess(m.val, y, contextptr)
+                       : utpt_initial_guess(m.val, 1 - y, contextptr);
+    if (ctrl_c || interrupted)
+      return undef;
+    gen direct;
+    if (refine_tail(student_tail, m, zero, y, x0, direct, contextptr))
+      return direct;
     identificateur x(" x");
     gen res = newton(_student_cdf(makesequence(m, x), contextptr) - y, x, x0,
                      NEWTON_DEFAULT_ITERATION, 1e-5, 1e-12, true, 1, 0, 1, 0, .5, contextptr);
-    if (!is_undef(res))
-      return res;
-    // for example student_icdf(100,0.95)
-    *logptr(contextptr) << "Low accuracy" << "\n";
-    return x0;
+    return res;
   }
   gen _student_icdf(const gen & g, GIAC_CONTEXT) {
     if (g.type == _STRNG && g.subtype == -1)
@@ -1637,7 +1773,7 @@ namespace giac {
     if (is_zero(x0))
       return 1;
     gen x1 = evalf_double(x0, 1, contextptr);
-    if (!is_integral(dof) || x1.type != _DOUBLE_)
+    if (!is_integral(dof) || dof.type != _INT_ || x1.type != _DOUBLE_)
       return symbolic(at_UTPC, gen(makevecteur(dof, x0), _SEQ__VECT)); // gensizeerr(contextptr);
     int n = dof.val;
     double x = x1._DOUBLE_val;
@@ -1649,20 +1785,22 @@ namespace giac {
       return gensizeerr(contextptr);
     if (n == 1)
       return 2 * _UTPN(sqrt(x, contextptr), contextptr);
-    if (n > 100) {
-    }
     double res = 1;
     if (x > 2) {
       int r = n % 2 + 2;
       res = std::exp(-x / 2);
       double term = res;
       for (; r < n; r += 2) {
+        if ((r & 63) < 2 && (ctrl_c || interrupted))
+          return undef;
         term = term * x / r;
         res += term;
       }
     } else {
       int r = n - 2;
       for (; r > 1; r -= 2) {
+        if ((r & 63) < 2 && (ctrl_c || interrupted))
+          return undef;
         res = res * x / r + 1;
       }
       res *= std::exp(-x / 2);
@@ -1688,6 +1826,10 @@ namespace giac {
   define_unary_function_ptr5(at_UTPC, alias_at_UTPC, &__UTPC, 0, true);
 
   gen chisquare_cdf(const gen & dof, const gen & x1, const gen & x2, GIAC_CONTEXT) {
+    double p;
+    if (dof.type == _INT_ && is_exactly_zero(x1) && x2.type == _DOUBLE_ &&
+        chi_lower(dof.val, x2._DOUBLE_val, p))
+      return p;
     return UTPC(dof, x1, contextptr) - UTPC(dof, x2, contextptr);
   }
   gen _chisquare_cdf(const gen & g, GIAC_CONTEXT) {
@@ -1714,12 +1856,11 @@ namespace giac {
 
   // Abramowitz & Stegun 26.4.17
   static double utpc_initial_guess(int n, double y, GIAC_CONTEXT) {
-    // double xp=utpn_initial_guess(y);
     if (n == 2)
       return -2 * std::log(y);
     if (n == 1)
       y = y / 2;
-    double xp = utpn_inverse(y, contextptr)._DOUBLE_val;
+    double xp = normal_seed(y, contextptr);
     if (n == 1)
       return xp * xp;
     double d = 2 / (9.0 * n);
@@ -1732,13 +1873,20 @@ namespace giac {
     gen m(m0);
     if (!is_integral(m) || t.type != _DOUBLE_ || t._DOUBLE_val < 0 || t._DOUBLE_val > 1)
       return gensizeerr(contextptr);
+    if (m.type != _INT_ || m.val < 1)
+      return gendimerr(contextptr);
     if (t._DOUBLE_val == 0)
       return zero;
     if (t._DOUBLE_val == 1)
       return plus_inf;
-    // return utpc_initial_guess(m.val,1-t._DOUBLE_val);
+    gen direct;
+    if (m.val == 1 && central_square(0, t._DOUBLE_val, direct))
+      return direct;
     double x0 = utpc_initial_guess(m.val, 1 - t._DOUBLE_val, contextptr);
-    // FIXME
+    if (ctrl_c || interrupted)
+      return undef;
+    if (refine_tail(chi_tail, m, zero, t._DOUBLE_val, x0, direct, contextptr))
+      return direct;
     identificateur x(" z");
     return newton(1 - UTPC(m, x, contextptr) - t, x, x0, NEWTON_DEFAULT_ITERATION, 1e-5, 1e-12,
                   true, 1, 0, 1, 0, .5, contextptr);
@@ -1835,7 +1983,8 @@ namespace giac {
   */
   gen UTPF(const gen & num, const gen & den, const gen & x0, GIAC_CONTEXT) {
     gen gndf = num, gddf = den, gx = evalf_double(x0, 1, contextptr);
-    if (!is_integral(gndf) || !is_integral(gddf) || gx.type != _DOUBLE_)
+    if (!is_integral(gndf) || !is_integral(gddf) || gndf.type != _INT_ || gddf.type != _INT_ ||
+        gx.type != _DOUBLE_)
       return symbolic(at_UTPF,
                       gen(makevecteur(num, den, x0), _SEQ__VECT)); // gensizeerr(contextptr);
     if (gx._DOUBLE_val <= 0)
@@ -1944,9 +2093,10 @@ namespace giac {
       return xp * xp;
     }
     if (den == 1) {
-      return y - 0.5;
+      double xp = utpt_initial_guess(num, (1 - y) / 2, contextptr);
+      return xp == 0 ? 1 : 1 / (xp * xp);
     }
-    double xp = utpn_inverse(y, contextptr)._DOUBLE_val;
+    double xp = normal_seed(y, contextptr);
     double lambda = (xp * xp - 3) / 6;
     double h = 2 / fabs(1.0 / (num - 1) + 1.0 / (den - 1)); // harmonic
     double w = xp * std::sqrt(h + lambda) / h -
@@ -1957,16 +2107,24 @@ namespace giac {
   gen snedecor_icdf(const gen & num0, const gen & den0, const gen & t_orig, GIAC_CONTEXT) {
     gen t = evalf_double(t_orig, 1, contextptr);
     gen num(num0), den(den0);
-    if (!is_integral(num) || !is_integral(den) || num.val < 0 || den.val < 0 ||
-        t.type != _DOUBLE_ || t._DOUBLE_val < 0 || t._DOUBLE_val > 1)
+    if (!is_integral(num) || !is_integral(den) || t.type != _DOUBLE_ || t._DOUBLE_val < 0 ||
+        t._DOUBLE_val > 1)
       return gensizeerr(contextptr);
+    if (num.type != _INT_ || den.type != _INT_ || num.val < 1 || den.val < 1 || num.val > 300 ||
+        den.val > 300)
+      return gendimerr(contextptr);
     if (t._DOUBLE_val == 0)
       return zero;
     if (t._DOUBLE_val == 1)
       return plus_inf;
-    // return utpf_initial_guess(num.val,den.val,1-t._DOUBLE_val);
+    gen direct;
+    if (num.val == 1 && central_square(den.val, t._DOUBLE_val, direct))
+      return direct;
     double x0 = utpf_initial_guess(num.val, den.val, 1 - t._DOUBLE_val, contextptr);
-    // FIXME
+    if (ctrl_c || interrupted)
+      return undef;
+    if (refine_tail(fisher_tail, num, den, t._DOUBLE_val, x0, direct, contextptr))
+      return direct;
     identificateur x(" z");
     return newton(1 - UTPF(num, den, x, contextptr) - t, x, x0, NEWTON_DEFAULT_ITERATION, 1e-5,
                   1e-12, true, 0, 1.79769313486e+308, 1, 0, .5, contextptr);

@@ -2629,6 +2629,7 @@ namespace giac {
     return !budget ? 257 : count;
   }
 #include "simplify.h"
+#include "school_forms.inc"
 
   static gen simplify_special_core(const gen & e_orig, GIAC_CONTEXT) {
     // An unresolved integral is an opaque atom, as in simplifier(). Avoid
@@ -3908,6 +3909,20 @@ namespace giac {
     if (args.is_symb_of_sommet(at_when) || args.is_symb_of_sommet(at_piecewise))
       return args;
     gen atan_addition;
+    if (args.type == _SYMB &&
+        (args.is_symb_of_sommet(at_plus) || args.is_symb_of_sommet(at_prod) ||
+         args.is_symb_of_sommet(at_pow)) &&
+        !complex_mode(contextptr) && !complex_variables(contextptr) && !approx_mode(contextptr) &&
+        !step_infolevel(contextptr) && taille(args, 97) <= 96) {
+      if (inverse_trig_quotient(args, atan_addition, contextptr) ||
+          school_hyperbolic_pair(args, atan_addition, contextptr) ||
+          scaled_double_angles(args, atan_addition, contextptr))
+        return atan_addition;
+      if (has_op(args, *at_ln) && log_monomials().read(args, atan_addition, contextptr))
+        return atan_addition;
+      if (school_collected_sum(args, atan_addition, contextptr))
+        return atan_addition;
+    }
     if (simplify_minmax_clamp(args, atan_addition, contextptr) ||
         simplify_conjugate_roots(args, atan_addition, contextptr) ||
         simplify_atan_addition(args, atan_addition, contextptr))

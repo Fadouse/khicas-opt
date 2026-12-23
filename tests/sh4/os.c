@@ -68,6 +68,10 @@ int vm_selected(const char * expected) {
   return !menu_error && !remaining && displays && *highlight && !strcmp(highlight, expected);
 }
 
+int vm_keys_consumed(void) {
+  return !remaining && displays && !menu_error;
+}
+
 static int name_matches(unsigned a, const char * file) {
   const unsigned short * name = (const unsigned short *)a;
   while (*name && *name == (unsigned char)*file) {
@@ -140,6 +144,7 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d) {
       break;
     display_buffer = 0;
     return 0;
+  case 0x0d09: // Bdisp_MMPrint, editor labels use an OS font
   case 0x021b: // PrintMiniMini
   case 0x0272:
     return 0; // Bdisp_AllClr_VRAM

@@ -1478,11 +1478,14 @@ namespace giac {
     }
     const_iterateur it = v.begin(), itend = v.end();
     if (it == itend)
-      return zero;
+      return g;
     vecteur res;
     res.reserve(itend - it);
-    gen somme(it->type == _STRNG ? string2gen("", false) : zero * (*it));
+    gen somme = *it++;
+    res.push_back(somme);
     for (; it != itend; ++it) {
+      if (ctrl_c || interrupted)
+        return gensizeerr(contextptr);
       res.push_back(somme = somme + *it);
     }
     return gen(res, g.subtype);

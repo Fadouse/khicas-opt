@@ -435,9 +435,9 @@
       ]
     },
     "layout": {
-      "build_inputs": 309,
+      "build_inputs": 315,
       "broken_links": 0,
-      "format": "Maintained C/C++ and school includes checked by clang-format, changed Python sources parsed."
+      "format": "clang-format 23.1.6 passed on all 32 edited handwritten C/C++ files. Repository-wide check still flags unchanged libregexp.c, libunicode.c, quickjs.c and quickjs.h. All 11 changed Python files parsed. Ruff passed on the six new scripts."
     },
     "test_layout": {
       "removed_test_files": 14,
@@ -472,18 +472,17 @@
       "name": "Cas50",
       "build": "Cas50 / big-endian SH4, GCC 7.3.0 on macOS",
       "checks": [
-        "Nine Cas50 display names and KHICAS50 identifier",
-        "Both embedded icon regions match the development baseline",
-        "G3A header, repeated checksum, size and payload",
-        "AC2 tag, size and content check",
-        "Rejection of emulator companion on hardware profile",
-        "Matching build source manifest and linked regions"
+        "Nine display names and one KHICAS50 identifier",
+        "Header icon regions equal to the development baseline",
+        "Header, repeated checksum, size, payload and AC2 content tag verified",
+        "Source stamp and build inputs match",
+        "Final image and companion checked against tested VM hashes"
       ],
       "regions": {
         "rom": {
-          "used": 2040464,
+          "used": 2063828,
           "capacity": 2065152,
-          "free": 24688
+          "free": 1324
         },
         "ram": {
           "used": 424616,
@@ -491,19 +490,19 @@
           "free": 17752
         },
         "r8c2": {
-          "used": 2518044,
+          "used": 2559436,
           "capacity": 2559996,
-          "free": 41952
+          "free": 560
         }
       },
       "packages": {
         "khicas50.g3a": {
-          "size": 2069140,
-          "sha256": "a4912fe4e7418326c2e5771995b33e14200b47c7b30ce4e830a3e6f7725d1606"
+          "size": 2092504,
+          "sha256": "0aa993ee071f8b9452a98ab4e9aacb339759fec33d028333a97bd758e8562fa7"
         },
         "khicas50.ac2": {
-          "size": 2518044,
-          "sha256": "2b7c6bbcb92af2902d572c962a941a3a1c5cfc6ef91a712918445f7e7fc73009"
+          "size": 2559436,
+          "sha256": "d55960ae4684da4907a51fc0750c5679062a81cf1e897d63d0d9a3bcbf61ca19"
         }
       },
       "device_test": "Pending physical CG50 installation and keyboard verification.",
@@ -523,16 +522,22 @@
           63
         ]
       },
-      "source_stamp": "31d1387138bf6b6e14cdb91cf9b528f61b7f35e3670c0bceba5d4221f607fbc9",
+      "source_stamp": "68e35aed5820d7f8cfceb77bed1d1b2c84771cf6f07b9f3b9c9ab147ab2fadb0",
       "sources": {
         "assets/khicasio.png": "fc2d66696b7b844e28bb445c02becdb6d22567c6057f3aa4c8961431bf8a0e38",
         "assets/khicasio1.png": "53b331f29c68c5fcf30e8781d2bef6ee202c389937947e98a8178e180ebf764d",
-        "build/Makefile.native": "117d61c77c8f10c3534134cb9ea1a5182936dccd28bb187264d8102d627b0fe6",
+        "build/Makefile.native": "f51e1552d29c7bc8076ef8bec26f88f9b902b61e36133041fcb5fdc48dd27d71",
         "build/stamp-part.py": "65368ad011ae2f8cc5e04ced38e766afd16fd8788234425cf5448accec1ec802",
-        "build/linker/prizm.ld": "3be552c7e1784a499b682edce66a82b90e7962a2266018455b021532e7b44afa",
-        "tools/build.py": "e419b127ac37244887ea6e7be27bc2992abbcac6eddbe64a9e31404f0c07e094"
+        "build/linker/prizm.ld": "0d6311446d14d02debd46ed1d84e4a7127a34901c0918a4d9a76735ed7569e5b",
+        "tools/build.py": "e419b127ac37244887ea6e7be27bc2992abbcac6eddbe64a9e31404f0c07e094",
+        "assets/STIX-OFL.txt": "242a676ce08515fc58af901e110589759cb426ac66ec917d37ce37d5dbf17945",
+        "build/linker/prizmemu.ld": "69c789f05cf7bb716c2895cf68b156c2375a720c733396ff784204400f4219b8",
+        "tools/math-font.py": "16d68d4a6f5f562153e4f4cc0067988be979b125cd79a72e33ae24f0709b705c",
+        "tools/package.py": "e2f1011c5164be00be3a22b5871fd8de8fd4732b3e029c7a32829b3a578274f4",
+        "tools/check-resources.py": "1dd659c6eb75d383457d9e21a454c5a4db9b29d2b96d58eca03b595feab9ed5a",
+        "tools/repository.py": "f3b149a6be2497edb20266baab26a525d07f6692db0cc003fe630f9cb207813b"
       },
-      "payload_sha256": "39af67bcf52c8172f943584cd8659ff9d1ef3335d41f062bbe5e6f9fa852f7fc",
+      "payload_sha256": "18a514f0a30fb9ec58f14be3fb303d3c7179cd5bcb96abe35ba8b1fbeee2ed83",
       "icon_source": "User-approved blue integral artwork; existing glyph reduced and panel positioned at (5,6)."
     },
     "cas50_sh4": {
@@ -540,12 +545,12 @@
       "test_double_scope": "OS key waits, display, Bfile, timers and other OS services. Actual add-in code, heap and VRAM writes. No firmware or physical key hardware.",
       "driver": {
         "vm-khicas50.bin": {
-          "size": 6044,
-          "sha256": "354e6639009ef993ca422fb3449bbad92ad48c4edf26bd75f432455d988bb504"
+          "size": 6560,
+          "sha256": "695648956694986b9f71fcc1462389eecd8b37c5636ffc7f6423a9e98be37410"
         },
         "vm-khicas50.os.bin": {
           "size": 20,
-          "sha256": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
+          "sha256": "3a18f558abd995727d666d6111ced0f294e1ed974e9ddf4751d201f70b7ee5b3"
         }
       },
       "source_sha256": {
@@ -556,24 +561,30 @@
         "tests/sh4/check_work.py": "db54386bd6c22f007ec22bc7d7c2c9938900a74ec08d266e29d3416c79880816",
         "tests/sh4/compare.py": "af430f9b2145aeb8bab83ee0e381fd8e61ad8e2c540adb56484870143443fa4c",
         "tests/sh4/compare_integrals.py": "a3410e193f9659f2797d8843e7e2a1069ffd9e8972de2f748873e25dbf02b585",
-        "tests/sh4/driver.cc": "e6db5c2c7fd3a6cd1ebd115d631cf58a2d389ccdc1fd7e91b25bb7968813d4c8",
+        "tests/sh4/display.py": "1e7722a729e7c2b9c21785cfd71cef5a1f30c2bbaeea83aefc0f86ee63409fcc",
+        "tests/sh4/driver.cc": "8f2adda460ee367c872072c13e1c0cb1c36a21f2d322a5b256366b6e884743d4",
         "tests/sh4/memory-test.c": "641b86aa68632d8c7041a87d73179d5820f3cd3325ecbe50700b4f3d42625b35",
-        "tests/sh4/os.c": "af71c8579cdb6379bdc1512b0efed582e0079ea74f6d5956f2a8e7911b4df6b6",
+        "tests/sh4/os.c": "88f4dd4cf66565bece018a64784174468d324fbe9b314db4d8ec9c86ca56fa84",
         "tests/sh4/oxford_area.tsv": "4ea67a1cd838d4f3134e8e179b67928f11af1bd906925234856045b1c4c5c933",
-        "tests/sh4/oxford_math.py": "cd92a217f2c4764685c273cd2c86dc3d189f10e90eb0dccfe1d720e239355432",
+        "tests/sh4/oxford_math.py": "e009a3955fce417d8a9b621c10cb22673516ab8b9f5f611f8fe20996fccefef8",
         "tests/sh4/oxfordaqa.html": "c35ac3e615d6fcb7a65c17e8b98e1df17960f661da7bff06ce9e1933c0614c48",
         "tests/sh4/oxfordaqa.py": "c611c032313fecf0335e005a6585c21f80f8fcfea6346299b3beb174408031b1",
         "tests/sh4/oxfordaqa.tsv": "39fdc231dffffea3c5f8b27bb05fcc17a896e5a558378d832896c55710bf5b77",
+        "tests/sh4/paper_audit.html": "42780d51c005c11ac58a2613109e8e45febabdd9ad9e7e06332a603050f5ad86",
+        "tests/sh4/paper_audit.py": "0898c8a333e4353e83cb186f3a996c3768c9570985ed45b84ec47fb2af611d88",
+        "tests/sh4/papers.tsv": "25b78976effcb78029aa9b2392024ab19ad4f2e300c656f6c3ef8bc16a5c9f6c",
         "tests/sh4/qemu-r2d-ram.patch": "340c5d7e25659fc951fe07535136fc9db03bdb40b23474e4a70fa9433f9a0e96",
         "tests/sh4/qemu-sh4-rotate.patch": "8fb502dbce2d2cd1ad2b42aec4521a50b3c1761c44eed13ca7a87b310a3547c3",
+        "tests/sh4/quantiles.py": "f1096ca54f7090e250c3da95c09df716f0ffa329bcdd6aac1a1a4d2b8bce7938",
         "tests/sh4/r2d.ld": "68595f2137be1948204b4efa4397f5a8f2cc3fbefdd58cd10560d9c126fa7062",
         "tests/sh4/run.py": "22bd4e6d9b710aad6b0df94cccf1e00a731c6e81624334b4f6e18664871d8ba6",
+        "tests/sh4/school.py": "51f73b96fb064c7ddd51c1bb1431aebe620d2a5633977fb3d7c6ef9c3a2b9c99",
         "tests/sh4/start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
         "tests/sh4/stress.py": "139a90b141b9a3e6f62b47e30005d538b6e924eda43cff4a5b3d8862ee244e60",
-        "tests/sh4/tests.py": "1ffe926d177401eb802f999f211ad9ebf502e3cb500d2c5ac50d960c2130b147"
+        "tests/sh4/tests.py": "1ffe926d177401eb802f999f211ad9ebf502e3cb500d2c5ac50d960c2130b147",
+        "tests/sh4/view_audit.py": "bc1bda9a3e1d5814dc861faf241dbdae8cc69aca9bd254bc171f9e22d5c08883"
       },
       "menu": {
-        "prior_pair": "F1 did not return from reverse border rasterization. SH4 machine code added 255. After changing the two axis steps to int, direct F1-F3 returned. The separate F1 to F2 failure was resolved by restarting the scanner.",
         "tested": [
           "12 rounds of F1, F2 and F3 using EXIT or AC",
           "Numeric selection and Shift-F1",
@@ -588,19 +599,313 @@
       "soak_evaluations": 2000,
       "native": {
         "memcpy_memmove_memset_comparisons_with_sanitizers": 789504,
-        "libbf_comparisons_per_limb_size": 127008,
-        "limb_sizes": [
-          32,
-          64
-        ],
-        "help_entries": 2079,
+        "help_entries": 2080,
         "checked_fields_per_entry": 5,
-        "usb_frame_fixtures": "passed"
+        "lexer_mappings": {
+          "debug": 935,
+          "release": 941
+        },
+        "generated_font_reproduced": true
       },
       "limits": [
-        "No host Giac installation. Host extraction dependencies were checked with target headers, not linked to the host library.",
-        "No physical device or ESP32 end-to-end run for this pair."
-      ]
+        "No host Giac installation. Four extracted translation units passed SH4 syntax checks with target headers. No host Giac linking or protected host stack run for this build.",
+        "The keyboard, timer, Bfile and status line are test implementations. No physical installation, full vendor ROM or ESP32 end-to-end run for this pair."
+      ],
+      "math": {
+        "results": 1359,
+        "quadratures": 160,
+        "rules": 266,
+        "exact_angles": 630,
+        "reductions": 128,
+        "poles": 480,
+        "cambridge_integrals": 17,
+        "cambridge_recurrences": 3,
+        "independent_algebra": {
+          "symbolic_sum_differences": 9,
+          "integer_ranges": 30,
+          "root_sets": 13,
+          "positive_root_assumption": 1,
+          "domain_and_presentation": 41,
+          "invalid_implicit_orders_or_variables": 3,
+          "open_closed_bounds": 7
+        },
+        "inverse_distributions": {
+          "precision_digits": 45,
+          "normal": 10,
+          "student": 70,
+          "chi_square": 60,
+          "F": 60,
+          "endpoints": 6,
+          "invalid_arguments": 5
+        },
+        "oxford_integrals": {
+          "sessions": 15,
+          "first": "2018-06",
+          "last": "2026-06",
+          "pure": 184,
+          "applied": 96,
+          "unconditional": 274,
+          "separate_assumption_checks": 6,
+          "derivative_samples": 280,
+          "first_steps": 120,
+          "substitution_checks": 25,
+          "numerical_strips": 19,
+          "matching_forms": 255,
+          "baseline_matching_forms": 253,
+          "scope": "Numeric and derivative probes are finite checks. Conditional results are separate from the default score. The paper steps below overlap and are not added."
+        }
+      },
+      "paper_audit": {
+        "scope": "Identified calculations from 10 OxfordAQA 2026-01 papers and 10 Cambridge 2024-06 9709/9231 papers ending in 1. Excludes grading derivations, diagrams and written responses. Some references are intermediate values.",
+        "questions": 189,
+        "units": 20,
+        "assessment": {
+          "measured": 479,
+          "written": 40,
+          "paired": 465,
+          "old": {
+            "ticks": 11256674,
+            "parse": 719005,
+            "allocations": 494202,
+            "checks": {
+              "精确相符": 354,
+              "舍入相符": 106,
+              "未求出": 13,
+              "导数相符": 5,
+              "中止或报错": 1
+            },
+            "passed": 465,
+            "form": {
+              "同形": 260,
+              "异形": 95,
+              "条件式": 4,
+              "按精度": 106,
+              "—": 14
+            }
+          },
+          "new": {
+            "ticks": 3975570,
+            "parse": 719454,
+            "allocations": 164282,
+            "checks": {
+              "精确相符": 358,
+              "舍入相符": 115,
+              "导数相符": 5,
+              "区间内": 1
+            },
+            "passed": 479,
+            "form": {
+              "同形": 290,
+              "异形": 71,
+              "按精度": 116,
+              "条件式": 2
+            }
+          },
+          "faster": 322
+        },
+        "by_board": {
+          "OxfordAQA": {
+            "measured": 283,
+            "written": 22,
+            "paired": 281,
+            "old": {
+              "ticks": 6757161,
+              "parse": 420348,
+              "allocations": 292430,
+              "checks": {
+                "精确相符": 213,
+                "舍入相符": 66,
+                "未求出": 1,
+                "导数相符": 2,
+                "中止或报错": 1
+              },
+              "passed": 281,
+              "form": {
+                "同形": 155,
+                "异形": 57,
+                "条件式": 3,
+                "按精度": 66,
+                "—": 2
+              }
+            },
+            "new": {
+              "ticks": 2399554,
+              "parse": 420638,
+              "allocations": 96738,
+              "checks": {
+                "精确相符": 215,
+                "舍入相符": 66,
+                "导数相符": 2
+              },
+              "passed": 283,
+              "form": {
+                "同形": 174,
+                "异形": 43,
+                "按精度": 66
+              }
+            },
+            "faster": 190
+          },
+          "Cambridge": {
+            "measured": 196,
+            "written": 18,
+            "paired": 184,
+            "old": {
+              "ticks": 4499513,
+              "parse": 298657,
+              "allocations": 201772,
+              "checks": {
+                "精确相符": 141,
+                "舍入相符": 40,
+                "未求出": 12,
+                "导数相符": 3
+              },
+              "passed": 184,
+              "form": {
+                "同形": 105,
+                "按精度": 40,
+                "条件式": 1,
+                "异形": 38,
+                "—": 12
+              }
+            },
+            "new": {
+              "ticks": 1576016,
+              "parse": 298816,
+              "allocations": 67544,
+              "checks": {
+                "精确相符": 143,
+                "舍入相符": 49,
+                "导数相符": 3,
+                "区间内": 1
+              },
+              "passed": 196,
+              "form": {
+                "同形": 116,
+                "按精度": 50,
+                "异形": 28,
+                "条件式": 2
+              }
+            },
+            "faster": 132
+          }
+        },
+        "first_pass": {
+          "images": {
+            "old": {
+              "khicas50.g3a": "a4912fe4e7418326c2e5771995b33e14200b47c7b30ce4e830a3e6f7725d1606",
+              "khicas50.ac2": "2b7c6bbcb92af2902d572c962a941a3a1c5cfc6ef91a712918445f7e7fc73009",
+              "vm-khicas50.bin": "354e6639009ef993ca422fb3449bbad92ad48c4edf26bd75f432455d988bb504",
+              "vm-khicas50.os.bin": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
+            },
+            "new": {
+              "khicas50.g3a": "4882c2ae5b14d1bddc4438671339ad41cf600c6fc34f4ab0236f19651ee58d1f",
+              "khicas50.ac2": "be20319548c5e1fbb821563112b684e92e42783fe1388a60e54229db4f8ae647",
+              "vm-khicas50.bin": "7a6bc211744ae777f73dad6c2c8b9f288800b15a71ae84dcab8162d72ac59a58",
+              "vm-khicas50.os.bin": "2d183bd77dc7222b6bdad83deefbb986c57d18611f84e45fe4dbd48c216fd9a3"
+            }
+          },
+          "repetitions": 1,
+          "counts": {
+            "measured": 479,
+            "written": 40,
+            "paired": 460,
+            "old": {
+              "ticks": 11228412,
+              "parse": 710518,
+              "allocations": 493167,
+              "checks": {
+                "精确相符": 347,
+                "采样相符": 6,
+                "需核对": 4,
+                "舍入相符": 106,
+                "未求出": 13,
+                "导数相符": 1,
+                "中止或报错": 1,
+                "未相符": 1
+              },
+              "passed": 460,
+              "form": {
+                "同形": 260,
+                "异形": 94,
+                "—": 19,
+                "按精度": 106
+              }
+            },
+            "new": {
+              "ticks": 7380614,
+              "parse": 710414,
+              "allocations": 315598,
+              "checks": {
+                "精确相符": 353,
+                "采样相符": 6,
+                "舍入相符": 115,
+                "导数相符": 1,
+                "需核对": 1,
+                "未相符": 1,
+                "区间内": 1,
+                "未求出": 1
+              },
+              "passed": 476,
+              "form": {
+                "同形": 269,
+                "异形": 91,
+                "按精度": 116,
+                "—": 3
+              }
+            },
+            "faster": 78
+          },
+          "exceptions": [
+            {
+              "paper": "9709_11",
+              "item": "4c",
+              "reference": "25/4",
+              "new_value": "((2=(2/3))?undef:25/4)",
+              "new_check": "需核对"
+            },
+            {
+              "paper": "9709_11",
+              "item": "6b",
+              "reference": "-sqrt(2/(x-4))",
+              "new_value": "-1/sqrt((x-4)/2)",
+              "new_check": "未相符"
+            },
+            {
+              "paper": "9709_51",
+              "item": "3b",
+              "reference": "[16,48,124,188,200]",
+              "new_value": "cumSum([16,32,76,64,12])",
+              "new_check": "未求出"
+            }
+          ],
+          "note": "First 479-step run. Missing cumSum was a product failure. Two checks needed the stated x>4 domain and constant conditional selection. Six provisional sampled matches were later checked symbolically. Reference and input changes are recorded below.",
+          "input_differences": []
+        },
+        "inputs_sha256": "25b78976effcb78029aa9b2392024ab19ad4f2e300c656f6c3ef8bc16a5c9f6c",
+        "reports_sha256": {
+          "papers.html": "616799465331ad714405679ef8d2a790c574afc009844199b9d42047b4fa9cc6",
+          "papers.csv": "bd131891c522975f0a37dde1b736e3413912ca93758a05b253edf93f06afba8e",
+          "papers.json": "e11a291b8d6a4e77e6b452a32eced3719c95074238ab43a03fee6e4d55ec3514",
+          "oxfordaqa-ms.html": "26d884ef8cc14c88ed11572855b1eea14562dda7d8708147e26af7cc1e1b6eec",
+          "oxfordaqa-ms.csv": "af8835c0f3bc7a62582198a379d2db536b8d4196b1e1f077c646e12ee4a85a69"
+        },
+        "website": "Local macOS WebKit: 519 records, 20 unit filters, both boards, status filters, polar search, reset and 1038 row links. Checked at 1360 and 412 CSS pixels."
+      },
+      "display": {
+        "user_area": [
+          384,
+          192
+        ],
+        "reviewed_frames": 40,
+        "golden_pixel_checks": 14,
+        "controls": 16,
+        "post_warmup_heap_stable": true,
+        "paper_compound_results": 341,
+        "integral_pages": 793,
+        "checks": "Mode, nonempty math region, unchanged CAS result, scripted keys consumed, guest exit. Counts describe pages, not independent questions or visual review of each page.",
+        "page_csv_sha256": "d779bad8da075c5fe27a5ca0e1e961fe9dde77775a32d576bf05b2674a02a2ff"
+      }
     }
   },
   "cg50_vm": {

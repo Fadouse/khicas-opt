@@ -43,6 +43,9 @@ def main():
     for name in ("khicas50.g3a", "khicas50.ac2"):
         shutil.copy2(build / name, out / name)
         hashes[name] = digest(out / name)
+    license_file = ROOT / "assets/STIX-OFL.txt"
+    shutil.copy2(license_file, out / license_file.name)
+    hashes[license_file.name] = digest(out / license_file.name)
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()

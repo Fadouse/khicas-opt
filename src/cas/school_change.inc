@@ -521,6 +521,57 @@ bool quadratic_root(lesson & s, const factored & f, unsigned j, const polynomial
   return true;
 }
 
+// x sqrt(c/pi - b x^2) occurs in normalised circular densities. Scale
+// the endpoint tests by pi, keeping every comparison rational. The
+// radicand is concave, hence both endpoint tests suffice on the interval.
+bool circular_density(lesson & s, const factored & f, GIAC_CONTEXT) {
+  if (f.count != 2)
+    return false;
+  unsigned j = f.base[0] == s.x ? 0 : 1;
+  const gen & q = f.base[1 - j];
+  if (f.base[j] != s.x || f.p[j] != unit_power || f.p[1 - j] != unit_power / 2 ||
+      !q.is_symb_of_sommet(at_plus) || !contains(q, cst_pi))
+    return false;
+  linear_sum terms;
+  if (!terms.read(q, 1) || terms.used != 2 || !is_exactly_zero(terms.constant))
+    return false;
+  unsigned k = terms.key[0].is_symb_of_sommet(at_inv) ? 0 : 1;
+  if (!terms.key[k].is_symb_of_sommet(at_inv) || terms.key[k]._SYMBptr->feuille != cst_pi ||
+      terms.key[1 - k] != pow(s.x, 2, contextptr))
+    return false;
+  gen c = terms.weight[k], b = -terms.weight[1 - k], limits[2];
+  if (!is_strictly_positive(c, contextptr) || !is_strictly_positive(b, contextptr))
+    return false;
+  gen scale = -f.k / (2 * b);
+  if (s.definite) {
+    gen delta = 0;
+    for (int i = 0; i < 2; ++i) {
+      const gen & endpoint = s.args[i + 2];
+      gen mapped = c;
+      if (!is_exactly_zero(endpoint)) {
+        factored t;
+        if (!t.read(endpoint) || t.root || t.count != 1 || t.base[0] != cst_pi ||
+            t.p[0] != -unit_power / 2)
+          return false;
+        mapped -= b * t.k * t.k;
+      }
+      if (!rational_bound(mapped) || is_strictly_positive(-mapped, contextptr))
+        return false;
+      gen value = endpoint_power(mapped, 3 * unit_power / 2, contextptr);
+      delta += i ? value : -value;
+      limits[i] = mapped / cst_pi;
+    }
+    s.answer = over(school_scale(2 * scale / 3, delta), symb_pow(cst_pi, gen(3) / 2));
+  }
+  s.F = power_primitive(q, plus_one_half, scale, contextptr);
+  if (s.teaching) {
+    gen u = s.variable();
+    s.substitution(u, q, school_scale(-2 * b, s.x), school_scale(scale, symb_pow(u, plus_one_half)),
+                   limits[0], limits[1]);
+  }
+  return true;
+}
+
 bool changes(lesson & s, GIAC_CONTEXT) {
   if (s.g.type != _SYMB || s.g.is_symb_of_sommet(at_plus))
     return false;
@@ -535,6 +586,8 @@ bool changes(lesson & s, GIAC_CONTEXT) {
     return true;
   if (f.root)
     return false;
+  if (circular_density(s, f, contextptr))
+    return true;
   for (unsigned j = 0; j < f.count; ++j) {
     if (odd_wave_change(s, f, j, contextptr))
       return true;

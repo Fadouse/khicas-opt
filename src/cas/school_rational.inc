@@ -61,6 +61,7 @@ bool partial_pair(lesson & s, const polynomial & num, const gen & k, const gen &
 bool rational_change(lesson & s, const factored & f, GIAC_CONTEXT) {
   const gen *D = 0, *other = 0;
   polynomial num;
+  gen offset = 0;
   num.c[0] = 1;
   for (unsigned i = 0; i < f.count; ++i) {
     if (f.p[i] == -unit_power) {
@@ -72,9 +73,29 @@ bool rational_change(lesson & s, const factored & f, GIAC_CONTEXT) {
         return false;
     } else {
       polynomial q;
-      if (f.p[i] < unit_power || f.p[i] > polynomial::limit * unit_power || f.p[i] % unit_power ||
-          !q.read(f.base[i], s.x))
+      if (f.p[i] < unit_power || f.p[i] > polynomial::limit * unit_power || f.p[i] % unit_power)
         return false;
+      if (!q.read(f.base[i], s.x)) {
+        // In (P(x)+k)/(ax+b) a constant parameter changes the remainder
+        // only. Restrict this shortcut to a single, additive parameter.
+        const gen & g = f.base[i];
+        if (f.count != 2 || f.p[i] != unit_power || !g.is_symb_of_sommet(at_plus) ||
+            g._SYMBptr->feuille.type != _VECT)
+          return false;
+        const vecteur & parts = *g._SYMBptr->feuille._VECTptr;
+        gen rest = 0;
+        for (unsigned j = 0; j < parts.size(); ++j) {
+          const gen & t = parts[j];
+          if (is_exactly_zero(offset) && t.type == _IDNT && t != s.x && t != cst_pi && !is_inf(t) &&
+              !is_undef(t) && is_assumed_real(t, contextptr))
+            offset = t;
+          else
+            rest += t;
+        }
+        q = polynomial();
+        if (is_exactly_zero(offset) || !q.read(rest, s.x))
+          return false;
+      }
       for (int j = 0; j < f.p[i] / unit_power; ++j)
         if (!num.multiply(q))
           return false;
@@ -87,6 +108,8 @@ bool rational_change(lesson & s, const factored & f, GIAC_CONTEXT) {
   polynomial den;
   if (!den.read(*D, s.x) || !den.degree)
     return false;
+  if (den.degree != 1 && !is_exactly_zero(offset))
+    return false;
   const gen & x = s.x;
   if (den.degree == 1) {
     gen a = den.c[1], b = den.c[0];
@@ -97,7 +120,7 @@ bool rational_change(lesson & s, const factored & f, GIAC_CONTEXT) {
       num.c[i - 1] -= b * poly.c[i - 1];
       poly.c[i - 1] = poly.c[i - 1] * f.k;
     }
-    gen k = f.k * num.c[0];
+    gen k = f.k * (offset + num.c[0]);
     if (s.definite) {
       gen ratio;
       if (!safe_ratio(a * s.lo() + b, a * s.hi() + b, ratio, contextptr))
@@ -105,7 +128,8 @@ bool rational_change(lesson & s, const factored & f, GIAC_CONTEXT) {
       s.answer = poly.integral(s.hi(), contextptr) - poly.integral(s.lo(), contextptr) +
                  log_multiple(k / a, ratio, contextptr);
     }
-    s.F = poly.integral(x, contextptr) + school_scale(k / a, log_abs(*D));
+    s.F = poly.integral(x, contextptr) +
+          (is_exactly_zero(offset) ? school_scale(k / a, log_abs(*D)) : k * log_abs(*D) / a);
     if (s.teaching)
       s.present(poly.value(x, contextptr) + over(k, *D));
     return true;

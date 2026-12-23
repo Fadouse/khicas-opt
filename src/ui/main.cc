@@ -5,6 +5,7 @@
 #include "giacPCH.h"
 #include "khicas_version.h"
 #include "parametric_display.h"
+#include "mathview.h"
 #include <fxcg/display.h>
 #include <fxcg/file.h>
 #include <fxcg/keyboard.h>
@@ -2098,7 +2099,7 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
           xcas::Equation_adjust_xy(eq.data, xleft, ytop, xright, ybottom, gsel, gselparent, gselpos,
                                    &goto_sel);
           if (gsel == 0)
-            gsel == &eq.data;
+            gsel = &eq.data;
           // cout << "var " << g << " " << eq.data << endl;
           if (xcas::do_select(*gsel, true, value) && value.type == _EQW) {
             //cout << g << ":=" << value._EQWptr->g << endl;
@@ -2879,11 +2880,12 @@ void check_do_graph(giac::gen & ge, const giac::gen & gs, int do_logo_graph_eqw,
   gen presentation;
   if ((do_logo_graph_eqw & 1) && parametric_display_view(gs, ge, presentation) &&
       taille(presentation, xcas::max_prettyprint_equation) < xcas::max_prettyprint_equation) {
-    eqw_presentation(presentation, false, &ge);
+    if (!math_view(gs, ge, contextptr, &presentation))
+      eqw_presentation(presentation, false, &ge);
     return;
   }
-  if (ge.type == giac::_SYMB ||
-      (ge.type == giac::_VECT && !ge._VECTptr->empty() && !is_numericv(*ge._VECTptr))) {
+  if (ge.type == giac::_SYMB || ge.type == giac::_FRAC || ge.type == giac::_CPLX ||
+      (ge.type == giac::_VECT && !ge._VECTptr->empty())) {
     if (islogo(ge)) {
       if (do_logo_graph_eqw & 4)
         displaylogo();
@@ -2898,9 +2900,15 @@ void check_do_graph(giac::gen & ge, const giac::gen & gs, int do_logo_graph_eqw,
     }
     if (do_logo_graph_eqw % 2 == 0)
       return;
-    if (taille(ge, xcas::max_prettyprint_equation) >= xcas::max_prettyprint_equation ||
-        ge.is_symb_of_sommet(at_program))
-      return; // sizeof(eqwdata)=44
+    if (ge.is_symb_of_sommet(at_program))
+      return;
+    // An intsteps result is displayed one page at a time. Keep the
+    // original editor's allocation bound even for a longer lesson.
+    bool editable = taille(ge, xcas::max_prettyprint_equation) < xcas::max_prettyprint_equation;
+    if (!editable && (ge.type != giac::_VECT || taille(ge, 1024) >= 1024))
+      return;
+    if (math_view(gs, ge, contextptr, 0, editable) || !editable)
+      return;
     gen tmp = eqw(ge, false);
     if (!is_undef(tmp) && tmp != ge) {
       //dConsolePutChar(147);

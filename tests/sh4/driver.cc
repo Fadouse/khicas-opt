@@ -154,6 +154,8 @@ extern void Console_Clear_EditLine();
 extern unsigned char * Edit_Line;
 extern "C" void vm_keys(const unsigned char *, unsigned);
 extern "C" int vm_selected(const char *);
+extern "C" int vm_keys_consumed();
+extern void check_do_graph(giac::gen &, const giac::gen &, int, GIAC_CONTEXT);
 extern void drawLine(int, int, int, int, int);
 namespace giac {
   void draw_line(int, int, int, int, int);
@@ -230,6 +232,47 @@ static bool menu_test(bool custom) {
   return Console_GetKey() == 0 && vm_selected("!") && !strcmp((const char *)Edit_Line, "!");
 }
 
+// Exercise the normal result dispatcher and keyboard loop. Export the last
+// frame in lossless runs of RGB565 pixels, excluding the OS status line.
+static void view_test(const char * input) {
+  unsigned char keys[48];
+  unsigned n = 0;
+  const char * choices = "123456LURDXEA";
+  const unsigned char codes[] = {0, 1, 2, 3, 4, 5, 10, 11, 17, 16, 15, 52, 35};
+  while (*input && *input != ':' && n < sizeof(keys)) {
+    const char * k = strchr(choices, *input++);
+    if (!k)
+      break;
+    keys[n++] = codes[k - choices];
+  }
+  if (*input != ':' || !n) {
+    vm_serial("BAD VIEW REQUEST\n");
+    vm_stop();
+  }
+  giac::gen source(input + 1, contextptr), result = giac::eval(source, 1, contextptr);
+  const giac::gen saved = result;
+  vm_keys(keys, n);
+  unsigned start = tcnt;
+  check_do_graph(result, source, 1, contextptr);
+  unsigned elapsed = start - tcnt;
+  if (!vm_keys_consumed() || !vm_idle() || !(saved == result)) {
+    vm_serial("VIEW FAILED\n");
+    vm_stop();
+  }
+  vm_serial("FRAME\t");
+  field(elapsed);
+  const volatile unsigned short * screen = (const volatile unsigned short *)0x8d200000;
+  for (unsigned i = 384 * 24; i < 384 * 216;) {
+    unsigned end = i + 1;
+    while (end < 384 * 216 && screen[i] == screen[end])
+      ++end;
+    field(end - i);
+    field(screen[i]);
+    i = end;
+  }
+  vm_serial("\n");
+}
+
 extern "C" void vm_main() {
   vm_serial("KHICAS-SH4\n");
   if (!rotate_ok()) {
@@ -271,6 +314,10 @@ extern "C" void vm_main() {
   // Input is a series of NUL-terminated expressions and a final empty one.
   for (const char * s = (const char *)0x8e000040; *s; s += strlen(s) + 1) {
     esc_flag = ctrl_c = interrupted = giac::kbd_interrupted = 0;
+    if (!strncmp(s, "@view:", 6)) {
+      view_test(s + 6);
+      continue;
+    }
     if (*s == '@') {
       unsigned used = stats->used_memory;
       bool menu = !strcmp(s, "@menu") || !strcmp(s, "@menufile");

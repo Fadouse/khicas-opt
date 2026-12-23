@@ -6,7 +6,7 @@
 - [当前新题](../tests/acceptance-questions.json)：48 题，涵盖积分、导数、化简、六向转换、极限、求和、矩阵与精确算术。
 - 新题 192 次普通栈/64 KiB 保护栈运行未出现进程崩溃；完整数学验收尚未完成，不作为整批通过。
 - 待处理：部分含参数积分、不完整的参数退化分支、主平方根化简、导数继承定义域、曲线精确像集及部分符号和/矩阵幂。
-- 在相同的 SH4 驱动下对比 48 道题，47 项输出保持一致。BC22-I08 的 `integrate((1-cos(x))/x^2,x,0,+infinity)` 由 `undef` 改为 `pi/2`。两端分部积分边界项均为零，余项为狄利克雷积分。相同输出仍可能包含未求出题目。
+- 上述 48 题的验收状态沿用 [acceptance.json](bench/acceptance.json) 所标版本。当前构建的 A-Level 专项独立统计。
 - 用户报告的 CG50 Address error 与首页功能键卡死仍待当前包的实机复验。
 
 ## macOS SH4 专项
@@ -19,15 +19,25 @@
 | [菜单与画线](../tests/sh4/driver.cc) | 默认及自定义菜单、功能键切换、选中项、编辑行、反向线段像素与后续运算 |
 | [OxfordAQA](../tests/sh4/oxfordaqa.tsv) | P1、P2、FP1、FP2 和应用卷抽样。每题分别检查 `intsteps`、`int`、`simplify(int(...))`，有条件复测单独记录 |
 | [CAIE](../tests/sh4/cambridge.py) | 已核对的积分、递推关系和步骤样例 |
+| [跨科真题](../tests/sh4/papers.tsv) | OxfordAQA 2026 年 1 月的十个单元与 Cambridge 2024 年 6 月 9709、9231 各尾号 1 卷。覆盖 189 个大题中的 479 个计算步骤，另列 40 条书面任务 |
+| [独立代数验证](../tests/sh4/school.py) | 求和差分恒等式、根集、奇点、开放与闭合端点、实数定义域和反例 |
+| [概率分位数](../tests/sh4/quantiles.py) | 用 45 位精度的独立累积分布函数检验屏幕舍入区间，覆盖双尾、无效输入与边界 |
+| [公式与按键](../tests/sh4/display.py) | 从 SH4 读取 RGB565 帧，核对像素指纹、翻页、字号、编辑、复制、原结果和重复操作时的堆 |
+| [真题屏幕回放](../tests/sh4/view_audit.py) | 复现适合自动排版的结果和分步积分各页。逐页检验模式、内容及按键返回，人工检查代表性画面 |
 
-评分标准检查以题目中的积分环节为单位。同形比较只检查表达式结构，数值和导数采样不能证明所有分支一致。第一项仅统计已人工标注的关键步骤。样本范围不代表所有年份的整卷覆盖率，也不能推算学生分数。
+跨科对照按已识别的计算步骤计数，保留题号、分卷、试卷及评分标准页码、输入、参考式和取值条件。对照程序按符号等价、导数、根集、指定精度或允许区间核对。原题的建模、文字、取舍、证明与画图仍需学生完成。积分专项独立统计，第一项只核对已人工标注的关键步骤。同形只比较结构，数值和导数采样不能证明所有分支一致。样本数不能用于估算整卷得分或全部年份的覆盖率。
 
-为对比速度，先在基线工作区生成匹配的 `khicasen.elf`、安装文件和驱动。可在该工作区的 `.build/optimized` 下执行 `gmake -f Makefile -f "$VM_DIR/Makefile" VM_DIR="$VM_DIR" vm`，其中 `VM_DIR` 指向当前仓库的 `tests/sh4`，交叉工具须在 PATH 中，并设置 CASIOLOCAL。用 `--baseline` 指定基线构建目录。两个脚本交替运行两组独立虚拟机，取每题中位数后汇总。积分对照只在两个版本都支持时加 `--steps`。
+为对比速度，先在基线工作区生成匹配的 `khicasen.elf`、安装文件和驱动。可在该工作区的 `.build/optimized` 下执行 `gmake -f Makefile -f "$VM_DIR/Makefile" VM_DIR="$VM_DIR" vm`，其中 `VM_DIR` 指向当前仓库的 `tests/sh4`，交叉工具须在 PATH 中，并设置 CASIOLOCAL。用 `--baseline` 指定基线构建目录。性能脚本交替运行两组独立虚拟机，取每题中位数后汇总。积分对照只在两个版本都支持时加 `--steps`。
 
 ```bash
 python3.12 -B tests/sh4/compare.py --baseline "$BASE_BUILD" --repetitions 5 --csv .build/benchmarks.csv
-python3.12 -B tests/sh4/compare_integrals.py --baseline "$BASE_BUILD" --repetitions 3 --csv .build/oxford-speed.csv
+python3.12 -B tests/sh4/compare_integrals.py --baseline "$BASE_BUILD" --steps --repetitions 3 --csv .build/oxford-speed.csv
+python3.12 -B tests/sh4/paper_audit.py --baseline "$BASE_BUILD" --repetitions 3 --out .build/papers
+python3.12 -B tests/sh4/oxfordaqa.py --out .build/oxford
+python3.12 -B tests/sh4/view_audit.py --papers .build/papers/papers.json --integrals .build/oxford/oxfordaqa-ms.csv --out .build/screens.csv
 ```
+
+在独立 Python 环境安装 SymPy 和 mpmath 后运行。打开 `.build/papers/papers.html` 可离线筛选分卷、题号、计算结果与形式差异。页面的试卷和评分标准链接需要联网。每个计算步骤从新会话开始，多行前置命令计入求值开销。性能总和只取旧版和新版都相符的题目，同时报告逐题变化中位数。
 
 首次真机复验要从 Cas50 首页分别打开 F1、F2、F3 并退出，再从 F1 切至 F2，用方向键和 EXE 插入命令，最后执行矩阵化简和带限积分。虚拟机中可验证代码路径，物理键盘、实际显示和存储介质仍需真机确认。
 

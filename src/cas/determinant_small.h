@@ -177,12 +177,22 @@ namespace giac {
     const vecteur & matrix = *input._VECTptr;
     unsigned n = matrix.size();
     vecteur numerators, denominators;
+    numerators.reserve(n * n);
+    denominators.reserve(n * n);
     gen common = 1;
     for (unsigned i = 0; i < n; ++i)
       for (unsigned j = 0; j < n; ++j) {
+        // The fixed-width integer cells already have denominator one. A
+        // diagonal subtraction can widen to a bignum, but never past 32 bits.
+        const gen & cell = (*matrix[i]._VECTptr)[j];
+        if (cell.type == _INT_ && !cell.subtype) {
+          numerators.push_back(i == j ? cell - 1 : cell);
+          denominators.push_back(1);
+          continue;
+        }
         gen num, den;
         unsigned budget = 128;
-        if (!determinant_fraction((*matrix[i]._VECTptr)[j], num, den, budget, 0))
+        if (!determinant_fraction(cell, num, den, budget, 0))
           return false;
         if (i == j)
           num -= den;
@@ -190,7 +200,8 @@ namespace giac {
         equation_polynomial_budget bound;
         if (!determinant_polynomial_bound(num, trial, 0, bound) || bound.degree > 16)
           return false;
-        num = determinant_polynomial_normal(num, contextptr);
+        if (bound.degree > 1 || bound.terms > 3)
+          num = determinant_polynomial_normal(num, contextptr);
         if (!is_one(den)) {
           if (is_one(common))
             common = den;
@@ -205,6 +216,8 @@ namespace giac {
     for (unsigned k = 0; k < numerators.size(); ++k) {
       if (is_one(denominators[k]) && !is_one(common))
         numerators[k] = numerators[k] * common;
+      if (numerators[k].type == _INT_)
+        continue;
       unsigned budget = 128;
       equation_polynomial_budget bound;
       if (!determinant_polynomial_bound(numerators[k], budget, 0, bound) || bound.degree > 16 ||
@@ -218,6 +231,10 @@ namespace giac {
           for (unsigned l = k + 1; l < n && rank_one; ++l) {
             gen minor = numerators[i * n + k] * numerators[j * n + l] -
                         numerators[i * n + l] * numerators[j * n + k];
+            if (minor.type == _INT_) {
+              rank_one = !minor.val;
+              continue;
+            }
             unsigned budget = 256;
             equation_polynomial_budget bound;
             if (!determinant_polynomial_bound(minor, budget, 0, bound) ||

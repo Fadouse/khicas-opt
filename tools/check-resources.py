@@ -195,7 +195,21 @@ heap_sizes = {
     )
 }
 assert heap_sizes == {0x180000}, "Review CAS heap change separately"
+
+
+def formula_section(name):
+    rows = re.findall(
+        rf"^ \.{name}\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+) zmathview\.o$", mapping, re.M
+    )
+    assert len(rows) == 1, f"Expected the formula view's {name} section"
+    start, size = (int(v, 16) for v in rows[0])
+    assert regions["rom"][0] <= start < start + size <= sum(regions["rom"])
+    return {"address": hex(start), "bytes": size, "region": "rom"}
+
+
 report = {
+    "formula_bitmap": formula_section("mathfont"),
+    "formula_paint": formula_section("mathpaint"),
     "scope": "SH4 linker/binary capacity and single compiler stack frames; no CG50 runtime measurements",
     "regions": {
         name: {
@@ -245,6 +259,26 @@ report = {
             name + "(" in r["function"]
             for name in (
                 "console_menu",
+                "math_view",
+                "surface::paint",
+                "surface::band",
+                "formula::layout",
+                "formula::matrix",
+                "formula::function",
+                "formula::cases",
+                "school_polar",
+                "school_roots",
+                "school_differentiate",
+                "school_substitute",
+                "school_collected_sum",
+                "school_decay",
+                "school_strict_bound",
+                "affine_sign",
+                "school_pi_factor",
+                "school_surd_square",
+                "school_sum",
+                "refine_tail",
+                "utpn_inverse",
                 "simplify_matrix",
                 "simplify_special_core",
                 "exact_lesson",
@@ -280,6 +314,16 @@ report = {
             "khicas50.ac2",
             "khicasen.elf",
             "prizm.ld",
+            "prizmemu.ld",
+            "zmathview.cc",
+            "mathview.h",
+            "formula_glyphs.h",
+            "zmoyal.cc",
+            "zsolve.cc",
+            "zrpn.cc",
+            "zti89.cc",
+            "catalogen.cpp",
+            "catalogfr.cpp",
             "main.cc",
             "kglobal.cc",
             "static_lexer_.h",

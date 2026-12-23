@@ -3205,8 +3205,12 @@ static define_unary_function_eval_taylor(__sign, _sign, D_at_sign, &taylor_sign,
     if (args.type == _SYMB && taille(args, 65) <= 64 &&
         (has_op(args, *at_surd) || has_op(args, *at_NTHROOT)))
       return symbolic(at_abs, args);
-    if (args.type != _VECT)
+    if (args.type != _VECT) {
+      gen magnitude;
+      if (school_polar(args, false, magnitude, contextptr))
+        return magnitude;
       return abs(args, contextptr);
+    }
     if (ckmatrix(args))
       return _l2norm(args, contextptr);
     if (args.subtype == _POINT__VECT || args.subtype == _GGBVECT)
@@ -3244,8 +3248,14 @@ static define_unary_function_eval_taylor_index(20, __abs, &_abs, D_at_abs, &tayl
   define_unary_function_ptr5(at_abs, alias_at_abs, &__abs, 0, true);
 
   // gen symb_arg(const gen & e){ return symbolic(at_arg,e);  }
+  static gen exact_arg(const gen & g, GIAC_CONTEXT) {
+    if (is_exactly_zero(g) || (g.type == _DOUBLE_ && g._DOUBLE_val == 0))
+      return undef;
+    gen angle;
+    return school_polar(g, true, angle, contextptr) ? angle : arg(g, contextptr);
+  }
   static const char _arg_s[] = "arg";
-  define_unary_function_eval_index(22, __arg, &arg, _arg_s);
+  define_unary_function_eval_index(22, __arg, &exact_arg, _arg_s);
   define_unary_function_ptr5(at_arg, alias_at_arg, &__arg, 0, true);
 
   static gen symb_cyclotomic(const gen & e) {
@@ -7770,6 +7780,9 @@ const unary_function_eval __print(1, &_print, _print_s, &printasprint);
       return gentoomanyargs(_subst_s);
     if (is_equal(v[1]))
       return _subst(makevecteur(v.front(), vecteur(v.begin() + 1, v.end())), contextptr);
+    gen exact;
+    if (school_substitute(v.front(), v[1], v.back(), exact, contextptr))
+      return exact;
     return subst(v.front(), v[1], v.back(), false, contextptr);
   }
   static define_unary_function_eval(__subst, &_subst, _subst_s);

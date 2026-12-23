@@ -6,6 +6,7 @@ This is a finite check, not a proof of an identity or of convergence.
 """
 import ast
 import math
+import re
 from fractions import Fraction
 from functools import lru_cache
 
@@ -149,6 +150,26 @@ def compare(args, ref, answer, primitive=False):
         return '未标出发散'
     expr, _, *bounds = split_args(args)
     differentiate = primitive or not bounds
+    # A zero exponential rate has a different primitive. Check that branch
+    # against the original integrand too, independently of the default grid.
+    branches = re.fullmatch(r'\(\(([a-wy-z])=([a-wy-z]|-?\d+)\)\?([^?:]+):([^?:]+)\)',answer)
+    if branches and differentiate:
+        name,rhs,equal,other=branches.groups()
+        if name==rhs:
+            return '待核对'
+        for env in inputs():
+            try:
+                point=dict(env)
+                point[name]=calc(rhs,env)[0]
+                if not close(calc(equal,point)[1],calc(expr,point)[0]):
+                    return '不匹配'
+                if env[name]==point[name]:
+                    continue
+                if not close(calc(other,env)[1],calc(expr,env)[0]):
+                    return '不匹配'
+            except (KeyError,ValueError,ArithmeticError,SyntaxError):
+                return '待核对'
+        return '通过'
     total = 0
     for env in inputs():
         try:

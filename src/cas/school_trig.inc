@@ -330,9 +330,6 @@ bool circular_lesson(lesson & s, GIAC_CONTEXT) {
 }
 
 bool trig_lesson(lesson & s, GIAC_CONTEXT) {
-  if (s.g.type != _SYMB ||
-      (!has_op(s.g, *at_cos) && !has_op(s.g, *at_sin) && !has_op(s.g, *at_tan)))
-    return false;
   if (circular_lesson(s, contextptr))
     return true;
   exact_product p;

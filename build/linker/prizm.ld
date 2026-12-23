@@ -169,12 +169,14 @@ SECTIONS
         /* Code, in ROM */
         .text : {
 		*(.pretext)
+                *(.mathpaint)
                 *(.text)
                 *(.text.*)
         } > rom
 
         /* Read-only data, in ROM */
         .rodata : {
+                *(.mathfont)
                 *(.rodata)
                 *(.rodata.*)
         } > rom

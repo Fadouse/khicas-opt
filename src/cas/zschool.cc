@@ -92,7 +92,8 @@ namespace giac {
               }
             }
         }
-        if ((!mul && !g.is_symb_of_sommet(at_plus)) || v.size() > 24)
+        bool subtract = v.size() == 2 && g.is_symb_of_sommet(at_binary_minus);
+        if ((!mul && !subtract && !g.is_symb_of_sommet(at_plus)) || v.size() > 24)
           return false;
         if (!read(v.front(), x, depth + 1))
           return false;
@@ -107,7 +108,7 @@ namespace giac {
             if (part.degree > degree)
               degree = part.degree;
             for (int j = 0; j <= part.degree; ++j)
-              c[j] += part.c[j];
+              c[j] += subtract ? -part.c[j] : part.c[j];
           }
         }
         while (degree && is_exactly_zero(c[degree]))
@@ -675,7 +676,8 @@ namespace giac {
 
     // Only inspect pure, bounded expressions before Giac installs integration
     // assumptions. Programs, stores and other side effects must never run twice.
-    bool elementary(const gen & g, const gen & x, unsigned & budget, unsigned depth = 0) {
+    bool elementary(const gen & g, const gen & x, unsigned & budget, unsigned depth = 0,
+                    bool radical = false) {
       if (depth > 16 || !budget || ctrl_c || interrupted)
         return false;
       --budget;
@@ -685,6 +687,9 @@ namespace giac {
         return false;
       const unary_function_ptr & op = g._SYMBptr->sommet;
       const gen & f = g._SYMBptr->feuille;
+      if (radical && op != at_division && op != at_binary_minus && op != at_plus && op != at_neg &&
+          op != at_prod && op != at_pow && op != at_sqrt)
+        return false;
       if (op != at_division && op != at_binary_minus && op != at_plus && op != at_neg &&
           op != at_prod && op != at_inv && op != at_pow && op != at_sqrt && op != at_surd &&
           op != at_NTHROOT && op != at_sin && op != at_cos && op != at_sec && op != at_csc &&
@@ -693,19 +698,28 @@ namespace giac {
           op != at_atan && op != at_asin && op != at_acos)
         return false;
       if (f.type != _VECT)
-        return elementary(f, x, budget, depth + 1);
+        return elementary(f, x, budget, depth + 1, radical);
       if (f.subtype != _SEQ__VECT)
         return false;
       const vecteur & v = *f._VECTptr;
+      if (radical && op == at_division &&
+          (v.size() != 2 || (v[1] != cst_pi && (!school_number(v[1]) || is_exactly_zero(v[1])) &&
+                             (depth || !v[1].is_symb_of_sommet(at_sqrt)))))
+        return false;
+      if (radical && op == at_pow &&
+          (v.size() != 2 || v[0] != x || v[1].type != _INT_ || v[1].val < 1 || v[1].val > 6))
+        return false;
       if (op == at_pow && v.size() == 2 && v[1].type == _INT_ && (v[1].val > 60 || v[1].val < -60))
         return false;
       for (unsigned i = 0; i < v.size(); ++i)
-        if (!elementary(v[i], x, budget, depth + 1))
+        if (!elementary(v[i], x, budget, depth + 1, radical))
           return false;
       return true;
     }
 
   } // namespace
+
+#include "school_algebra.inc"
 
   // A stored value for x must not replace the integration variable. Use an
   // independent symbol for the calculation, leaving the user's symbol table,
@@ -809,16 +823,71 @@ namespace giac {
     return true;
   }
 
+  // Share one bounded walk between the lesson size guard and the dispatch
+  // tests. A trigonometric product cannot also be a rational power sum.
+  namespace {
+    struct lesson_shape {
+      unsigned nodes;
+      bool circular, hyperbolic, exp, power, other, parameter;
+
+      bool read(const gen & g, const gen & x, unsigned depth = 0) {
+        if (depth > 22 || ctrl_c || interrupted)
+          return false;
+        if (g.type == _VECT) {
+          const vecteur & items = *g._VECTptr;
+          if (items.size() >= 96)
+            return false;
+          for (unsigned i = 0; i < items.size(); ++i)
+            if (!read(items[i], x, depth + 1))
+              return false;
+          return true;
+        }
+        if (g.type != _SYMB) {
+          if (g.type == _IDNT && g != x)
+            parameter = true;
+          nodes += g.type == _INT_ || g.type == _IDNT ? 1 : taille(g, 96);
+          return nodes < 96;
+        }
+        if (++nodes >= 96)
+          return false;
+        const unary_function_ptr & op = g._SYMBptr->sommet;
+        if (op == at_pow)
+          power = true;
+        else if (op != at_plus && op != at_prod && op != at_inv && op != at_neg &&
+                 op != at_NTHROOT) {
+          other = true;
+          if (op == at_sin || op == at_cos || op == at_tan)
+            circular = true;
+          else if (op == at_sinh || op == at_cosh || op == at_tanh)
+            hyperbolic = true;
+          else if (op == at_exp)
+            exp = true;
+        }
+        return read(g._SYMBptr->feuille, x, depth + 1);
+      }
+    };
+  } // namespace
+
   bool exact_lesson(const vecteur & v, gen & out, bool steps, GIAC_CONTEXT) {
-    if (!school_mode(v, contextptr) || v[0].type == _VECT || taille(v[0], 96) >= 96)
+    lesson_shape form = {};
+    if (!school_mode(v, contextptr) || v[0].type == _VECT || !form.read(v[0], v[1]))
       return false;
     lesson s(v, steps, contextptr);
-    if (!hyper_lesson(s, contextptr) && !power_lesson(s, contextptr) &&
-        !trig_lesson(s, contextptr) && !radical_lesson(s, contextptr) && !changes(s, contextptr) &&
-        !coupled_limits(s, contextptr) && !exponential_sum(s, contextptr) &&
-        !exponential_wave(s, contextptr) && !sum_lesson(s, contextptr) &&
-        !quadratic_reduction(s, contextptr) && !periodic_parts(s, contextptr) &&
-        !affine_inverse_square(s, contextptr)) {
+    if (form.exp && s.definite && s.hi() == plus_inf &&
+        school_decay(s.g, s.x, s.lo(), out, steps, contextptr))
+      return true;
+    bool matched =
+        (form.hyperbolic && hyper_lesson(s, contextptr)) ||
+        (!form.other &&
+         (power_lesson(s, contextptr) || (form.parameter && parameter_term(s, contextptr)))) ||
+        (form.circular && trig_lesson(s, contextptr)) ||
+        (form.power && radical_lesson(s, contextptr)) || changes(s, contextptr) ||
+        coupled_limits(s, contextptr) ||
+        (form.exp && (exponential_sum(s, contextptr) || exponential_wave(s, contextptr))) ||
+        sum_lesson(s, contextptr) || (form.power && quadratic_reduction(s, contextptr)) ||
+        (form.parameter && periodic_parts(s, contextptr)) ||
+        (form.power && affine_inverse_square(s, contextptr));
+    if (!matched) {
       // The circular rule certifies the denominator on the whole interval
       // before using endpoints. Preserve the general limit path near poles.
       if (!s.definite || !has_op(s.g, *at_tan) || s.lo() == s.hi() ||
@@ -834,13 +903,33 @@ namespace giac {
     return true;
   }
 
-  bool bounded_integral(const vecteur & v, gen & out, GIAC_CONTEXT) {
+  bool bounded_integral(const vecteur & v, gen & out, GIAC_CONTEXT, bool early) {
     if (v.size() != 4 || !school_mode(v, contextptr) || has_num_coeff(v[2]) || has_num_coeff(v[3]))
       return false;
     unsigned budget = 80;
-    if (!elementary(v[0], v[1], budget))
+    bool radical = early &&
+                   (v[0].is_symb_of_sommet(at_prod) || v[0].is_symb_of_sommet(at_division)) &&
+                   !has_op(v[0], *at_acosh) && !has_op(v[0], *at_asinh);
+    if (!elementary(v[0], v[1], budget, 0, radical))
       return false;
     vecteur clean = v;
+    if (early) {
+      // Evaluate only closed elementary limits, or an independent real
+      // parameter of asinh. No program or store is run speculatively.
+      for (int j = 2; j <= 3; ++j) {
+        if (school_number(v[j]))
+          continue;
+        if (v[0].is_symb_of_sommet(at_asinh) && parameter(v[j], v[1], contextptr) &&
+            !binding_context(v[j], contextptr))
+          continue;
+        unsigned nodes = 12;
+        if (!elementary(v[j], cst_pi, nodes))
+          return false;
+        clean[j] = eval(v[j], 1, contextptr);
+        if (is_undef(clean[j]) || is_inf(clean[j]))
+          return false;
+      }
+    }
     clean[0] = eval(v[0], 1, contextptr);
     return !is_undef(clean[0]) && exact_lesson(clean, out, false, contextptr);
   }

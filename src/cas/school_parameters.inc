@@ -6,6 +6,17 @@ bool parameter(const gen & g, const gen & x, GIAC_CONTEXT) {
          is_assumed_real(g, contextptr);
 }
 
+// Prove the sign of m*end+offset, including a possible zero at a closed bound.
+bool affine_sign(const gen & m, const gen & end, const gen & offset, bool positive, GIAC_CONTEXT) {
+  if (school_number(end))
+    return school_strict_bound(offset, -m * end, positive, contextptr);
+  if (school_number(offset))
+    return school_strict_bound(end, -offset / m, is_strictly_positive(m, contextptr) == positive,
+                               contextptr);
+  return school_strict_bound(offset, 0, positive, contextptr) &&
+         is_positive(positive ? m * end : -m * end, contextptr);
+}
+
 // For an affine denominator the whole closed interval avoids the pole iff
 // its endpoint values have the same strict sign, in either orientation.
 // Keep a symbolic domain test when the assumptions do not prove that sign.
@@ -53,8 +64,10 @@ bool affine_inverse_square(lesson & s, GIAC_CONTEXT) {
       } else
         value = terms.k * (s.hi() - s.lo()) / denominator;
       if (school_number(denominator) ||
-          (is_strictly_positive(lower, contextptr) && is_strictly_positive(upper, contextptr)) ||
-          (is_strictly_positive(-lower, contextptr) && is_strictly_positive(-upper, contextptr)))
+          (affine_sign(m, s.lo(), offset, true, contextptr) &&
+           affine_sign(m, s.hi(), offset, true, contextptr)) ||
+          (affine_sign(m, s.lo(), offset, false, contextptr) &&
+           affine_sign(m, s.hi(), offset, false, contextptr)))
         s.answer = value;
       else
         s.answer =
@@ -208,17 +221,22 @@ bool parameter_term(lesson & s, GIAC_CONTEXT) {
   if (!f.read(s.g) || f.root || f.count != 2)
     return false;
   unsigned i = f.base[0] == s.x ? 0 : 1;
-  if (f.base[i] != s.x || f.p[i] < unit_power || f.p[i] % unit_power || f.p[1 - i] != unit_power ||
+  if (f.base[i] != s.x || f.p[i] < unit_power || f.p[i] % unit_power ||
+      (f.p[1 - i] != unit_power && f.p[1 - i] != -unit_power) ||
       !parameter(f.base[1 - i], s.x, contextptr))
     return false;
   const gen & a = f.base[1 - i];
+  bool reciprocal = f.p[1 - i] < 0;
   int m = f.p[i] / unit_power + 1;
   if (s.definite) {
-    if (!school_number(s.lo()) || !school_number(s.hi()))
+    if (!rational_bound(s.lo()) || !rational_bound(s.hi()) ||
+        (reciprocal && (s.lo() == s.hi() || (m % 2 == 0 && s.lo() == -s.hi()))))
       return false;
-    s.answer = school_scale(f.k * (pow(s.hi(), m, contextptr) - pow(s.lo(), m, contextptr)) / m, a);
+    gen coefficient = f.k * (pow(s.hi(), m, contextptr) - pow(s.lo(), m, contextptr)) / m;
+    s.answer = reciprocal ? over(coefficient, a) : school_scale(coefficient, a);
   }
-  s.F = school_scale(f.k / m, a * pow(s.x, m, contextptr));
+  gen power = pow(s.x, m, contextptr);
+  s.F = reciprocal ? school_scale(f.k, power) / (m * a) : school_scale(f.k / m, a * power);
   return true;
 }
 

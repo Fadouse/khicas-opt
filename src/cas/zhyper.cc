@@ -401,7 +401,7 @@ namespace giac {
     for (int i = 0; i < 5; ++i) {
       if (i != 2 && !is_exactly_zero(p.a[i])) {
         if (i < 2)
-          r += p.a[i] / pow(c, 2 - i, contextptr);
+          r += school_scale(p.a[i], pow(symbolic(at_sech, u), 2 - i, contextptr));
         else
           r += school_scale(p.a[i], pow(c, i - 2, contextptr));
       }

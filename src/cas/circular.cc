@@ -3,22 +3,20 @@
 #include "hyper.h"
 
 namespace giac {
-  // Match only one pi times a product of rational constants. The existing
-  // sine/cosine table starts at -pi. Use the same index convention for
-  // negative angles, and leave sums and other denominators to Giac.
-  bool school_turn(const gen & angle, int & index) {
+  // Match exactly one pi multiplied by rational constants. In particular
+  // the coefficient is never reduced modulo a turn when forming a ratio.
+  bool school_pi_factor(const gen & angle, gen & count) {
     bool negative = angle.is_symb_of_sommet(at_neg);
     const gen & e = negative ? angle._SYMBptr->feuille : angle;
-    if (e == cst_pi) {
-      index = 0;
+    if (negative)
+      count = -count;
+    if (e == cst_pi)
       return true;
-    }
     if (!e.is_symb_of_sommet(at_prod) || e._SYMBptr->feuille.type != _VECT)
       return false;
     const vecteur & v = *e._SYMBptr->feuille._VECTptr;
     if (v.size() > 6)
       return false;
-    gen count = negative ? -12 : 12;
     bool pi = false;
     for (unsigned i = 0; i < v.size(); ++i) {
       const gen & t = v[i];
@@ -33,7 +31,13 @@ namespace giac {
       else
         return false;
     }
-    if (!pi || count.type != _INT_)
+    return pi;
+  }
+
+  // The sine/cosine table starts at -pi.
+  bool school_turn(const gen & angle, int & index) {
+    gen count = 12;
+    if (!school_pi_factor(angle, count) || count.type != _INT_)
       return false;
     index = (count.val % 24 + 36) % 24;
     return true;

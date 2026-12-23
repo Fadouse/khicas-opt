@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++-3.4 -I.. -g -c rpn.cc  -DIN_GIAC -DHAVE_CONFIG_H" -*-
 #include "giacPCH.h"
+#include "hyper.h"
 /*
  *  Copyright (C) 2001,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
  *
@@ -1053,6 +1054,13 @@ static int int_one(const struct dirent * unused) {
     if ((args.type != _VECT) || (args._VECTptr->size() != 2))
       return symb_division(args);
     gen a = args._VECTptr->front(), b = args._VECTptr->back();
+    if ((b.type == _IDNT || b.type == _SYMB) && (a.type == _SYMB || a == cst_pi) &&
+        (b == cst_pi || b.is_symb_of_sommet(at_prod)) && !approx_mode(contextptr) &&
+        !step_infolevel(contextptr)) {
+      gen p = 1, q = 1;
+      if (school_pi_factor(b, q) && !is_exactly_zero(q) && school_pi_factor(a, p))
+        return p / q;
+    }
     if (a.is_approx()) {
       gen b1;
       if (has_evalf(b, b1, 1, contextptr) && b.type != b1.type) {

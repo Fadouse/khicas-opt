@@ -10143,6 +10143,8 @@ namespace giac {
       swapgen(lo, hi);
     bool full = lo == minus_inf && hi == plus_inf;
     gen e = integration_syntax(input, contextptr);
+    if (!reverse && hi == plus_inf && school_decay(e, x, lo, res, false, contextptr))
+      return true;
     if (integrate_parameter_kernel(e, x, lo, hi, res, contextptr)) {
       if (reverse)
         res = -res;
@@ -11899,6 +11901,116 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
     return true;
   }
 
+  // Assumptions store closed intervals and an explicit list of exceptions.
+  // A sign test alone does not distinguish x>=a from x>a at the endpoint.
+  bool school_strict_bound(const gen & x, const gen & limit, bool above, GIAC_CONTEXT) {
+    if (school_number(x))
+      return school_number(limit) &&
+             is_strictly_positive(above ? x - limit : limit - x, contextptr);
+    if (x.type != _IDNT)
+      return false;
+    gen assumption = x._IDNTptr->eval(1, x, contextptr);
+    if (assumption.type != _VECT || assumption.subtype != _ASSUME__VECT)
+      return false;
+    const vecteur & a = *assumption._VECTptr;
+    if (a.size() != 3 || a[0] == _CPLX || a[1].type != _VECT || a[1]._VECTptr->size() != 1 ||
+        a[2].type != _VECT)
+      return false;
+    const gen & interval = a[1]._VECTptr->front();
+    if (interval.type != _VECT || interval._VECTptr->size() != 2)
+      return false;
+    const gen & edge = (*interval._VECTptr)[above ? 0 : 1];
+    if (edge == limit)
+      return equalposcomp(*a[2]._VECTptr, limit);
+    return school_number(edge) && school_number(limit) &&
+           is_strictly_positive(above ? edge - limit : limit - edge, contextptr);
+  }
+
+  static bool free_rate(const gen & a, const gen & x, GIAC_CONTEXT) {
+    if (a.type != _IDNT || a == x || a == cst_pi || is_undef(a) || is_inf(a) ||
+        !is_assumed_real(a, contextptr))
+      return false;
+    for (const context * c = contextptr; c; c = c->previous) {
+      if (!c->tabptr)
+        continue;
+      sym_tab::const_iterator i = c->tabptr->find(a._IDNTptr->id_name);
+      if (i != c->tabptr->end())
+        return i->second.type == _VECT && i->second.subtype == _ASSUME__VECT;
+    }
+    return true;
+  }
+
+  // Exponential tilting. Combine the two affine exponents before
+  // testing convergence. At equal slopes the integrand is constant,
+  // and a zero multiplier gives zero even on the divergent branch.
+  bool school_decay(const gen & g, const gen & x, const gen & lo, gen & out, bool steps,
+                    GIAC_CONTEXT) {
+    if (!g.is_symb_of_sommet(at_prod) || !school_number(lo) || complex_mode(contextptr) ||
+        complex_variables(contextptr) || approx_mode(contextptr) || step_infolevel(contextptr) ||
+        g._SYMBptr->feuille.type != _VECT || taille(g, 40) >= 40 || !has_op(g, *at_exp))
+      return false;
+    const vecteur & v = *g._SYMBptr->feuille._VECTptr;
+    if (v.size() != 2 && v.size() != 3)
+      return false;
+    gen k = 1, t, r, c = 0;
+    unsigned budget = 30;
+    for (unsigned j = 0; j < v.size(); ++j) {
+      const gen & term = v[j];
+      if (school_number(term) || free_rate(term, x, contextptr)) {
+        if (is_exactly_zero(term))
+          return false;
+        k = term;
+        continue;
+      }
+      if (!term.is_symb_of_sommet(at_exp))
+        return false;
+      gen a, b;
+      const gen & power = term._SYMBptr->feuille;
+      if (has_op(power, *at_inv) || has_op(power, *at_division) || has_op(power, *at_pow) ||
+          !integration_affine_atom(power, x, a, b, budget, 0) || !school_number(b))
+        return false;
+      c += b;
+      if (free_rate(a, x, contextptr) && is_exactly_zero(t))
+        t = a;
+      else if (is_exactly_zero(r) &&
+               ((school_number(a) && is_strictly_positive(-a, contextptr)) ||
+                (a.is_symb_of_sommet(at_neg) && free_rate(a._SYMBptr->feuille, x, contextptr))))
+        r = -a;
+      else
+        return false;
+    }
+    if (is_exactly_zero(t) || is_exactly_zero(r) || r == t)
+      return false;
+    gen d = r - t, at = lo * t + (c - lo * r);
+    gen value = k * exp(at, contextptr) / d;
+    bool converges =
+        school_strict_bound(t, r, false, contextptr) || school_strict_bound(r, t, true, contextptr);
+    if (!converges) {
+      gen diverges;
+      if (school_strict_bound(k, 0, true, contextptr))
+        diverges = plus_inf;
+      else if (school_strict_bound(k, 0, false, contextptr))
+        diverges = minus_inf;
+      else
+        diverges = symbolic(at_when,
+                            makesequence(symb_equal(k, 0), 0,
+                                         symbolic(at_when, makesequence(symb_superieur_strict(k, 0),
+                                                                        plus_inf, minus_inf))));
+      value = symbolic(at_when, makesequence(symb_superieur_strict(r, t), value, diverges));
+    }
+    if (!steps) {
+      out = value;
+      return true;
+    }
+    gen body = k * symb_exp((t - r) * x + c);
+    gen first = symbolic(at_integrate, makesequence(body, x, lo, plus_inf));
+    gen F = body / (t - r);
+    if (!converges)
+      F = symbolic(at_when, makesequence(symb_equal(t, r), k * exp(c, contextptr) * x, F));
+    out = gen(makevecteur(first, F, value), _LIST__VECT);
+    return true;
+  }
+
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
 #endif
@@ -12283,6 +12395,16 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
     // Do this before interval assumptions evaluate abs(sin(...)): their
     // sign analysis may enumerate millions of zeros over a long interval.
     gen period_result;
+    // Test cheap, certified changes of variable before the general
+    // substitution search. Leave variable denominators on its original path.
+    if (s == 4 &&
+        (((school_number(v[2]) && school_number(v[3])) &&
+          (has_op(v[0], *at_acosh) || has_op(v[0], *at_asinh))) ||
+         v[0].is_symb_of_sommet(at_asinh) ||
+         ((v[0].is_symb_of_sommet(at_prod) || v[0].is_symb_of_sommet(at_division)) &&
+          has_op(v[0], *at_sqrt))) &&
+        bounded_integral(v, period_result, contextptr, true))
+      return period_result;
     if (s == 4 && !approx_mode(contextptr) && !has_num_coeff(v[0]) && !has_num_coeff(v[2]) &&
         !has_num_coeff(v[3]) &&
         (integrate_real_definite(v[0], x, eval(v[2], 1, contextptr), eval(v[3], 1, contextptr),
@@ -14503,6 +14625,15 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
           !integration_resource_rational(slope) || !integration_resource_rational(shift))))
       return false;
     gen t = z + v[2], N = v[3] - v[2] + 1;
+    if (school_number(t)) {
+      // With a fixed shift no symbolic membership test is needed.
+      if (t.is_integer() && !is_strictly_positive(t, contextptr) &&
+          !is_strictly_positive(-N - t, contextptr))
+        res = undef;
+      else
+        res = nd[0] / A * (gen(1) / t - gen(1) / (t + N));
+      return true;
+    }
     gen answer = ratnormal(nd[0] / A * (gen(1) / t - gen(1) / (t + N)), contextptr);
     // Finite cancellation does not assign values at the original internal
     // poles. Integer membership in [-N,0] represents all N+1 excluded
@@ -14528,6 +14659,8 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
     maple_sum_product_unquote(v, contextptr);
     int s = int(v.size());
     gen telescope;
+    if (school_sum(v, telescope, contextptr))
+      return telescope;
     if (sum_affine_telescope(v, telescope, contextptr))
       return telescope;
     if (is_zero(ratnormal(v[0], contextptr)))

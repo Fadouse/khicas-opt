@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++ -I.. -I../include -DHAVE_CONFIG_H -DIN_GIAC -DGIAC_GENERIC_CONSTANTS -fno-strict-aliasing -g -c gen.cc -Wall" -*-
 #include "giacPCH.h"
+#include "hyper.h"
 #ifdef KMALLOC
 // const size_t stackptr=0xffffffff,stack_mask=0x1ffff;
 const size_t stackptr = 0x78000, stack_mask = 0x7ffff;
@@ -2079,9 +2080,12 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     const gen * ansptr;
     ref_vecteur * vptr;
     const_iterateur it = g._VECTptr->begin(), itend = g._VECTptr->end(), jt, jtend;
+    // Immediate numbers are already evaluated. Keep the interrupt checks of
+    // the general path for long rows, including long function argument lists.
+    bool short_row = g._VECTptr->size() <= 32;
     if (subtype != _SET__VECT && subtype != _SEQ__VECT) {
       for (; it != itend; ++it) {
-        if (it->in_eval(level, evaled, contextptr))
+        if ((!short_row || it->type > _DOUBLE_) && it->in_eval(level, evaled, contextptr))
           break;
       }
       if (it == itend)
@@ -2109,7 +2113,8 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     for (; it != itend; ++it) {
       if (it->is_symb_of_sommet(at_comment))
         continue;
-      ansptr = (it->in_eval(level, tmp, contextptr)) ? &tmp : &*it;
+      ansptr =
+          (!short_row || it->type > _DOUBLE_) && it->in_eval(level, tmp, contextptr) ? &tmp : &*it;
       if (ansptr->type == _VECT && ansptr->subtype == _SEQ__VECT) {
         jt = ansptr->_VECTptr->begin();
         jtend = ansptr->_VECTptr->end();
@@ -2472,10 +2477,10 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
             const gen & vptrfront = vptr->front();
             const gen & vptrback = vptr->back();
             gen a;
-            if (!vptrfront.in_eval(level, a, contextptr))
+            if (vptrfront.type <= _DOUBLE_ || !vptrfront.in_eval(level, a, contextptr))
               a = vptrfront;
             if (a.type != _VECT || a.subtype != _SEQ__VECT) {
-              if (!vptrback.in_eval(level, evaled, contextptr))
+              if (vptrback.type <= _DOUBLE_ || !vptrback.in_eval(level, evaled, contextptr))
                 evaled = vptrback;
               if (evaled.type != _VECT || evaled.subtype != _SEQ__VECT) {
                 if (is_plus)
@@ -6703,6 +6708,18 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         }
         return operator_times(base, base, contextptr);
       }
+      if (exponent.val == 2 && base.is_symb_of_sommet(at_prod)) {
+        gen value;
+        if (school_surd_square(base, value, contextptr))
+          return value;
+      }
+    } else if (exponent.type == _FRAC && (base.type == _INT_ || base.type == _FRAC) &&
+               exponent._FRACptr->num == 1 && exponent._FRACptr->den.type == _INT_ &&
+               exponent._FRACptr->den.val >= 3 && exponent._FRACptr->den.val <= 30 &&
+               !approx_mode(contextptr) && !step_infolevel(contextptr)) {
+      gen root;
+      if (school_perfect_root(base, exponent._FRACptr->den.val, root))
+        return root;
     }
     if (is_undef(base))
       return base;

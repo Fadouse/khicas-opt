@@ -1,6 +1,7 @@
 // -*- mode:C++ ; compile-command: "g++ -I. -I.. -I../include -g -c vecteur.cc -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC" -*-
 #include "giacPCH.h"
 #include "determinant_small.h"
+#include "hyper.h"
 /*
  *  Copyright (C) 2000,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
  *
@@ -12349,8 +12350,12 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
 
   gen _det(const gen & a_orig, GIAC_CONTEXT) {
     gen compact;
-    if (determinant_small(a_orig, compact, contextptr))
+    if (determinant_small(a_orig, compact, contextptr)) {
+      gen reduced;
+      if (school_polynomial(compact, reduced, contextptr))
+        return reduced;
       return compact;
+    }
     if (a_orig.type == _STRNG && a_orig.subtype == -1)
       return a_orig;
     matrice a;

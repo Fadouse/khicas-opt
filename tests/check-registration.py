@@ -17,7 +17,9 @@ COMMANDS = {
 }
 ADDITIONS = {name: name for name in COMMANDS | {
     "Li2", "EllipticF", "intsteps", "sech", "csch", "coth", "perm", "expand",
-    "quartile1", "quartile3", "snedecor_cdf", "ai",
+    "quartile1", "quartile3", "snedecor_cdf", "ai", "implicit_diff", "implicitdiff",
+    "normal_cdf", "normal_icdf", "student_cdf", "student_icdf", "chisquare_cdf",
+    "chisquare_icdf", "snedecor_icdf", "cumSum", "cumsum",
 }}
 ADDITIONS.update({
     "arccos": "acos", "arcosh": "acosh", "arcsin": "asin", "arctan": "atan",

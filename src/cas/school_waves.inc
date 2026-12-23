@@ -282,13 +282,22 @@ bool quadratic_wave(lesson & s, const factored & f, unsigned j, const gen & wave
       return false;
     l = subst(y, s.x, s.lo(), false, contextptr);
     h = subst(y, s.x, s.hi(), false, contextptr);
-    if (!school_number(l) || !school_number(h))
+    if (!twice && (!school_number(l) || !school_number(h)))
       return false;
   }
   if (twice) {
     s.F = school_scale(k / B, symb_ln(Q));
-    if (s.definite)
-      s.answer = log_multiple(k / B, (A + B * h * h) / (A + B * l * l), contextptr);
+    if (s.definite) {
+      // At special angles the sine or cosine may be irrational even
+      // though its square is rational. Only the squares enter this ratio.
+      if (taille(l, 16) >= 16 || taille(h, 16) >= 16)
+        return false;
+      gen lo = school_number(l) ? l * l : exact_reduce(l * l, contextptr);
+      gen hi = school_number(h) ? h * h : exact_reduce(h * h, contextptr);
+      if (!school_number(lo) || !school_number(hi))
+        return false;
+      s.answer = log_multiple(k / B, (A + B * hi) / (A + B * lo), contextptr);
+    }
     if (s.teaching && sine)
       s.present(school_scale(2 * f.k, symb_sin(angle) * symb_cos(angle) / Q));
   } else {

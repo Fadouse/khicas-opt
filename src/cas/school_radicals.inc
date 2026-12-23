@@ -223,8 +223,6 @@ bool surface_rule(lesson & s, const gen & a, const gen & b, const gen & k, GIAC_
 }
 
 bool radical_lesson(lesson & s, GIAC_CONTEXT) {
-  if (s.g.type != _SYMB || !has_op(s.g, *at_pow))
-    return false;
   exact_product p;
   if (!p.read(s.g))
     return false;

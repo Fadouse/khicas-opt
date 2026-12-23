@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++ -I.. -g -c -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC solve.cc" -*-
 #include "giacPCH.h"
+#include "hyper.h"
 
 /*
  *  Copyright (C) 2001,14 B. Parisse, R. De Graeve
@@ -2927,6 +2928,9 @@ namespace giac {
     if (s > 2)
       return _fsolve(args, contextptr);
     gen arg1(point2xy(v.front(), contextptr));
+    gen roots;
+    if (s == 2 && school_roots(arg1, v[1], roots, contextptr))
+      return roots;
     if (arg1.type == _VECT) { // Flatten equations which are list of equations
       vecteur w, w1, w2;
       const_iterateur it = arg1._VECTptr->begin(), itend = arg1._VECTptr->end();

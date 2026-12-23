@@ -2419,28 +2419,10 @@
     }
   ],
   "cas50_sh4": {
-    "scope": "Alternating fresh big-endian SH4 guests per build, same virtual clock. Sum of per-case median TMU ticks. Heap allocations exclude fixed slots. Not calculator wall-clock time.",
-    "baseline": "6b0ee9b1d3ba1526aa0d4bdfeea24564de134a86",
-    "toolchain": "sh3eb-elf-g++ 7.3.0, native macOS QEMU 11.1.3 -icount shift=0,sleep=off",
+    "scope": "Fresh macOS big-endian SH4 guests alternate old and new. Each total sums per-input median TMU0 ticks. Compare evaluation separately from parsing and startup. Multi-line inputs include setup. The paper comparison includes only steps passing on both sides. These are VM workloads, not calculator seconds.",
+    "baseline": "dee289e2bcec0479c3d7adb61f2ee29c81872a41",
+    "toolchain": "sh3eb-elf-g++ 7.3.0, macOS QEMU 11.1.3 -M r2d -cpu sh7785 -icount shift=0,sleep=off",
     "before": {
-      "khicas50.g3a": {
-        "size": 2080432,
-        "sha256": "a1ecd71c9d5fa43dd378fef0975941a17663bbb88f1689cdbb40488b26ca5dcd"
-      },
-      "khicas50.ac2": {
-        "size": 2559520,
-        "sha256": "0b4d1c95fc368778230fef258d049354e613e3ca36f1725bda050cbddeab1fba"
-      },
-      "vm-khicas50.bin": {
-        "size": 6044,
-        "sha256": "c3d2d7172ef30535a2bc51b3b83906f93f4b7b65ca5765c21994378e6891d89d"
-      },
-      "vm-khicas50.os.bin": {
-        "size": 20,
-        "sha256": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
-      }
-    },
-    "after": {
       "khicas50.g3a": {
         "size": 2069140,
         "sha256": "a4912fe4e7418326c2e5771995b33e14200b47c7b30ce4e830a3e6f7725d1606"
@@ -2458,737 +2440,1229 @@
         "sha256": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
       }
     },
-    "source_stamp": "31d1387138bf6b6e14cdb91cf9b528f61b7f35e3670c0bceba5d4221f607fbc9",
+    "after": {
+      "khicas50.g3a": {
+        "size": 2092504,
+        "sha256": "0aa993ee071f8b9452a98ab4e9aacb339759fec33d028333a97bd758e8562fa7"
+      },
+      "khicas50.ac2": {
+        "size": 2559436,
+        "sha256": "d55960ae4684da4907a51fc0750c5679062a81cf1e897d63d0d9a3bcbf61ca19"
+      },
+      "vm-khicas50.bin": {
+        "size": 6560,
+        "sha256": "695648956694986b9f71fcc1462389eecd8b37c5636ffc7f6423a9e98be37410"
+      },
+      "vm-khicas50.os.bin": {
+        "size": 20,
+        "sha256": "3a18f558abd995727d666d6111ced0f294e1ed974e9ddf4751d201f70b7ee5b3"
+      }
+    },
+    "source_stamp": "68e35aed5820d7f8cfceb77bed1d1b2c84771cf6f07b9f3b9c9ab147ab2fadb0",
     "test_source_sha256": {
-      "driver.cc": "e6db5c2c7fd3a6cd1ebd115d631cf58a2d389ccdc1fd7e91b25bb7968813d4c8",
-      "os.c": "af71c8579cdb6379bdc1512b0efed582e0079ea74f6d5956f2a8e7911b4df6b6",
-      "start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
-      "run.py": "22bd4e6d9b710aad6b0df94cccf1e00a731c6e81624334b4f6e18664871d8ba6",
       "Makefile": "138150ab30e04817fbe254d1b1b8112d35eca4463a5fe9dee56c6d18ad1e892b",
+      "alevel.py": "0eac1717029dde7bf5187de5ceecbfbf5966ec7eef1a6f11eb888344529dd320",
       "bench.txt": "dfa52a6e005b56694aaaf21a1028b50ede5c7a393b6e393927152ce2bed61cbb",
+      "cambridge.py": "7fbbbe42e30768cbb8c5c5baf0dd55dcc895280fa73d8ca17f6b6d7f4d129c7e",
+      "check_work.py": "db54386bd6c22f007ec22bc7d7c2c9938900a74ec08d266e29d3416c79880816",
       "compare.py": "af430f9b2145aeb8bab83ee0e381fd8e61ad8e2c540adb56484870143443fa4c",
       "compare_integrals.py": "a3410e193f9659f2797d8843e7e2a1069ffd9e8972de2f748873e25dbf02b585",
-      "oxfordaqa.tsv": "39fdc231dffffea3c5f8b27bb05fcc17a896e5a558378d832896c55710bf5b77"
+      "display.py": "1e7722a729e7c2b9c21785cfd71cef5a1f30c2bbaeea83aefc0f86ee63409fcc",
+      "driver.cc": "8f2adda460ee367c872072c13e1c0cb1c36a21f2d322a5b256366b6e884743d4",
+      "memory-test.c": "641b86aa68632d8c7041a87d73179d5820f3cd3325ecbe50700b4f3d42625b35",
+      "os.c": "88f4dd4cf66565bece018a64784174468d324fbe9b314db4d8ec9c86ca56fa84",
+      "oxford_area.tsv": "4ea67a1cd838d4f3134e8e179b67928f11af1bd906925234856045b1c4c5c933",
+      "oxford_math.py": "e009a3955fce417d8a9b621c10cb22673516ab8b9f5f611f8fe20996fccefef8",
+      "oxfordaqa.html": "c35ac3e615d6fcb7a65c17e8b98e1df17960f661da7bff06ce9e1933c0614c48",
+      "oxfordaqa.py": "c611c032313fecf0335e005a6585c21f80f8fcfea6346299b3beb174408031b1",
+      "oxfordaqa.tsv": "39fdc231dffffea3c5f8b27bb05fcc17a896e5a558378d832896c55710bf5b77",
+      "paper_audit.html": "42780d51c005c11ac58a2613109e8e45febabdd9ad9e7e06332a603050f5ad86",
+      "paper_audit.py": "0898c8a333e4353e83cb186f3a996c3768c9570985ed45b84ec47fb2af611d88",
+      "papers.tsv": "25b78976effcb78029aa9b2392024ab19ad4f2e300c656f6c3ef8bc16a5c9f6c",
+      "qemu-r2d-ram.patch": "340c5d7e25659fc951fe07535136fc9db03bdb40b23474e4a70fa9433f9a0e96",
+      "qemu-sh4-rotate.patch": "8fb502dbce2d2cd1ad2b42aec4521a50b3c1761c44eed13ca7a87b310a3547c3",
+      "quantiles.py": "f1096ca54f7090e250c3da95c09df716f0ffa329bcdd6aac1a1a4d2b8bce7938",
+      "r2d.ld": "68595f2137be1948204b4efa4397f5a8f2cc3fbefdd58cd10560d9c126fa7062",
+      "run.py": "22bd4e6d9b710aad6b0df94cccf1e00a731c6e81624334b4f6e18664871d8ba6",
+      "school.py": "51f73b96fb064c7ddd51c1bb1431aebe620d2a5633977fb3d7c6ef9c3a2b9c99",
+      "start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
+      "stress.py": "139a90b141b9a3e6f62b47e30005d538b6e924eda43cff4a5b3d8862ee244e60",
+      "tests.py": "1ffe926d177401eb802f999f211ad9ebf502e3cb500d2c5ac50d960c2130b147",
+      "view_audit.py": "bc1bda9a3e1d5814dc861faf241dbdae8cc69aca9bd254bc171f9e22d5c08883"
     },
     "general_repetitions": 5,
     "general": {
       "inputs": 44,
       "parse": {
-        "before": 71786,
-        "after": 46564,
-        "decrease_percent": 35.135,
-        "fewer": 44,
-        "median_paired_change_percent": -36.479
+        "before": 46564,
+        "after": 46619,
+        "decrease_percent": -0.118,
+        "fewer": 7,
+        "equal": 7,
+        "more": 30,
+        "median_paired_change_percent": 0.123
       },
       "evaluate": {
-        "before": 1034337,
-        "after": 187527,
-        "decrease_percent": 81.87,
-        "fewer": 44,
-        "median_paired_change_percent": -79.954
+        "before": 187527,
+        "after": 150691,
+        "decrease_percent": 19.643,
+        "fewer": 17,
+        "equal": 5,
+        "more": 22,
+        "median_paired_change_percent": 0.005
       },
       "heap_allocations": {
-        "before": 43355,
-        "after": 7791,
-        "decrease_percent": 82.03,
-        "fewer": 44,
-        "median_paired_change_percent": -77.311
+        "before": 7791,
+        "after": 6236,
+        "decrease_percent": 19.959,
+        "fewer": 5,
+        "equal": 38,
+        "more": 1,
+        "median_paired_change_percent": 0.0
       }
     },
     "general_and_polar_cases": [
       {
         "suite": "general",
         "expression": "simplify(2*x+3*x)",
-        "old_parse_ticks": 1486,
-        "parse_ticks": 939,
-        "old_eval_ticks": 4307,
-        "eval_ticks": 1142,
-        "old_heap_allocations": 193,
-        "heap_allocations": 39,
-        "old_extra_peak_bytes": 560,
-        "extra_peak_bytes": 404,
+        "old_parse_ticks": 939,
+        "parse_ticks": 940,
+        "old_eval_ticks": 1142,
+        "eval_ticks": 349,
+        "old_heap_allocations": 39,
+        "heap_allocations": 7,
+        "old_extra_peak_bytes": 404,
+        "extra_peak_bytes": 64,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify((2*x^3-2*x)/(x+1))",
-        "old_parse_ticks": 1998,
-        "parse_ticks": 1391,
-        "old_eval_ticks": 13859,
-        "eval_ticks": 3649,
-        "old_heap_allocations": 588,
+        "old_parse_ticks": 1391,
+        "parse_ticks": 1392,
+        "old_eval_ticks": 3649,
+        "eval_ticks": 3675,
+        "old_heap_allocations": 148,
         "heap_allocations": 148,
-        "old_extra_peak_bytes": 1912,
+        "old_extra_peak_bytes": 1072,
         "extra_peak_bytes": 1072,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify((x^2-y^2)/(x+y))",
-        "old_parse_ticks": 2035,
-        "parse_ticks": 1390,
-        "old_eval_ticks": 13621,
-        "eval_ticks": 4990,
-        "old_heap_allocations": 629,
+        "old_parse_ticks": 1390,
+        "parse_ticks": 1392,
+        "old_eval_ticks": 4990,
+        "eval_ticks": 5015,
+        "old_heap_allocations": 222,
         "heap_allocations": 222,
-        "old_extra_peak_bytes": 1932,
+        "old_extra_peak_bytes": 1188,
         "extra_peak_bytes": 1188,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(sqrt(8)+sqrt(18))",
-        "old_parse_ticks": 1463,
-        "parse_ticks": 885,
-        "old_eval_ticks": 20926,
-        "eval_ticks": 1864,
-        "old_heap_allocations": 1049,
-        "heap_allocations": 72,
-        "old_extra_peak_bytes": 1448,
-        "extra_peak_bytes": 448,
+        "old_parse_ticks": 885,
+        "parse_ticks": 881,
+        "old_eval_ticks": 1864,
+        "eval_ticks": 870,
+        "old_heap_allocations": 72,
+        "heap_allocations": 38,
+        "old_extra_peak_bytes": 448,
+        "extra_peak_bytes": 96,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(sqrt(50))",
-        "old_parse_ticks": 1118,
-        "parse_ticks": 655,
-        "old_eval_ticks": 15924,
-        "eval_ticks": 871,
-        "old_heap_allocations": 832,
+        "old_parse_ticks": 655,
+        "parse_ticks": 653,
+        "old_eval_ticks": 871,
+        "eval_ticks": 884,
+        "old_heap_allocations": 35,
         "heap_allocations": 35,
-        "old_extra_peak_bytes": 1084,
+        "old_extra_peak_bytes": 268,
         "extra_peak_bytes": 268,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(sqrt(72)/sqrt(2))",
-        "old_parse_ticks": 1343,
-        "parse_ticks": 841,
-        "old_eval_ticks": 714,
-        "eval_ticks": 620,
-        "old_heap_allocations": 35,
+        "old_parse_ticks": 841,
+        "parse_ticks": 838,
+        "old_eval_ticks": 620,
+        "eval_ticks": 641,
+        "old_heap_allocations": 28,
         "heap_allocations": 28,
-        "old_extra_peak_bytes": 196,
+        "old_extra_peak_bytes": 116,
         "extra_peak_bytes": 116,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify((x+1)!/x!)",
-        "old_parse_ticks": 1485,
-        "parse_ticks": 944,
-        "old_eval_ticks": 16242,
-        "eval_ticks": 1640,
-        "old_heap_allocations": 806,
+        "old_parse_ticks": 944,
+        "parse_ticks": 945,
+        "old_eval_ticks": 1640,
+        "eval_ticks": 1656,
+        "old_heap_allocations": 72,
         "heap_allocations": 72,
-        "old_extra_peak_bytes": 1516,
+        "old_extra_peak_bytes": 412,
         "extra_peak_bytes": 412,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(sin(x)^2+cos(x)^2)",
-        "old_parse_ticks": 1583,
+        "old_parse_ticks": 1055,
         "parse_ticks": 1055,
-        "old_eval_ticks": 10961,
-        "eval_ticks": 700,
-        "old_heap_allocations": 524,
+        "old_eval_ticks": 700,
+        "eval_ticks": 755,
+        "old_heap_allocations": 16,
         "heap_allocations": 16,
-        "old_extra_peak_bytes": 988,
+        "old_extra_peak_bytes": 72,
         "extra_peak_bytes": 72,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(1-sin(x)^2)",
-        "old_parse_ticks": 1435,
+        "old_parse_ticks": 915,
         "parse_ticks": 915,
-        "old_eval_ticks": 7501,
-        "eval_ticks": 541,
-        "old_heap_allocations": 359,
+        "old_eval_ticks": 541,
+        "eval_ticks": 589,
+        "old_heap_allocations": 11,
         "heap_allocations": 11,
-        "old_extra_peak_bytes": 876,
+        "old_extra_peak_bytes": 72,
         "extra_peak_bytes": 72,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(sin(x)/cos(x))",
-        "old_parse_ticks": 1422,
+        "old_parse_ticks": 916,
         "parse_ticks": 916,
-        "old_eval_ticks": 257735,
-        "eval_ticks": 506,
-        "old_heap_allocations": 11969,
+        "old_eval_ticks": 506,
+        "eval_ticks": 519,
+        "old_heap_allocations": 11,
         "heap_allocations": 11,
-        "old_extra_peak_bytes": 7160,
+        "old_extra_peak_bytes": 40,
         "extra_peak_bytes": 40,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(exp(2*x)/exp(x))",
-        "old_parse_ticks": 1543,
-        "parse_ticks": 995,
-        "old_eval_ticks": 10124,
-        "eval_ticks": 1337,
-        "old_heap_allocations": 441,
+        "old_parse_ticks": 995,
+        "parse_ticks": 998,
+        "old_eval_ticks": 1337,
+        "eval_ticks": 1352,
+        "old_heap_allocations": 47,
         "heap_allocations": 47,
-        "old_extra_peak_bytes": 712,
+        "old_extra_peak_bytes": 364,
         "extra_peak_bytes": 364,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(exp(x+y)/exp(x))",
-        "old_parse_ticks": 1570,
-        "parse_ticks": 1032,
-        "old_eval_ticks": 11892,
-        "eval_ticks": 1472,
-        "old_heap_allocations": 529,
+        "old_parse_ticks": 1032,
+        "parse_ticks": 1034,
+        "old_eval_ticks": 1472,
+        "eval_ticks": 1488,
+        "old_heap_allocations": 55,
         "heap_allocations": 55,
-        "old_extra_peak_bytes": 660,
+        "old_extra_peak_bytes": 488,
         "extra_peak_bytes": 488,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(exp(x)*exp(y))",
-        "old_parse_ticks": 1395,
-        "parse_ticks": 878,
-        "old_eval_ticks": 19588,
-        "eval_ticks": 979,
-        "old_heap_allocations": 890,
+        "old_parse_ticks": 878,
+        "parse_ticks": 882,
+        "old_eval_ticks": 979,
+        "eval_ticks": 990,
+        "old_heap_allocations": 36,
         "heap_allocations": 36,
-        "old_extra_peak_bytes": 2088,
+        "old_extra_peak_bytes": 364,
         "extra_peak_bytes": 364,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(ln(8)/ln(2))",
-        "old_parse_ticks": 1309,
-        "parse_ticks": 813,
-        "old_eval_ticks": 16150,
-        "eval_ticks": 801,
-        "old_heap_allocations": 629,
+        "old_parse_ticks": 813,
+        "parse_ticks": 816,
+        "old_eval_ticks": 801,
+        "eval_ticks": 820,
+        "old_heap_allocations": 25,
         "heap_allocations": 25,
-        "old_extra_peak_bytes": 672,
+        "old_extra_peak_bytes": 64,
         "extra_peak_bytes": 64,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify(ln(2)+ln(3))",
-        "old_parse_ticks": 1356,
-        "parse_ticks": 774,
-        "old_eval_ticks": 2938,
-        "eval_ticks": 748,
-        "old_heap_allocations": 114,
+        "old_parse_ticks": 774,
+        "parse_ticks": 776,
+        "old_eval_ticks": 748,
+        "eval_ticks": 814,
+        "old_heap_allocations": 23,
         "heap_allocations": 23,
-        "old_extra_peak_bytes": 452,
+        "old_extra_peak_bytes": 72,
         "extra_peak_bytes": 72,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify((x^2-1)/(x-1)=x+1)",
-        "old_parse_ticks": 1948,
-        "parse_ticks": 1367,
-        "old_eval_ticks": 13653,
-        "eval_ticks": 4325,
-        "old_heap_allocations": 638,
+        "old_parse_ticks": 1367,
+        "parse_ticks": 1369,
+        "old_eval_ticks": 4325,
+        "eval_ticks": 4385,
+        "old_heap_allocations": 182,
         "heap_allocations": 182,
-        "old_extra_peak_bytes": 1684,
+        "old_extra_peak_bytes": 1060,
         "extra_peak_bytes": 1060,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify([[x,1],[1,x]]*inv([[x,1],[1,x]]))",
-        "old_parse_ticks": 2438,
-        "parse_ticks": 1752,
-        "old_eval_ticks": 52855,
-        "eval_ticks": 15190,
-        "old_heap_allocations": 2404,
-        "heap_allocations": 632,
-        "old_extra_peak_bytes": 2316,
+        "old_parse_ticks": 1752,
+        "parse_ticks": 1755,
+        "old_eval_ticks": 15190,
+        "eval_ticks": 15346,
+        "old_heap_allocations": 632,
+        "heap_allocations": 635,
+        "old_extra_peak_bytes": 1024,
         "extra_peak_bytes": 1024,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "simplify([[(x^2-1)/(x-1),(x^2-1)/(x-1)],[(x^2-1)/(x-1),(x^2-1)/(x-1)]])",
-        "old_parse_ticks": 4140,
-        "parse_ticks": 3207,
-        "old_eval_ticks": 40463,
-        "eval_ticks": 6003,
-        "old_heap_allocations": 1823,
+        "old_parse_ticks": 3207,
+        "parse_ticks": 3209,
+        "old_eval_ticks": 6003,
+        "eval_ticks": 6025,
+        "old_heap_allocations": 222,
         "heap_allocations": 222,
-        "old_extra_peak_bytes": 2336,
+        "old_extra_peak_bytes": 1276,
         "extra_peak_bytes": 1276,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "normal((x^50-1)/(x^5-1))",
-        "old_parse_ticks": 2042,
-        "parse_ticks": 1345,
-        "old_eval_ticks": 8088,
-        "eval_ticks": 6459,
-        "old_heap_allocations": 315,
+        "old_parse_ticks": 1345,
+        "parse_ticks": 1347,
+        "old_eval_ticks": 6459,
+        "eval_ticks": 6461,
+        "old_heap_allocations": 228,
         "heap_allocations": 228,
-        "old_extra_peak_bytes": 3560,
+        "old_extra_peak_bytes": 3040,
         "extra_peak_bytes": 3040,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "factor(x^50-1)",
-        "old_parse_ticks": 1347,
-        "parse_ticks": 795,
-        "old_eval_ticks": 11982,
-        "eval_ticks": 10663,
-        "old_heap_allocations": 520,
+        "old_parse_ticks": 795,
+        "parse_ticks": 794,
+        "old_eval_ticks": 10663,
+        "eval_ticks": 10664,
+        "old_heap_allocations": 445,
         "heap_allocations": 445,
-        "old_extra_peak_bytes": 4200,
+        "old_extra_peak_bytes": 4032,
         "extra_peak_bytes": 4032,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "gcd(x^100-1,x^60-1)",
-        "old_parse_ticks": 1711,
-        "parse_ticks": 1111,
-        "old_eval_ticks": 9691,
-        "eval_ticks": 8902,
-        "old_heap_allocations": 237,
+        "old_parse_ticks": 1111,
+        "parse_ticks": 1112,
+        "old_eval_ticks": 8902,
+        "eval_ticks": 8900,
+        "old_heap_allocations": 207,
         "heap_allocations": 207,
-        "old_extra_peak_bytes": 5932,
+        "old_extra_peak_bytes": 5812,
         "extra_peak_bytes": 5812,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "partfrac((2*x+1)/(x^2-1),x)",
-        "old_parse_ticks": 1978,
-        "parse_ticks": 1339,
-        "old_eval_ticks": 17084,
+        "old_parse_ticks": 1339,
+        "parse_ticks": 1337,
+        "old_eval_ticks": 15291,
         "eval_ticks": 15291,
-        "old_heap_allocations": 942,
+        "old_heap_allocations": 834,
         "heap_allocations": 834,
-        "old_extra_peak_bytes": 2520,
+        "old_extra_peak_bytes": 2288,
         "extra_peak_bytes": 2288,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "diff(sin(x^3+1)*exp(x^2),x)",
-        "old_parse_ticks": 1940,
-        "parse_ticks": 1313,
-        "old_eval_ticks": 2178,
-        "eval_ticks": 1941,
-        "old_heap_allocations": 88,
+        "old_parse_ticks": 1313,
+        "parse_ticks": 1314,
+        "old_eval_ticks": 1941,
+        "eval_ticks": 1954,
+        "old_heap_allocations": 73,
         "heap_allocations": 73,
-        "old_extra_peak_bytes": 484,
+        "old_extra_peak_bytes": 300,
         "extra_peak_bytes": 300,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "integrate(ln(x)^5,x)",
-        "old_parse_ticks": 1468,
-        "parse_ticks": 900,
-        "old_eval_ticks": 108381,
-        "eval_ticks": 2846,
-        "old_heap_allocations": 4851,
+        "old_parse_ticks": 900,
+        "parse_ticks": 901,
+        "old_eval_ticks": 2846,
+        "eval_ticks": 2826,
+        "old_heap_allocations": 117,
         "heap_allocations": 117,
-        "old_extra_peak_bytes": 3644,
+        "old_extra_peak_bytes": 484,
         "extra_peak_bytes": 484,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "integrate(x^2*sin(x),x)",
-        "old_parse_ticks": 1603,
-        "parse_ticks": 1024,
-        "old_eval_ticks": 48765,
-        "eval_ticks": 1921,
-        "old_heap_allocations": 2100,
+        "old_parse_ticks": 1024,
+        "parse_ticks": 1022,
+        "old_eval_ticks": 1921,
+        "eval_ticks": 1826,
+        "old_heap_allocations": 63,
         "heap_allocations": 63,
-        "old_extra_peak_bytes": 1436,
+        "old_extra_peak_bytes": 264,
         "extra_peak_bytes": 264,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "general",
         "expression": "limit((1-cos(x))/x^2,x,0)",
-        "old_parse_ticks": 1826,
+        "old_parse_ticks": 1197,
         "parse_ticks": 1197,
-        "old_eval_ticks": 14166,
-        "eval_ticks": 12958,
-        "old_heap_allocations": 694,
+        "old_eval_ticks": 12958,
+        "eval_ticks": 12960,
+        "old_heap_allocations": 614,
         "heap_allocations": 614,
-        "old_extra_peak_bytes": 1736,
+        "old_extra_peak_bytes": 1480,
         "extra_peak_bytes": 1480,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "series(sin(x),x=0,20)",
-        "old_parse_ticks": 1489,
+        "old_parse_ticks": 936,
         "parse_ticks": 936,
-        "old_eval_ticks": 16095,
-        "eval_ticks": 14822,
-        "old_heap_allocations": 732,
+        "old_eval_ticks": 14822,
+        "eval_ticks": 14836,
+        "old_heap_allocations": 655,
         "heap_allocations": 655,
-        "old_extra_peak_bytes": 1836,
+        "old_extra_peak_bytes": 1540,
         "extra_peak_bytes": 1540,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "sum(k^2,k,1,100)",
-        "old_parse_ticks": 1451,
-        "parse_ticks": 921,
-        "old_eval_ticks": 9010,
-        "eval_ticks": 7613,
-        "old_heap_allocations": 271,
-        "heap_allocations": 161,
-        "old_extra_peak_bytes": 308,
-        "extra_peak_bytes": 292,
+        "old_parse_ticks": 921,
+        "parse_ticks": 922,
+        "old_eval_ticks": 7613,
+        "eval_ticks": 124,
+        "old_heap_allocations": 161,
+        "heap_allocations": 1,
+        "old_extra_peak_bytes": 292,
+        "extra_peak_bytes": 32,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "solve(x^2-5*x+6=0,x)",
-        "old_parse_ticks": 1720,
-        "parse_ticks": 1129,
-        "old_eval_ticks": 14787,
-        "eval_ticks": 13699,
-        "old_heap_allocations": 748,
-        "heap_allocations": 677,
-        "old_extra_peak_bytes": 1440,
-        "extra_peak_bytes": 1260,
+        "old_parse_ticks": 1129,
+        "parse_ticks": 1132,
+        "old_eval_ticks": 13699,
+        "eval_ticks": 1332,
+        "old_heap_allocations": 677,
+        "heap_allocations": 60,
+        "old_extra_peak_bytes": 1260,
+        "extra_peak_bytes": 316,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "solve(x^3-6*x^2+11*x-6=0,x)",
-        "old_parse_ticks": 2147,
-        "parse_ticks": 1484,
-        "old_eval_ticks": 19129,
-        "eval_ticks": 17514,
-        "old_heap_allocations": 906,
-        "heap_allocations": 793,
-        "old_extra_peak_bytes": 1952,
-        "extra_peak_bytes": 1644,
+        "old_parse_ticks": 1484,
+        "parse_ticks": 1486,
+        "old_eval_ticks": 17514,
+        "eval_ticks": 1850,
+        "old_heap_allocations": 793,
+        "heap_allocations": 78,
+        "old_extra_peak_bytes": 1644,
+        "extra_peak_bytes": 444,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "solve([x+y=5,2*x-y=1],[x,y])",
-        "old_parse_ticks": 2399,
-        "parse_ticks": 1701,
-        "old_eval_ticks": 11490,
-        "eval_ticks": 10136,
-        "old_heap_allocations": 550,
+        "old_parse_ticks": 1701,
+        "parse_ticks": 1705,
+        "old_eval_ticks": 10136,
+        "eval_ticks": 10135,
+        "old_heap_allocations": 447,
         "heap_allocations": 447,
-        "old_extra_peak_bytes": 1172,
+        "old_extra_peak_bytes": 816,
         "extra_peak_bytes": 816,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "det([[1,2],[3,4]])",
-        "old_parse_ticks": 1514,
+        "old_parse_ticks": 949,
         "parse_ticks": 949,
-        "old_eval_ticks": 1097,
-        "eval_ticks": 57,
-        "old_heap_allocations": 51,
+        "old_eval_ticks": 57,
+        "eval_ticks": 54,
+        "old_heap_allocations": 1,
         "heap_allocations": 1,
-        "old_extra_peak_bytes": 344,
+        "old_extra_peak_bytes": 20,
         "extra_peak_bytes": 20,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "det(ranm(8,8))",
-        "old_parse_ticks": 1183,
-        "parse_ticks": 657,
-        "old_eval_ticks": 32209,
-        "eval_ticks": 3702,
-        "old_heap_allocations": 1871,
+        "old_parse_ticks": 657,
+        "parse_ticks": 660,
+        "old_eval_ticks": 3702,
+        "eval_ticks": 3701,
+        "old_heap_allocations": 252,
         "heap_allocations": 252,
-        "old_extra_peak_bytes": 3880,
+        "old_extra_peak_bytes": 1252,
         "extra_peak_bytes": 1252,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "rref([[2,1,-1,8],[-3,-1,2,-11],[-2,1,2,-3]])",
-        "old_parse_ticks": 2134,
-        "parse_ticks": 1537,
-        "old_eval_ticks": 2155,
-        "eval_ticks": 1772,
-        "old_heap_allocations": 80,
+        "old_parse_ticks": 1537,
+        "parse_ticks": 1541,
+        "old_eval_ticks": 1772,
+        "eval_ticks": 1762,
+        "old_heap_allocations": 52,
         "heap_allocations": 52,
-        "old_extra_peak_bytes": 616,
+        "old_extra_peak_bytes": 492,
         "extra_peak_bytes": 492,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "inv([[1,2,3],[4,5,6],[7,8,10]])",
-        "old_parse_ticks": 1849,
-        "parse_ticks": 1264,
-        "old_eval_ticks": 3891,
-        "eval_ticks": 365,
-        "old_heap_allocations": 136,
+        "old_parse_ticks": 1264,
+        "parse_ticks": 1267,
+        "old_eval_ticks": 365,
+        "eval_ticks": 359,
+        "old_heap_allocations": 12,
         "heap_allocations": 12,
-        "old_extra_peak_bytes": 1096,
+        "old_extra_peak_bytes": 256,
         "extra_peak_bytes": 256,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "ranm(12,12)*ranm(12,12)",
-        "old_parse_ticks": 1479,
-        "parse_ticks": 922,
-        "old_eval_ticks": 17559,
-        "eval_ticks": 2005,
-        "old_heap_allocations": 173,
+        "old_parse_ticks": 922,
+        "parse_ticks": 928,
+        "old_eval_ticks": 2005,
+        "eval_ticks": 2002,
+        "old_heap_allocations": 44,
         "heap_allocations": 44,
-        "old_extra_peak_bytes": 14448,
+        "old_extra_peak_bytes": 3864,
         "extra_peak_bytes": 3864,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "M:=ranm(20,20)",
-        "old_parse_ticks": 1428,
-        "parse_ticks": 876,
-        "old_eval_ticks": 17645,
+        "old_parse_ticks": 876,
+        "parse_ticks": 880,
+        "old_eval_ticks": 1095,
         "eval_ticks": 1095,
-        "old_heap_allocations": 46,
+        "old_heap_allocations": 24,
         "heap_allocations": 24,
-        "old_extra_peak_bytes": 6104,
+        "old_extra_peak_bytes": 3732,
         "extra_peak_bytes": 3732,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "N:=ranm(20,20)",
-        "old_parse_ticks": 1429,
-        "parse_ticks": 843,
-        "old_eval_ticks": 17675,
-        "eval_ticks": 1096,
-        "old_heap_allocations": 46,
+        "old_parse_ticks": 843,
+        "parse_ticks": 847,
+        "old_eval_ticks": 1096,
+        "eval_ticks": 1095,
+        "old_heap_allocations": 24,
         "heap_allocations": 24,
-        "old_extra_peak_bytes": 6092,
+        "old_extra_peak_bytes": 3728,
         "extra_peak_bytes": 3728,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "M*N",
-        "old_parse_ticks": 1075,
-        "parse_ticks": 549,
-        "old_eval_ticks": 10423,
-        "eval_ticks": 2494,
-        "old_heap_allocations": 173,
+        "old_parse_ticks": 549,
+        "parse_ticks": 550,
+        "old_eval_ticks": 2494,
+        "eval_ticks": 2496,
+        "old_heap_allocations": 22,
         "heap_allocations": 22,
-        "old_extra_peak_bytes": 26964,
+        "old_extra_peak_bytes": 3476,
         "extra_peak_bytes": 3476,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "100!",
-        "old_parse_ticks": 889,
+        "old_parse_ticks": 415,
         "parse_ticks": 415,
-        "old_eval_ticks": 3635,
+        "old_eval_ticks": 446,
         "eval_ticks": 446,
-        "old_heap_allocations": 273,
+        "old_heap_allocations": 27,
         "heap_allocations": 27,
-        "old_extra_peak_bytes": 200,
+        "old_extra_peak_bytes": 144,
         "extra_peak_bytes": 144,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "comb(100,50)",
-        "old_parse_ticks": 1081,
-        "parse_ticks": 597,
-        "old_eval_ticks": 3477,
-        "eval_ticks": 562,
-        "old_heap_allocations": 282,
+        "old_parse_ticks": 597,
+        "parse_ticks": 598,
+        "old_eval_ticks": 562,
+        "eval_ticks": 561,
+        "old_heap_allocations": 34,
         "heap_allocations": 34,
-        "old_extra_peak_bytes": 228,
+        "old_extra_peak_bytes": 212,
         "extra_peak_bytes": 212,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "comb(500,498)",
-        "old_parse_ticks": 1094,
-        "parse_ticks": 608,
-        "old_eval_ticks": 102082,
-        "eval_ticks": 170,
-        "old_heap_allocations": 2686,
+        "old_parse_ticks": 608,
+        "parse_ticks": 609,
+        "old_eval_ticks": 170,
+        "eval_ticks": 168,
+        "old_heap_allocations": 13,
         "heap_allocations": 13,
-        "old_extra_peak_bytes": 19432,
+        "old_extra_peak_bytes": 84,
         "extra_peak_bytes": 84,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "evalf(pi,20)",
-        "old_parse_ticks": 1078,
-        "parse_ticks": 576,
-        "old_eval_ticks": 1632,
+        "old_parse_ticks": 576,
+        "parse_ticks": 578,
+        "old_eval_ticks": 1095,
         "eval_ticks": 1095,
-        "old_heap_allocations": 127,
+        "old_heap_allocations": 92,
         "heap_allocations": 92,
-        "old_extra_peak_bytes": 176,
+        "old_extra_peak_bytes": 168,
         "extra_peak_bytes": 168,
         "form": "same"
       },
       {
         "suite": "general",
         "expression": "approx(sin(1)+cos(2))",
-        "old_parse_ticks": 1365,
-        "parse_ticks": 827,
-        "old_eval_ticks": 558,
+        "old_parse_ticks": 827,
+        "parse_ticks": 826,
+        "old_eval_ticks": 525,
         "eval_ticks": 525,
-        "old_heap_allocations": 5,
+        "old_heap_allocations": 4,
         "heap_allocations": 4,
-        "old_extra_peak_bytes": 52,
+        "old_extra_peak_bytes": 32,
         "extra_peak_bytes": 32,
         "form": "same"
       },
       {
         "suite": "polar",
         "expression": "int(((4*sinh(x)-2)/cosh(x)),x)",
-        "old_parse_ticks": 1963,
-        "parse_ticks": 1338,
-        "old_eval_ticks": 452003,
-        "eval_ticks": 2000,
-        "old_heap_allocations": 19206,
+        "old_parse_ticks": 1338,
+        "parse_ticks": 1340,
+        "old_eval_ticks": 2000,
+        "eval_ticks": 2024,
+        "old_heap_allocations": 63,
         "heap_allocations": 63,
-        "old_extra_peak_bytes": 4864,
+        "old_extra_peak_bytes": 192,
         "extra_peak_bytes": 192,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "polar",
         "expression": "int((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x)",
-        "old_parse_ticks": 2603,
-        "parse_ticks": 1937,
-        "old_eval_ticks": 975265,
-        "eval_ticks": 5278,
-        "old_heap_allocations": 40223,
+        "old_parse_ticks": 1937,
+        "parse_ticks": 1940,
+        "old_eval_ticks": 5278,
+        "eval_ticks": 5355,
+        "old_heap_allocations": 177,
         "heap_allocations": 177,
-        "old_extra_peak_bytes": 7760,
+        "old_extra_peak_bytes": 524,
         "extra_peak_bytes": 524,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "polar",
         "expression": "int((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))",
-        "old_parse_ticks": 2902,
-        "parse_ticks": 2236,
-        "old_eval_ticks": 1486260,
-        "eval_ticks": 31372,
-        "old_heap_allocations": 59829,
+        "old_parse_ticks": 2236,
+        "parse_ticks": 2237,
+        "old_eval_ticks": 31372,
+        "eval_ticks": 31459,
+        "old_heap_allocations": 1277,
         "heap_allocations": 1277,
-        "old_extra_peak_bytes": 10356,
+        "old_extra_peak_bytes": 1176,
         "extra_peak_bytes": 1176,
-        "form": "reformatted"
+        "form": "same"
       },
       {
         "suite": "polar",
         "expression": "simplify(int((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3)))",
-        "old_parse_ticks": 2984,
-        "parse_ticks": 2316,
-        "old_eval_ticks": 1490178,
-        "eval_ticks": 34404,
-        "old_heap_allocations": 59838,
-        "heap_allocations": 1390,
-        "old_extra_peak_bytes": 10224,
+        "old_parse_ticks": 2316,
+        "parse_ticks": 2319,
+        "old_eval_ticks": 34404,
+        "eval_ticks": 34784,
+        "old_heap_allocations": 1390,
+        "heap_allocations": 1394,
+        "old_extra_peak_bytes": 1172,
         "extra_peak_bytes": 1172,
-        "form": "reformatted"
+        "form": "same"
       }
     ],
     "pure_repetitions": 3,
-    "pure_all": {
+    "pure_int": {
       "inputs": 184,
       "parse": {
-        "before": 360575,
-        "after": 247549,
-        "decrease_percent": 31.346,
-        "fewer": 184,
-        "median_paired_change_percent": -31.38
+        "before": 247549,
+        "after": 247944,
+        "decrease_percent": -0.16,
+        "fewer": 11,
+        "equal": 7,
+        "more": 166,
+        "median_paired_change_percent": 0.177
       },
       "evaluate": {
-        "before": 64391731,
-        "after": 2458431,
-        "decrease_percent": 96.182,
-        "fewer": 184,
-        "median_paired_change_percent": -94.263
+        "before": 2458431,
+        "after": 1539804,
+        "decrease_percent": 37.366,
+        "fewer": 121,
+        "equal": 5,
+        "more": 58,
+        "median_paired_change_percent": -0.206
       },
       "heap_allocations": {
-        "before": 2813579,
-        "after": 92260,
-        "decrease_percent": 96.721,
-        "fewer": 184,
-        "median_paired_change_percent": -96.078
+        "before": 92260,
+        "after": 53115,
+        "decrease_percent": 42.429,
+        "fewer": 6,
+        "equal": 171,
+        "more": 7,
+        "median_paired_change_percent": 0.0
       }
     },
-    "pure_both_passed": {
-      "inputs": 181,
+    "pure_intsteps": {
+      "inputs": 184,
       "parse": {
-        "before": 354653,
-        "after": 243702,
-        "decrease_percent": 31.284,
-        "fewer": 181,
-        "median_paired_change_percent": -31.369
+        "before": 254464,
+        "after": 254284,
+        "decrease_percent": 0.071,
+        "fewer": 100,
+        "equal": 64,
+        "more": 20,
+        "median_paired_change_percent": -0.063
       },
       "evaluate": {
-        "before": 63228556,
-        "after": 2445781,
-        "decrease_percent": 96.132,
-        "fewer": 181,
-        "median_paired_change_percent": -94.237
+        "before": 683266,
+        "after": 677858,
+        "decrease_percent": 0.791,
+        "fewer": 134,
+        "equal": 15,
+        "more": 35,
+        "median_paired_change_percent": -0.378
       },
       "heap_allocations": {
-        "before": 2761920,
-        "after": 91910,
-        "decrease_percent": 96.672,
-        "fewer": 181,
-        "median_paired_change_percent": -95.905
+        "before": 23944,
+        "after": 23952,
+        "decrease_percent": -0.033,
+        "fewer": 0,
+        "equal": 183,
+        "more": 1,
+        "median_paired_change_percent": 0.0
       }
     },
-    "pure_baseline_exceptions": [
-      {
-        "session": "2026-01",
-        "unit": "FP1",
-        "item": "4b",
-        "status": "未定"
+    "paper_repetitions": 3,
+    "paper_steps": {
+      "inputs": 465,
+      "parse": {
+        "before": 719005,
+        "after": 719454,
+        "decrease_percent": -0.062,
+        "fewer": 88,
+        "equal": 70,
+        "more": 307,
+        "median_paired_change_percent": 0.088
       },
-      {
-        "session": "2025-06",
-        "unit": "FP2",
-        "item": "6",
-        "status": "残留积分"
+      "evaluate": {
+        "before": 11256674,
+        "after": 3975570,
+        "decrease_percent": 64.683,
+        "fewer": 322,
+        "equal": 17,
+        "more": 126,
+        "median_paired_change_percent": -0.359
       },
-      {
-        "session": "2024-01",
-        "unit": "FP2",
-        "item": "13a.ii",
-        "status": "残留积分"
+      "heap_allocations": {
+        "before": 494202,
+        "after": 164282,
+        "decrease_percent": 66.758,
+        "fewer": 111,
+        "equal": 343,
+        "more": 11,
+        "median_paired_change_percent": 0.0
+      },
+      "at_least_twice_as_fast": 88,
+      "increases_over_five_percent": [
+        {
+          "paper": "FP2",
+          "item": "3a",
+          "old_ticks": 725,
+          "new_ticks": 772
+        },
+        {
+          "paper": "M2",
+          "item": "9b",
+          "old_ticks": 21404,
+          "new_ticks": 24877
+        },
+        {
+          "paper": "9709_21",
+          "item": "6a",
+          "old_ticks": 7632,
+          "new_ticks": 8353
+        }
+      ],
+      "units": {
+        "P1": {
+          "paired": 25,
+          "faster": 18,
+          "before": 268005,
+          "after": 193643
+        },
+        "P2": {
+          "paired": 37,
+          "faster": 18,
+          "before": 810883,
+          "after": 511678
+        },
+        "FP1": {
+          "paired": 30,
+          "faster": 24,
+          "before": 2979713,
+          "after": 170345
+        },
+        "FP2": {
+          "paired": 34,
+          "faster": 26,
+          "before": 944176,
+          "after": 417107
+        },
+        "PSM1": {
+          "paired": 28,
+          "faster": 22,
+          "before": 290969,
+          "after": 139902
+        },
+        "FPSM1": {
+          "paired": 29,
+          "faster": 21,
+          "before": 271729,
+          "after": 152830
+        },
+        "S2": {
+          "paired": 23,
+          "faster": 16,
+          "before": 232148,
+          "after": 82747
+        },
+        "FS2": {
+          "paired": 25,
+          "faster": 20,
+          "before": 308796,
+          "after": 76723
+        },
+        "M2": {
+          "paired": 26,
+          "faster": 14,
+          "before": 190057,
+          "after": 193607
+        },
+        "FM2": {
+          "paired": 24,
+          "faster": 11,
+          "before": 460685,
+          "after": 460972
+        },
+        "9709_11": {
+          "paired": 25,
+          "faster": 17,
+          "before": 209238,
+          "after": 163779
+        },
+        "9709_21": {
+          "paired": 15,
+          "faster": 7,
+          "before": 304068,
+          "after": 131396
+        },
+        "9709_31": {
+          "paired": 23,
+          "faster": 18,
+          "before": 232233,
+          "after": 61049
+        },
+        "9709_41": {
+          "paired": 16,
+          "faster": 13,
+          "before": 69747,
+          "after": 48426
+        },
+        "9709_51": {
+          "paired": 13,
+          "faster": 11,
+          "before": 98570,
+          "after": 77481
+        },
+        "9709_61": {
+          "paired": 11,
+          "faster": 9,
+          "before": 738733,
+          "after": 189979
+        },
+        "9231_11": {
+          "paired": 26,
+          "faster": 20,
+          "before": 1356526,
+          "after": 153387
+        },
+        "9231_21": {
+          "paired": 22,
+          "faster": 18,
+          "before": 943914,
+          "after": 467400
+        },
+        "9231_31": {
+          "paired": 16,
+          "faster": 10,
+          "before": 318046,
+          "after": 120383
+        },
+        "9231_41": {
+          "paired": 17,
+          "faster": 9,
+          "before": 228438,
+          "after": 162736
+        }
       }
-    ]
+    },
+    "formula_preview": {
+      "scope": "Within this development cycle only. The branch baseline had no comparable formula viewer. Time check_do_graph and simulated key handling after expression evaluation. Exclude frame serialization. Compare only byte-identical output, including multi-page and text views.",
+      "before": {
+        "khicas50.g3a": {
+          "size": 2091728,
+          "sha256": "8fe167cb5867bf6867e9b7ab9d96fc477334cb490aac7f1b399e9544d317505e"
+        },
+        "khicas50.ac2": {
+          "size": 2558920,
+          "sha256": "1a0215019d1e5b602a7423e6110e5d406d5abd1b14a5daa037fcafa73b2a3c40"
+        },
+        "vm-khicas50.bin": {
+          "size": 6560,
+          "sha256": "a462f4dde916c0cb0be71b212eddec1db72624be8fe13ae8a6cb8ca78ff29aa2"
+        },
+        "vm-khicas50.os.bin": {
+          "size": 20,
+          "sha256": "3a18f558abd995727d666d6111ced0f294e1ed974e9ddf4751d201f70b7ee5b3"
+        }
+      },
+      "repetitions": 3,
+      "frames": 40,
+      "identical_rgb565": 40,
+      "display_ticks": {
+        "before": 312454,
+        "after": 207636,
+        "decrease_percent": 33.547,
+        "fewer": 40,
+        "equal": 0,
+        "more": 0,
+        "median_paired_change_percent": -36.322
+      },
+      "cases": [
+        {
+          "frame": "fraction",
+          "before": 4445,
+          "after": 2459,
+          "rgb565_sha256": "96baedef57ab1ede2e88ab3c3f13d8f97d79dd718838aa76ad020b62326596ac"
+        },
+        {
+          "frame": "negative",
+          "before": 4462,
+          "after": 2478,
+          "rgb565_sha256": "aea4a504d08673039fd251d26a9b7a1f5bfcf476065eb272220e78498151ea86"
+        },
+        {
+          "frame": "polar",
+          "before": 14107,
+          "after": 10536,
+          "rgb565_sha256": "0c4d0c54519abcd96a46f2ee4b093c63fc22b5ee9c382c1ee75a1379a5bc08fd"
+        },
+        {
+          "frame": "primitive",
+          "before": 20943,
+          "after": 15685,
+          "rgb565_sha256": "6e23fee5d1463133355e87413e5dd97f1dcc08bb3faa1d3a5284239b9d51e27a"
+        },
+        {
+          "frame": "work",
+          "before": 7839,
+          "after": 6083,
+          "rgb565_sha256": "79f97a34bc3d88b7bbfb2428d163fe4bad1157245dd041e40b6e7e64f9eaa6e8"
+        },
+        {
+          "frame": "bounds",
+          "before": 22087,
+          "after": 16890,
+          "rgb565_sha256": "fb9919b20c514991f0bb3334033ee6d323465efa0766260475f4256c08943a2a"
+        },
+        {
+          "frame": "identity",
+          "before": 5163,
+          "after": 3264,
+          "rgb565_sha256": "38a759806ff34cee69fdd586aed78bbaefeddd98958d701ac530120a2373a588"
+        },
+        {
+          "frame": "matrix",
+          "before": 5248,
+          "after": 3340,
+          "rgb565_sha256": "48d71ba40ab9b9071b398c72bb0cb154e3804f20ea1d30dc3515af25147f0302"
+        },
+        {
+          "frame": "roots",
+          "before": 4637,
+          "after": 2669,
+          "rgb565_sha256": "ce1ac23bc08e134decbd4cae0c28b1a8fa672481860c53f0af94ceec993dab97"
+        },
+        {
+          "frame": "vector",
+          "before": 4737,
+          "after": 2782,
+          "rgb565_sha256": "b1228558bc150ae2b6fe9496da01655bd20ceefa2d7ed99612d1a6c5df542a02"
+        },
+        {
+          "frame": "complex",
+          "before": 4315,
+          "after": 2316,
+          "rgb565_sha256": "dd0071a12e4c76326cb370efa6cde3892f53ad907cadaa8d74ca87ac4a9e96a9"
+        },
+        {
+          "frame": "exponent",
+          "before": 5091,
+          "after": 3162,
+          "rgb565_sha256": "c36b2d004329ca09c5513788d41cc7b0c47aef39b589060fabdce16ea14476b9"
+        },
+        {
+          "frame": "greek",
+          "before": 4812,
+          "after": 2872,
+          "rgb565_sha256": "cbbcf527ae6dee609f8b5b1ecfb3c6297b2facaa2c5fb31a37a4f6ac18fc22bb"
+        },
+        {
+          "frame": "substitution",
+          "before": 5134,
+          "after": 3239,
+          "rgb565_sha256": "d2bb3c27739b570ffb09fa2e3a328aa9aefef08258fb415f5e48b2d088835f8e"
+        },
+        {
+          "frame": "zoom",
+          "before": 9447,
+          "after": 5513,
+          "rgb565_sha256": "645a3dcfefffeeac8f3540cbb0737116d2f3b988e2bfaef654b7e841d016257c"
+        },
+        {
+          "frame": "text",
+          "before": 10116,
+          "after": 6312,
+          "rgb565_sha256": "3efe29ad0951de4729c19ab8e0e563a583663f0b80c27ee7f9c89182055eb8ca"
+        },
+        {
+          "frame": "integral",
+          "before": 5005,
+          "after": 3099,
+          "rgb565_sha256": "6b746e260b3a31764a468407be14b33cdd95e2f20c4f6602a107ce1693f5235a"
+        },
+        {
+          "frame": "derivative",
+          "before": 5010,
+          "after": 3086,
+          "rgb565_sha256": "7ecd7b56fb066f11282b5356e44084052fb4cadf905cdf36108fa8518df8c22f"
+        },
+        {
+          "frame": "sum",
+          "before": 4777,
+          "after": 2840,
+          "rgb565_sha256": "f9ef33e6883d4ba182594f70774664bd8405de5913ad300ee76814f6862036d4"
+        },
+        {
+          "frame": "product",
+          "before": 4895,
+          "after": 2970,
+          "rgb565_sha256": "6ac71489b748cf3730726ea8267ddbc6651f13b5c2c7005e01d0619717037ee8"
+        },
+        {
+          "frame": "limit",
+          "before": 4966,
+          "after": 3052,
+          "rgb565_sha256": "4f179eb9384e7a7fbdc75353fb7fe91b57ff7d14392ca021afa5e27fc416d2c7"
+        },
+        {
+          "frame": "improper",
+          "before": 5536,
+          "after": 3691,
+          "rgb565_sha256": "aa8c2774d86ac665f13eabebe8b7904aeb9c6f251d877746705b6789d1f3630e"
+        },
+        {
+          "frame": "diverges",
+          "before": 11119,
+          "after": 7424,
+          "rgb565_sha256": "a1647f454cb4fd695fafcdcbe8b9fb62911f4e011d299510b4f589938eb43f25"
+        },
+        {
+          "frame": "condition",
+          "before": 11408,
+          "after": 7713,
+          "rgb565_sha256": "99c1bee8514a86ee75e9641e781e24c348f52ca2912ddf0816254c72226edea4"
+        },
+        {
+          "frame": "piecewise",
+          "before": 5456,
+          "after": 3594,
+          "rgb565_sha256": "50597b4bd71a4e9ce22423f1dd6f7763660da9917ff183fb821153ac4cac8d80"
+        },
+        {
+          "frame": "matrix_text",
+          "before": 10544,
+          "after": 6787,
+          "rgb565_sha256": "445e81cca2a8f9bd3fe6b583585d983d449c7bfe2feb6b4cca6c48aa6cb873b5"
+        },
+        {
+          "frame": "matrix_back",
+          "before": 15380,
+          "after": 9674,
+          "rgb565_sha256": "b52c2d9520d8db24a940f26717e353ce46a1f2e9d4667c65e8c7fa92d1651342"
+        },
+        {
+          "frame": "density",
+          "before": 15456,
+          "after": 9748,
+          "rgb565_sha256": "39e57a1062ad816e2e33727431f05d4cd418c6ca104eb230253b450b0d014023"
+        },
+        {
+          "frame": "implicit",
+          "before": 5318,
+          "after": 3407,
+          "rgb565_sha256": "8f9a3998e4eca729a7a5bb6fe3974a3808126e2029629603bffb8ce4ceabbdfc"
+        },
+        {
+          "frame": "eigen",
+          "before": 5283,
+          "after": 3399,
+          "rgb565_sha256": "a50940663ebc06aee848181ca3611bd52f1bb1c092df2f93bf2b6555af534284"
+        },
+        {
+          "frame": "domain",
+          "before": 6590,
+          "after": 4833,
+          "rgb565_sha256": "b16919f551574a8e74f72fd0e8bcab2c915c6f5fc6ba47957cfc0f109436af47"
+        },
+        {
+          "frame": "telescope",
+          "before": 5058,
+          "after": 3128,
+          "rgb565_sha256": "85f46ff90f1927a394c93e20e6259a0e14876bd0c081209e2c69c247854bc33b"
+        },
+        {
+          "frame": "conjugate",
+          "before": 5280,
+          "after": 3364,
+          "rgb565_sha256": "6b0ecf7b396d25fc084565080cb16d436ef3eed94c08f2bc7a45a0eb1ee90b8c"
+        },
+        {
+          "frame": "iterate",
+          "before": 6413,
+          "after": 4629,
+          "rgb565_sha256": "8818c66dbd749d25e2ed6ce3009dbbf78f1d11b7d12d02a2b6c3a3b876c93b5e"
+        },
+        {
+          "frame": "decimals",
+          "before": 7001,
+          "after": 5233,
+          "rgb565_sha256": "8a3da53850c2db65acf301fc92886a05dd693ddc5dc3f6bbacc4b962b42457b0"
+        },
+        {
+          "frame": "parameter",
+          "before": 5567,
+          "after": 3668,
+          "rgb565_sha256": "e10d4863bf4b638fffd247ab7df651cb026d1c6c8aaf88742c651632634d1f35"
+        },
+        {
+          "frame": "parameter_raw",
+          "before": 10912,
+          "after": 7158,
+          "rgb565_sha256": "e95df7aaa712d40414310049851ab395a090a33c27693ee8046d02e0760e77e1"
+        },
+        {
+          "frame": "mgf",
+          "before": 10936,
+          "after": 7196,
+          "rgb565_sha256": "285cc32fe6a60fdaeb8f088399e6e5ed4bff6a6a54f576b4b81c7b6bb907b9e4"
+        },
+        {
+          "frame": "dydx",
+          "before": 5927,
+          "after": 4113,
+          "rgb565_sha256": "4b0be632b525b91a94a3c00ae7545038d7a83ac21ed060ea87ae4a5e67a85444"
+        },
+        {
+          "frame": "dy2",
+          "before": 6034,
+          "after": 4230,
+          "rgb565_sha256": "fe8ff34ed1638381a91a836256fb3c94165a41f56b91a8b5a5bde291805f3ab7"
+        }
+      ]
+    },
+    "report_sha256": {
+      "bench.csv": "13fa7d945f4d09e158027f022acb2fe561be0dba1fc7a8669c04fe0b8820e5a4",
+      "intspeed.csv": "642d807e37d2697cc5668ed863bb0598b79ceea2e7eaee9aba4325ede11933bb",
+      "framebench.csv": "af6f45e9183892dd842ef81f146cad7b03dba13dd568189e6aa402d7f2f47629",
+      "papers.csv": "bd131891c522975f0a37dde1b736e3413912ca93758a05b253edf93f06afba8e",
+      "papers.json": "e11a291b8d6a4e77e6b452a32eced3719c95074238ab43a03fee6e4d55ec3514"
+    }
   }
 }

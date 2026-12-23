@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KhiCAS · A-Level 真题逐项核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#1d3439;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}main,header>div{width:min(1500px,95vw);margin:auto}
+header{background:#102d34;color:white;border-bottom:4px solid #ebb450}header>div{padding:29px 0 26px}h1{font-size:clamp(25px,3vw,38px);margin:3px 0 8px;font-weight:670;letter-spacing:.03em}.kicker{color:#8edac8;letter-spacing:.17em;font:600 12px/1.4 ui-monospace,Menlo,monospace}header p{margin:0;color:#d1e6e4}
+a{color:#086f69;text-decoration-thickness:1px;text-underline-offset:3px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 13px}.stats section,details,.grid{border:1px solid #dbe2de;border-radius:10px;background:white}.stats section{padding:14px 19px}.stats b{font-size:27px;font-weight:630;line-height:1.6;display:block;color:#006b64;font-variant-numeric:tabular-nums}small,.muted{font-size:13px;color:#546c70}
+details{padding:10px 17px;margin:10px 0}summary{font-weight:600;cursor:pointer;color:#23545b}details ul{margin:10px 0;padding-left:20px}label{display:grid;gap:3px;color:#3d555a;font-size:12px}
+.filters{display:grid;grid-template-columns:1fr 1fr 1.4fr 2fr auto;gap:9px;align-items:end}input,select,button{font:inherit;font-size:14px;min-width:0;min-height:39px;padding:6px 9px;border:1px solid #b8ccc8;border-radius:6px;background:white;color:#173940}button{cursor:pointer}button:hover{border-color:teal;background:#f2fbf9}
+nav{position:sticky;top:0;z-index:3;padding:12px 0 9px;background:#f6f7f4;border-bottom:1px solid #c6d7d4}#count{margin-top:10px;font-size:13px}.grid{overflow:hidden;margin:12px 0 28px}.row{display:grid;grid-template-columns:12% 27% 18% 22% 13% 8%;border-bottom:1px solid #e4eae7}.row:last-child{border:0}.head{background:#173f46;color:white;font-weight:600}.row>div{padding:13px 12px;min-width:0;overflow-wrap:anywhere}.head>div{padding:9px 12px}
+.row:not(.head):hover{background:#fcfdf6}.row>div:nth-child(4){background:#06776c08}.row>div:last-child{text-align:right;font-variant-numeric:tabular-nums}.row .below{grid-column:2/7;margin:0;padding:0 12px 12px;text-align:left!important;font-size:13px;color:#4b6567}
+.tag{font-size:12px;background:#dff4eb;color:#105c49;border-radius:4px;padding:3px 6px;text-align:center;margin-right:4px;white-space:nowrap}.tag.warn{background:#f8ebcb;color:#774600}.tag.error{background:#f7e0da;color:#963517}.tag.dim{background:#e8eeef;color:#415e64}
+code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:13px/1.6 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}.result{color:#075c56;font-weight:600}.status{font-size:13px}.link{font-size:12px;display:inline-block;margin-right:9px}.method{background:#f2f6f6;margin-top:12px;padding:10px}.method code{font-size:12px}.total{display:flex;justify-content:space-between;align-items:center;gap:12px}.total a{font-size:13px}
+footer{padding-bottom:28px}.summary-table{width:100%;font-size:13px;text-align:left;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #ecf0ed}td button{font-size:13px;padding:0;border:none;color:#096e66;min-height:22px}.summary-wrap{overflow:auto}
+@media(max-width:1050px){.filters{grid-template-columns:1fr 1fr 1fr}#findLabel{grid-column:1/3}.stats{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}.head{display:none}.row>div:first-child,.row>div:nth-child(2),.row .below{grid-column:1/3}.row>div{padding:6px 14px}.row>div:first-child{background:#e9f0ed;padding:10px 14px}.row>div[data-col]:before{content:attr(data-col);color:#5b7477;font-size:12px;display:block;padding-bottom:4px}.row .below{padding:7px 14px 14px}nav{position:static}.total{flex-wrap:wrap}}
+@media(max-width:550px){.stats section{padding:8px 10px}.stats b{font-size:21px}.stats,.filters{gap:6px}.filters{grid-template-columns:1fr 1fr}.filters label:nth-child(3){grid-column:1/3}#findLabel{grid-column:1}.row>div:nth-child(3),.row>div:nth-child(4){grid-column:1/3}.stats small{font-size:11px}.row{grid-template-columns:65% 35%}}
+@media print{nav,.summary-wrap,details,footer{display:none}body,header{background:white;color:black;font-size:10px}.row{break-inside:avoid}code{font-size:9px}.row>div{padding:5px}header p{color:black}.grid{overflow:visible}}
+</style>
+<header><div>
+<div class="kicker">KhiCAS &nbsp; / &nbsp; fx-CG50 &nbsp; / &nbsp; SH4</div>
+<h1>A-Level 真题逐项核对</h1>
+<p>OxfordAQA 2026 年 1 月 · Cambridge 9709 与 9231 2024 年 6 月尾号 1 卷</p>
+</div></header>
+<main>
+<div class="stats" id="stats"></div>
+<details><summary>怎样读这张表</summary>
+<ul>
+<li>按题号列出已识别的计算步骤。题意、建模、证明、作图、筛选合适的根和结论需另写。题号后的短词标明拆出的计算环节。结果相符率不能用于估算整卷分数或全部年份覆盖率。</li>
+<li>参考列依据评分标准（MS）整理。部分单元格记录为核对而整理的中间量、完整根集或等价写法。点「题目」和「评分」可打开原卷与评分文件对应页。OxfordAQA 链接为公开存档，Cambridge 链接为考试局原件。</li>
+<li>命令框中的换行表示分次按 EXE。各行题目从独立会话开始。课堂上先按题设列式，再用计算器核对，最后按题目要求写出过程。</li>
+<li>精确式用符号运算比较，原函数允许相差常数。舍入按指定小数位或有效数字，区间按 MS 允许范围。采样只代表试点一致。条件式保留适用范围。未求出包括本次输入的命令名未注册，旧版可能另有别名。</li>
+<li>同形采用保守的结构比较，允许有理系数、项序和根式记法等变化。异形仍可数学相符。列向量、特征向量和排序另按题意核对。</li>
+<li id="timing"></li></ul>
+<div class="method"><b>镜像 SHA-256</b><div id="hashes"></div></div>
+</details>
+<details><summary>按卷查看数量与耗时</summary>
+<div class="summary-wrap"><table class="summary-table"><thead><tr><th>点卷名筛选</th><th>计算</th><th>书面</th><th>旧版相符</th><th>新版相符</th><th>同形</th><th>可比项</th><th>求值变化</th></tr></thead><tbody id="by"></tbody></table></div>
+</details>
+<nav>
+<div class="filters">
+<label>考试局<select id="board"><option value="">全部</option><option>OxfordAQA</option><option>Cambridge</option></select></label>
+<label>分卷<select id="unit"></select></label>
+<label>核对类型<select id="kind"><option value="">全部记录</option><option value="calc">仅计算</option><option value="fixed">仅新版相符</option><option value="diff">相符但形式不同</option><option value="guard">条件式</option><option value="numeric">数值与区间</option><option value="fast">用时减半或更少</option><option value="slower">耗时增加超过 5%</option><option value="review">新版未相符</option><option value="written">书面作答</option></select></label>
+<label id="findLabel">查找题号、考点或命令<input id="search" type="search" placeholder="例如 13b、矩阵、binomial"></label>
+<button id="reset">重置筛选</button>
+</div>
+<div class="total"><div id="count" aria-live="polite"></div><a href="papers.csv" download>下载同目录的完整 CSV</a></div>
+</nav>
+<div class="grid"><div class="row head"><div>分卷 / 题号</div><div>输入（逐行执行）</div><div>MS 参考</div><div>新版原始结果</div><div>核对 / 形式</div><div>求值</div></div><div id="items"></div></div>
+<footer class="muted">供课后学习与教学核对。符号代数和微积分功能受考试规则限制，请查看 <a href="https://www.oxfordaqa.com/wp-content/uploads/2026/09/oxfordaqa-exams-administration-handbook.pdf#page=107">OxfordAQA 手册</a> 和 Cambridge <a href="https://www.cambridgeinternational.org/Images/697427-2026-2027-syllabus.pdf#page=41">9709</a>、<a href="https://www.cambridgeinternational.org/Images/697357-2026-2027-syllabus.pdf#page=30">9231</a> 大纲。</footer>
+</main>
+<script type="application/json" id="payload">__PAPERS__</script>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const data=JSON.parse($('payload').textContent),s=data.summary,rows=data.rows
+const ok=(r,side='new')=>data.passed.includes(r[side+'_check'])
+const paired=r=>ok(r)&&ok(r,'old')
+const fmt=n=>Number(n).toLocaleString('en-US')
+const delta=(a,b)=>a?((b/a-1)*100).toFixed(1)+'%':'—'
+function tag(parent,name,t,cls=''){
+ const el=document.createElement(name)
+ if(t!==undefined)el.textContent=t
+ el.className=cls
+ parent.appendChild(el)
+ return el
+}
+function stat(title,value,note){
+ const a=tag($('stats'),'section')
+ tag(a,'div',title)
+ tag(a,'b',value)
+ tag(a,'small',note)
+}
+const totalQ=new Set(rows.map(r=>r.unit+' '+r.item.match(/^\d+/)[0])).size
+const structural=rows.filter(r=>ok(r)&&r.new_form!=='按精度').length
+const elapsed=rows.filter(r=>paired(r)&&r.old_ticks>0).map(r=>r.new_ticks/r.old_ticks).sort((a,b)=>a-b)
+const mid=Math.floor(elapsed.length/2)
+const middle=elapsed.length%2?elapsed[mid]:(elapsed[mid-1]+elapsed[mid])/2
+const typical=elapsed.length?'逐项变化中位数 '+((middle-1)*100).toFixed(2)+'%':'暂无可比项'
+stat('真题范围',Object.keys(data.papers).length+' 份 · '+totalQ+' 题',s.written+' 条书面作答要求单列')
+stat('新版相符的计算步骤',s.new.passed+' / '+s.measured,'旧版相符 '+s.old.passed+' 项')
+stat('相符且与参考同形',s.new.form['同形']+' / '+structural,'另有 '+s.new.form['按精度']+' 项按精度核对')
+stat('可比项求值总耗时变化',delta(s.old.ticks,s.new.ticks),s.faster+' / '+s.paired+' 项更快 · '+typical)
+$('timing').textContent='同一 macOS SH4 虚拟机，每版交错运行 '+data.repetitions+' 次，取各项中位数。求值含逐行输入的前置指令，解析、界面和启动时间单列或排除。只对两版均相符的步骤合计 ticks，不能换算为实体机秒数。每项下方列出旧版结果。'
+$('timing').textContent+=' 合计值受耗时较长的题目影响。'+typical+'，'+elapsed.filter(x=>x===1).length+' 项持平，'+elapsed.filter(x=>x>1).length+' 项变慢，其中 '+elapsed.filter(x=>x>1.05).length+' 项增加超过 5%。'
+for(const side of ['old','new']) for(const [file,hash] of Object.entries(data.images[side])) tag($('hashes'),'code',(side==='old'?'基线 ':'新版 ')+file+'  '+hash)
+const unit=$('unit'), board=$('board'), kind=$('kind'), search=$('search')
+function units(){
+ unit.replaceChildren(new Option('全部分卷',''))
+ const selected=rows.filter(r=>!board.value||board.value===r.board)
+ for(const n of new Set(selected.map(r=>r.unit)))unit.add(new Option(n,n))
+}
+for(const [k,v] of Object.entries(data.papers)){
+ const r=rows.find(t=>t.paper===k)
+ const tr=tag($('by'),'tr')
+ const btn=tag(tag(tr,'td'),'button',r.unit)
+ btn.onclick=()=>{reset();board.value=r.board;units();unit.value=r.unit;show();$('items').scrollIntoView({block:'start'})}
+ for(const n of [v.measured,v.written,v.old.passed,v.new.passed,v.new.form['同形']||0,v.paired,delta(v.old.ticks,v.new.ticks)])tag(tr,'td',n)
+}
+function includes(r){
+ if((board.value&&board.value!==r.board)||(unit.value&&unit.value!==r.unit))return false
+ const q=search.value.trim().toLowerCase()
+ if(q&&![r.unit,r.item,r.topic,r.command,r.reference,r.note,r.new_value].join(' ').toLowerCase().includes(q))return false
+ switch(kind.value){
+  case 'calc': return !!r.command
+  case 'written':return !r.command
+  case 'fixed':return ok(r)&&!ok(r,'old')
+  case 'review':return r.command&&!ok(r)
+  case 'diff':return r.new_form==='异形'
+  case 'guard':return r.new_form==='条件式'||r.old_form==='条件式'
+  case 'numeric':return r.new_form==='按精度'
+  case 'fast':return paired(r)&&r.old_ticks>=2*r.new_ticks
+  case 'slower':return paired(r)&&r.new_ticks>r.old_ticks*1.05
+  default:return true
+ }
+}
+function show(){
+ const hits=rows.filter(includes)
+ const fragment=document.createDocumentFragment()
+ $('count').textContent='显示 '+hits.length+' / '+rows.length+' 条　·　计算 '+hits.filter(r=>r.command).length+' 项　·　新版相符 '+hits.filter(r=>ok(r)).length+' 项'
+ for(const r of hits){
+  const row=tag(fragment,'article',undefined,'row')
+  const cell=title=>{const x=tag(row,'div');if(title)x.dataset.col=title;return x}
+  const left=cell()
+  tag(left,'b',r.unit+' · '+r.item)
+  tag(left,'div',r.topic,'muted')
+  for(const [name,url] of [['题目',r.qp_url],['评分',r.ms_url]]){
+   const link=tag(left,'a',name,'link')
+   link.href=url;link.rel='noreferrer';link.target='_blank'
+  }
+  const cmd=cell('输入')
+  tag(cmd,'code',r.command?r.command.split(';').join('\n'):'请写出推理或作图')
+  if(r.domain)tag(cmd,'small','核对范围 '+r.domain)
+  tag(cell('MS 参考'),'code',r.reference)
+  const value=cell('新版')
+  tag(value,'code',r.new_value||'—','result')
+  const state=cell('核对 / 形式')
+  tag(state,'span',r.new_check,'tag '+(!r.command?'dim':!ok(r)?'error':r.new_check==='采样相符'?'warn':''))
+  if(r.command)tag(state,'div',r.new_form,'status')
+  const timing=cell('耗时')
+  tag(timing,'b',r.new_ticks==null?'—':fmt(r.new_ticks))
+  if(paired(r))tag(timing,'div',delta(r.old_ticks,r.new_ticks),'muted')
+  const note=tag(row,'div',undefined,'below')
+  tag(note,'div',r.note)
+  if(r.command){
+   const old=tag(note,'div',undefined,'muted')
+   tag(old,'span','基线 '+r.old_check+(r.old_ticks==null?'':' · '+fmt(r.old_ticks)+' ticks')+'　')
+   tag(old,'span',r.old_value)
+  }
+ }
+ if(!hits.length)tag(fragment,'p','没有符合筛选的记录，试试重置筛选。')
+ $('items').replaceChildren(fragment)
+}
+function reset(){board.value='';kind.value='';search.value='';units();show()}
+board.onchange=()=>{units();show()}
+unit.onchange=kind.onchange=show
+search.oninput=show
+$('reset').onclick=reset
+reset()
+</script>
+</html>

@@ -52,6 +52,21 @@ static bool positive_word(const gen & g, ulonglong & n) {
   return false;
 }
 
+// Match exact integer and rational powers with the same overflow checks used
+// for logarithms. Keep zero, negative bases and symbolic expressions in Giac.
+bool school_perfect_root(const gen & base, unsigned degree, gen & out) {
+  const gen & p = base.type == _FRAC ? base._FRACptr->num : base;
+  const gen & q = base.type == _FRAC ? base._FRACptr->den : plus_one;
+  if (p.type != _INT_ || p.subtype || p.val <= 0 || q.type != _INT_ || q.subtype || q.val <= 0 ||
+      degree < 3 || degree > 30)
+    return false;
+  unsigned a = exact_root(p.val, degree), b = exact_root(q.val, degree);
+  if (!a || !b)
+    return false;
+  out = gen(int(a)) / int(b);
+  return true;
+}
+
 // Factor the exponent, not the integer. Return zero outside the domain,
 // one for a primitive base or the exact power for a reducible argument.
 static int log_base(const gen & a, gen & base, GIAC_CONTEXT) {

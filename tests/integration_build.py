@@ -75,6 +75,8 @@ def compiler_options():
 def stage_school(directory, ref="current", *, integration=False):
     """Copy the actual command dependencies next to the extracted host probes."""
     names = ["hyper.h", "simplify.h", "scalar.h", "logsum.h", "circular.cc", "zhyper.cc"]
+    if '#include "school_forms.inc"' in source(ref, "ksubst.cc"):
+        names.append("school_forms.inc")
     if integration:
         text = source(ref, "zschool.cc")
         names.append("zschool.cc")
@@ -85,19 +87,32 @@ def stage_school(directory, ref="current", *, integration=False):
 
 
 def special_source(directory):
-    """Link real Li2 registration into isolated simplifier/converter tests."""
+    """Link the real registered functions behind standalone FXCG probes."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "dilogarithm.h").write_bytes(
         (source_path("dilogarithm.h")).read_bytes()
     )
-    stage_school(directory)
+    stage_school(directory, integration=True)
+    integral = source("current", "yintg.cc")
+    # The simplifier, derivative and determinant now share zschool's algebra.
+    # Its convergence rule uses the bounded affine reader from yintg.
+    decay = "".join(
+        function(integral, name)
+        for name in (
+            "static bool integration_affine_atom(",
+            "bool school_strict_bound(",
+            "static bool free_rate(",
+            "bool school_decay(",
+        )
+    )
     path = directory / "special.cc"
     (directory / "elliptic_first.h").write_bytes(
         (source_path("elliptic_first.h")).read_bytes()
     )
     path.write_text(
         '#include "giacPCH.h"\n#include "dilogarithm.h"\n#include "elliptic_first.h"\n'
-        '#include "circular.cc"\n#include "zhyper.cc"\n'
+        '#include "circular.cc"\n#include "zhyper.cc"\n#include "zschool.cc"\n'
+        'namespace giac {\n' + decay + '}\n'
     )
     return path
 
@@ -142,6 +157,9 @@ def derivative_source(ref="current"):
             '#include "equation_normalize.h"',
             '#include "equation_normalize.h"\n#include "logarithmic_span.h"',
         )
+    headers = ''.join(f'#include "{name}"\n' for name in ("modpoly.h", "hyper.h")
+                      if f'#include "{name}"' in s)
+    out = out.replace('#include "giacPCH.h"\n', '#include "giacPCH.h"\n' + headers, 1)
     out += "extern const unary_function_ptr * const at_Li2;\nextern const unary_function_ptr * const at_EllipticF;\n"
     out += "gen symb_prog3(const gen &,const gen &,const gen &);\n"
     out += function(source(ref, "zusual.cc"), "  gen _abs(")
@@ -252,6 +270,8 @@ def simplification_source(ref="current"):
     simplified += "gen ataninv2atan(const gen &,GIAC_CONTEXT);\ngen cklin(const gen &,GIAC_CONTEXT);\n"
     if '#include "simplify.h"' in s:
         simplified += '#include "simplify.h"\n'
+    if '#include "school_forms.inc"' in s:
+        simplified += '#include "school_forms.inc"\n'
     simplified += function(source(ref, "zprog.cc"), "  gen symb_prog3(")
     if "  static unsigned simplify_special_terms(" in s:
         if "  static bool simplify_preflight(" in s:
@@ -332,9 +352,10 @@ def build(directory, ref="current", target_simplify=False, target_derive=False):
         (directory / "determinant_small.h").write_text(
             source(ref, "determinant_small.h")
         )
-        matrix_source = (
-            '#include "giacPCH.h"\n#include "determinant_small.h"\nnamespace giac {\n'
-        )
+        matrix_source = '#include "giacPCH.h"\n#include "determinant_small.h"\n'
+        if '#include "hyper.h"' in source(ref, "zvecteur.cc"):
+            matrix_source += '#include "hyper.h"\n'
+        matrix_source += 'namespace giac {\n'
         if '#include "matrix.h"' in source(ref, "zvecteur.cc"):
             matrix = source(ref, "matrix.h")
             matrix_source += function(matrix, "static bool int_matrix_bound(")

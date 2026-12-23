@@ -176,6 +176,14 @@ bool inverse_hyper_parts(lesson & s, const gen & fn, const gen & k, GIAC_CONTEXT
     gen delta = 0;
     for (int i = 2; i <= 3; ++i) {
       gen t = a * s.args[i] + b;
+      if (sign == 1 && parameter(s.args[i], s.x, contextptr)) {
+        // asinh and its primitive are real and continuous on the entire
+        // real axis. acosh, in contrast, requires a proved lower bound.
+        gen endpoint =
+            t * symbolic(at_asinh, t) - symb_pow(1 + pow(t, 2, contextptr), plus_one_half);
+        delta += i == 2 ? -endpoint : endpoint;
+        continue;
+      }
       if (!school_number(t) || (sign == -1 && is_strictly_greater(1, t, contextptr)))
         return false;
       // t*asinh(t) is even. Using |t| avoids logs of nearly cancelling

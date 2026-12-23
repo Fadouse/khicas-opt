@@ -4,6 +4,8 @@ Casio fx-CG50 的符号计算程序，基于官方源码；当前版本 **2026a 
 
 - 符号与数值积分、导数、化简、方程求解、矩阵和精确算术。
 - `intsteps` 显示 A-Level 常用积分变形、原函数及定积分值，支持向量、换元、分部积分与降幂递推。
+- 公式预览直接排版分数、根式、上下标、矩阵、分段条件与微积分符号。程序读取表达式树，无需输入 LaTeX。
+- 支持隐式求导、有限求和、复数模与辐角，以及正态、Student t、卡方和 F 分布的常用分位数命令。
 - 普通方程、参数方程、极坐标方程的六向转换；极坐标优先显示 `r=…`，参数结果显示 `x(t)=…`、`y(t)=…`。
 - 有界积分规则、表达式展开限制、实数定义域与复数分支处理。
 - `Li2`、`EllipticF(phi,m)` 等特殊函数；椭圆积分第二参数采用 Legendre 参数 `m`。
@@ -25,6 +27,21 @@ cart2polar(x^2+y^2=4,[x,y],[r,theta])
 param2cart([cos(t),sin(t)],t,[x,y])
 polar2param(r=1+cos(theta),[r,theta],t)
 ```
+
+### 阅读公式
+
+以实数、弧度制进入 Cas50。在输入行键入 `intsteps(x*exp(x),x,0,1)`，按 EXE。第一屏显示分部积分，按 F2 看原函数，再按 F2 得到 1。多步换元可以有更多页面。看右上角的字号和中间的页码。
+
+| 按键 | 结果预览中的操作 |
+| --- | --- |
+| F1、F2 | 教学页向前、向后循环翻页。普通页自动适配、复制 |
+| F3、F4 | 显示 Edit 时进入原编辑器。在公式、文本之间切换 |
+| F5、F6 | 切换小字、大字 |
+| 方向键 | 平移查看超出窗口的公式 |
+| EXIT、AC | 关闭预览 |
+| EXE | 保存完整结果到 `last` 并退出 |
+
+普通整数和小数直接留在控制台。遇到较复杂的结果可按 F4 查阅原始文本。超出排版上限的内容使用原来的显示方式。分页与字号不改变计算值。
 
 ### 查看积分步骤
 
@@ -73,6 +90,20 @@ approx(res1[2])
 - `simplify(ln(x^2))` 在实变量模式下得到 `2*ln(abs(x))`。当参数符号未知时，两个对数可能需要保留。
 - 题设若给出 `k>0` 和 `a>=2`，依次输入 `assume(k>0)`、`assume(a>=2)`、`intsteps(96/(5*x+k)^2,x,2,a)`，末项为 `96*(a-2)/((10+k)*(5*a+k))`。没有条件时需先判断分母在区间内是否为零。请在空闲变量上设置假设，做完题后用 `purge(k)` 和 `purge(a)` 清除这些假设。
 
+### 其他 A-Level 例题
+
+下列输入可在课后与答卷上的关键步骤对照。正式考试按当季考试局规定准备合规计算器。
+
+| 题型 | 输入 | 本例要点 |
+| --- | --- | --- |
+| 隐式求导 | `implicitdiff(4*x+y=(x-y)^2,y,x)` | 先写因变量再写自变量。另一拼写是 `implicit_diff(F,x,y)`，可在末尾加 1 至 6 的阶数。需满足局部条件 `F_y!=0` |
+| 求和 | `sum((3*r+4)/(r*(r+1))*(1/4)^(r+1),r,1,n)` | 保留首项和尾项，在正整数上使用 |
+| 方程 | `solve(x^2-3*x*sqrt(2)+4=0,x)` | 两个实根是 `sqrt(2)` 和 `2*sqrt(2)` |
+| 累计频数 | `cumSum([16,32,76,64,12])` | 得到 `[16,48,124,188,200]` |
+| 正态概率 | `normal_cdf(28,3.3,23,35)` | 第二个参数填标准差，结果约 0.918 |
+| 分位数 | `normal_icdf(0.25)`、`student_icdf(9,0.9)`、`chisquare_icdf(1,0.95)` | 输入左尾累计概率，注意自由度和尾侧 |
+| 收敛区间 | `intsteps(4*exp(t*x)*exp(-4*x+8),x,2,+infinity)` | 只有 `t<4` 时有限。在第一屏按 F1 查看末页条件 |
+
 ## 构建与检查
 
 需要 Python 3.12+、make、SH4 工具链及 `mkg3a`。主机数学测试另需 C++ 编译器、Giac、GMP、MPFR 和 SymPy。
@@ -96,7 +127,12 @@ python3.12 -B tests/sh4/run.py 'intsteps(x*exp(x),x,0,1)'
 python3.12 -B tests/sh4/tests.py
 python3.12 -B tests/sh4/oxfordaqa.py --out .build/oxford
 python3.12 -B tests/sh4/cambridge.py --csv .build/cambridge.csv
+python3.12 -B tests/sh4/display.py --out .build/screens
+python3.12 -B tests/sh4/school.py
+python3.12 -B tests/sh4/quantiles.py
 ```
+
+代数、分位数及整卷计算步骤对照需要 SymPy 与 mpmath。详见[测试方法和对照表入口](docs/tests-set.md)。公式字形已随源码提供，构建无需字体工具。分发时请附上 [STIX 字体许可证](assets/STIX-OFL.txt)。
 
 此入口运行实际安装文件，系统按键、屏幕、文件和定时器使用测试实现。完整系统 ROM 的验证入口见 [CG50 QEMU](tools/vm/README.md)。测试驱动和 `.882` 只用于开发。真机只复制同一次构建的 `khicas50.g3a` 和 `khicas50.ac2`，替换前请备份这两个文件。不要覆盖个人脚本、会话和 `FMENU.py`。
 

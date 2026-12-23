@@ -1,5 +1,6 @@
 /* -*- mode:C++ ; compile-command: "g++-3.4 -DHAVE_CONFIG_H -I. -I..  -DIN_GIAC -g -c derive.cc" -*- */
 #include "giacPCH.h"
+#include "hyper.h"
 /*
  *  Copyright (C) 2000,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
  *
@@ -2055,6 +2056,12 @@ namespace giac {
       return derive_symbolic_prod(g_orig, i, contextptr);
     if (s.sommet == at_neg)
       return -derive(s.feuille, i, contextptr);
+    if ((s.sommet == at_acos || s.sommet == at_asin) && s.feuille.type == _IDNT &&
+        s.feuille == gen(i) && angle_radian(contextptr) && !complex_mode(contextptr) &&
+        !complex_variables(contextptr) && !step_infolevel(contextptr)) {
+      gen root = symb_pow(1 - pow(s.feuille, 2, contextptr), plus_one_half);
+      return (s.sommet == at_acos ? minus_one : plus_one) / root;
+    }
     if ((s.sommet == at_pow || s.sommet == at_sqrt) &&
         (derive_positive_part_power(g_orig, i, abs_composed, contextptr) ||
          derive_abs_power(g_orig, i, abs_composed, contextptr)))
@@ -2265,6 +2272,9 @@ namespace giac {
       return symbolic(at_program, makesequence(var, 0, res));
     }
     int s = int(v.size());
+    if ((s == 2 || (s == 3 && v[2].type == _INT_ && !v[2].subtype)) &&
+        school_differentiate(v[0], v[1], s == 2 ? 1 : v[2].val, res, contextptr))
+      return res;
     if (s == 2) {
       if (v[1].type == _VECT && v[1].subtype == _SEQ__VECT) {
         vecteur & w = *v[1]._VECTptr;
@@ -2585,16 +2595,24 @@ namespace giac {
     int ndiff = 1;
     if (args._VECTptr->size() == 4) {
       gen g = args._VECTptr->back();
-      if (!is_integral(g) || g.type != _INT_ || g.val < 1)
+      if (!is_integral(g) || g.type != _INT_ || g.val < 1 || g.val > 6)
         return gensizeerr(contextptr);
       ndiff = g.val;
     }
     gen eq(remove_equal(args._VECTptr->front())), x((*args._VECTptr)[1]), y((*args._VECTptr)[2]);
-    gen yprime = -derive(eq, x, contextptr) / derive(eq, y, contextptr);
+    if (eq.type == _VECT || x.type != _IDNT || y.type != _IDNT || x == y || taille(eq, 384) >= 384)
+      return gensizeerr(contextptr);
+    // The implicit function rule is local, on the branch F_y != 0.
+    gen fy = derive(eq, y, contextptr);
+    if (is_zero(fy, contextptr) || is_undef(fy))
+      return undef;
+    gen yprime = -derive(eq, x, contextptr) / fy;
     if (ndiff == 1)
       return yprime;
     gen yn = yprime;
     for (int n = 2; n <= ndiff; ++n) {
+      if (ctrl_c || interrupted || taille(yn, 384) >= 384 || is_undef(yn))
+        return gensizeerr(contextptr);
       yn = ratnormal(derive(yn, x, contextptr) + derive(yn, y, contextptr) * yprime, contextptr);
     }
     return yn;
@@ -2602,6 +2620,23 @@ namespace giac {
   static const char _implicit_diff_s[] = "implicit_diff";
   static define_unary_function_eval(__implicit_diff, &_implicit_diff, _implicit_diff_s);
   define_unary_function_ptr5(at_implicit_diff, alias_at_implicit_diff, &__implicit_diff, 0, true);
+
+  // The two Giac spellings use different argument orders. The compact
+  // calculator supports one constraint and one dependent variable.
+  gen _implicitdiff(const gen & args, GIAC_CONTEXT) {
+    if (args.type != _VECT || (args._VECTptr->size() != 3 && args._VECTptr->size() != 4))
+      return gensizeerr(contextptr);
+    vecteur v(*args._VECTptr);
+    if (v.size() == 4 && v[3].type == _IDNT && v[3] == v[2])
+      v[3] = 2;
+    gen x = v[2];
+    v[2] = v[1];
+    v[1] = x;
+    return _implicit_diff(gen(v, _SEQ__VECT), contextptr);
+  }
+  static const char implicitdiff_name[] = "implicitdiff";
+  static define_unary_function_eval(implicitdiff_fn, &_implicitdiff, implicitdiff_name);
+  define_unary_function_ptr5(at_implicitdiff, alias_at_implicitdiff, &implicitdiff_fn, 0, true);
 
   // mode==0 for domain, ==1 for singular values
   void domain(const gen & f, const gen & x, vecteur & eqs, vecteur & excluded, int mode,
