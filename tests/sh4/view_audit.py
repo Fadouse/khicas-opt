@@ -31,11 +31,11 @@ def jobs(papers, integrals):
             title = ' '.join(row[k] for k in ['考季', '分卷', '题号与分项'])
             expr = row['测试输入']
             setup = row['另测前先输入'].split('|') if row['末项核对'] == '未定' else []
-            first = row['机内第一项']
+            steps = row['机内单层列表']
             # F1 from the first page selects the value. Repeated F2 advances
             # through every individual line of the working.
             definite = len(split_args(expr[9:-1])) == 4
-            pages = lesson_pages(first, definite)
+            pages = lesson_pages(steps, definite)
             for i, name in enumerate(pages):
                 prev = len(pages) - i
                 path = '1' * prev if prev < i else '2' * i

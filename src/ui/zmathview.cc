@@ -246,15 +246,15 @@ namespace giac {
 
     struct formula {
       mark * ops;
-      int used, depth, visited;
-      bool failed, teaching;
+      int used, depth, visited, fit_scale;
+      bool failed;
       const context * ctx;
 
-      formula(mark * buffer, bool steps, GIAC_CONTEXT)
-          : ops(buffer), used(0), depth(0), visited(0), failed(false), teaching(steps),
+      formula(mark * buffer, GIAC_CONTEXT)
+          : ops(buffer), used(0), depth(0), visited(0), fit_scale(0), failed(false),
             ctx(contextptr) {}
       void clear() {
-        used = visited = 0;
+        used = visited = fit_scale = 0;
         failed = false;
       }
       box stop() {
@@ -534,12 +534,17 @@ namespace giac {
       return fence(a, '[', large);
     }
 
-    box formula::sequence(const vecteur & v, bool large) {
+    __attribute__((section(".mathpaint"), noinline)) box formula::sequence(const vecteur & v,
+                                                                           bool large) {
       box a(used);
       for (unsigned i = 0; i < v.size() && !failed; ++i) {
         if (i)
           append(a, glyph(',' - 32, large), 1);
         append(a, layout(v[i], large), i ? 4 : 0);
+        // Once a top-level prefix overflows, the rest cannot make it fit.
+        // A smaller zoom remeasures the list before joining it again.
+        if (depth == 1 && fit_scale && scaled(a.w, fit_scale) > available)
+          break;
       }
       return a;
     }
@@ -815,7 +820,7 @@ namespace giac {
         if (op == at_binary_minus) {
           // The product term in definite integration by parts is held
           // as subst(uv,x,b)-subst(uv,x,a). Never execute a substitution.
-          if (teaching && left.is_symb_of_sommet(at_subst) && right.is_symb_of_sommet(at_subst)) {
+          if (left.is_symb_of_sommet(at_subst) && right.is_symb_of_sommet(at_subst)) {
             const gen &h = left._SYMBptr->feuille, &l = right._SYMBptr->feuille;
             if (h.type == _VECT && l.type == _VECT && h._VECTptr->size() == 3 &&
                 l._VECTptr->size() == 3 && (*h._VECTptr)[1].type == _IDNT &&
@@ -824,7 +829,7 @@ namespace giac {
           }
           a = layout(left, large, 2);
           box minus = sign('-', large);
-          append(minus, layout(right, large, 3), 3);
+          append(minus, layout(right, large, right.is_symb_of_sommet(at_integrate) ? 0 : 3), 3);
           append(a, minus, 3);
           return precedence > 2 ? fence(a, '(', large) : a;
         }
@@ -1043,7 +1048,7 @@ namespace giac {
     }
 
     // Only the result of an actual intsteps call is a lesson. A list with
-    // two or three elements can also represent an ordinary vector.
+    // matching shape can also be user data and must keep its own structure.
     const gen * lesson_input(const gen & request, const gen & result) {
       const gen * call = &request;
       if (request.is_symb_of_sommet(at_sto)) {
@@ -1053,8 +1058,8 @@ namespace giac {
         call = &arg._VECTptr->front();
       }
       if (!call->is_symb_of_sommet(at_intsteps) || result.type != _VECT ||
-          result.subtype != _LIST__VECT ||
-          (result._VECTptr->size() != 2 && result._VECTptr->size() != 3))
+          result.subtype != _LIST__VECT || result._VECTptr->size() < 2 ||
+          result._VECTptr->size() > 99)
         return 0;
       return &call->_SYMBptr->feuille;
     }
@@ -1091,7 +1096,6 @@ namespace giac {
       return &v;
     }
 
-    // A lesson has at most 32 working lines, a primitive and a value.
     // Fit the one- or two-digit numbers in the first native soft key.
     char * page_number(char * p, int n) {
       if (n >= 10)
@@ -1118,82 +1122,124 @@ namespace giac {
     bool present(formula & f, const gen * input, const gen & result, const gen * labels,
                  bool editable, const char * source, bool solutions) {
       const vecteur * lesson = input ? result._VECTptr : 0;
-      const bool definite = lesson && lesson->size() == 3;
-      const vecteur * work = 0;
-      if (lesson && lesson->front().type == _VECT && lesson->front().subtype == _LIST__VECT &&
-          !lesson->front()._VECTptr->empty() && lesson->front()._VECTptr->size() <= 32)
-        work = lesson->front()._VECTptr;
-      int extra = work ? int(work->size()) - 1 : 0;
-      int pages = lesson ? int(lesson->size()) + extra : 1;
-      // A held endpoint difference closes the working list. Show it
-      // after the primitive while retaining the three public result slots.
-      bool endpoints = definite && work && work->back().is_symb_of_sommet(at_binary_minus);
-      const vecteur * limits =
-          definite && input->type == _VECT && input->_VECTptr->size() == 4 ? input->_VECTptr : 0;
+      const int pages = lesson ? int(lesson->size()) : 1;
+      const vecteur * limits = lesson && pages >= 3 && input->type == _VECT &&
+                                       input->subtype == _SEQ__VECT && input->_VECTptr->size() == 4
+                                   ? input->_VECTptr
+                                   : 0;
+      const bool endpoints =
+          limits && pages >= 4 && (*lesson)[pages - 2].is_symb_of_sommet(at_binary_minus);
+      const int primitive = pages - (endpoints ? 3 : 2);
       if (limits && (is_inf((*limits)[2]) || is_inf((*limits)[3]) || is_inf(lesson->back()) ||
                      is_undef(lesson->back()) || lesson->back().is_symb_of_sommet(at_when) ||
-                     has_op(lesson->front(), *at_limit) || has_op((*lesson)[1], *at_integrate)))
+                     has_op(result, *at_limit) || has_op((*lesson)[primitive], *at_integrate)))
         limits = 0;
-      int page = 0, row = 0, zoom = 0, x = 0, y = 0, repeat = 0, delay = 0;
+      // Default to the same list layout as G. F1/F2 can still isolate a
+      // particular step, including its evaluation brackets when applicable.
+      bool focus = false;
+      int term = 0;
+      const vecteur * terms = 0;
+      int page = 0, row = 0, x = 0, y = 0, repeat = 0, delay = 0;
       const vecteur * rows = 0;
-      int joined_width = 0;
+      int joined_width = 0, step_width = 0;
       bool raw = false, fallback = false, rebuild = true;
       char menu[48];
       box layout;
       surface s = {(unsigned short *)GetVRAMAddress(), top, LCD_HEIGHT_PX, normal_scale};
       if (!s.vram)
         return false;
+      // Preview the literal list as it appears in the input line. Parsing it
+      // once, without eval, preserves the same grouping as pressing G on the
+      // printed result (notably for fractions and nested products). Keep the
+      // original object for the editor, clipboard, last and step annotations.
+      gen preview;
+      const gen * shown = &result;
+      if (!source && !labels && result.type == _VECT && result.subtype == _LIST__VECT &&
+          taille(result, 256) < 256 &&
+          (lesson || has_op(result, *at_integrate) || has_op(result, *at_limit))) {
+        const string text = result.print(f.ctx);
+        if (text.size() < GEN_PRINT_BUFSIZE) {
+          const gen parsed = parsed_gen(f.ctx);
+          preview = gen(text, f.ctx);
+          parsed_gen(parsed, f.ctx);
+          if (preview.type == _VECT && preview.subtype == _LIST__VECT &&
+              preview._VECTptr->size() == result._VECTptr->size())
+            shown = &preview;
+        }
+      }
       for (;;) {
-        int pos = page;
-        if (endpoints && (page == extra || page == extra + 1))
-          pos = page == extra ? extra + 1 : extra;
-        int index = larger(0, pos - extra);
-        const gen & item = !lesson ? result : work && !index ? (*work)[pos] : (*lesson)[index];
+        const gen & item = focus ? (*lesson)[page] : result;
         if (rebuild) {
           fallback = false;
           f.clear();
-          const gen & whole = labels ? *labels : item;
-          bool bracket =
-              limits &&
-              (index == 1 || (endpoints && pos < extra && item.is_symb_of_sommet(at_binary_minus)));
+          const gen & whole = labels ? *labels : focus ? item : *shown;
+          bool bracket = focus && limits &&
+                         (page == primitive || (endpoints && page < primitive &&
+                                                item.is_symb_of_sommet(at_binary_minus)));
+          terms = 0;
+          step_width = 0;
           // Reuse the joined width when changing rows. Crossing the width
           // threshold when zooming switches the navigation axes.
           if (!joined_width || !rows) {
             rows = raw ? 0 : expression_rows(whole, labels, solutions);
+            if (rows && whole.type == _VECT)
+              f.fit_scale = s.scale;
             layout = raw       ? plain(f, item, source)
                      : bracket ? f.evaluation(whole, (*limits)[2], (*limits)[3], true)
                                : f.layout(whole, true);
             joined_width = rows ? (f.failed ? max_coord : layout.w) : 0;
-            if (scaled(joined_width, zoom ? zoom : normal_scale) <= available)
+            if (scaled(joined_width, s.scale) <= available) {
               rows = 0;
+              row = term = 0;
+            }
           }
           if (rows) {
             f.clear();
             const gen & part = (*rows)[row];
-            bool subtract = whole.is_symb_of_sommet(at_binary_minus);
-            if (whole.type == _SYMB && row && (subtract || !part.is_symb_of_sommet(at_neg))) {
+            if (whole.type == _VECT && part.type == _SYMB) {
+              // A single step may contain several complete integrals. Keep
+              // their operators while allowing the integrands to pan intact.
+              terms = expression_rows(part, false, false);
+              if (terms) {
+                layout = f.layout(part, true);
+                step_width = f.failed ? max_coord : layout.w;
+                if (scaled(step_width, s.scale) <= available)
+                  terms = 0;
+                f.clear();
+              }
+            }
+            if (!terms)
+              term = 0;
+            else if (term < 0)
+              term = int(terms->size()) - 1;
+            const gen & parent = terms ? part : whole;
+            const gen & entry = terms ? (*terms)[term] : part;
+            bool subtract = parent.is_symb_of_sommet(at_binary_minus);
+            if (parent.type == _SYMB && (terms ? term : row) &&
+                (subtract || !entry.is_symb_of_sommet(at_neg))) {
               layout = f.sign(subtract ? '-' : '+', true);
-              box operand = f.layout(part, true);
-              if (subtract && part.is_symb_of_sommet(at_neg))
+              box operand = f.layout(entry, true);
+              if (subtract && entry.is_symb_of_sommet(at_neg))
                 operand = f.fence(operand, '(', true);
               f.append(layout, operand, 4);
             } else
-              layout = bracket ? f.evaluation(part, (*limits)[2], (*limits)[3], true)
-                               : f.layout(part, true);
+              layout = bracket ? f.evaluation(entry, (*limits)[2], (*limits)[3], true)
+                               : f.layout(entry, true);
           }
           if (f.failed && !raw && (lesson || source)) {
-            rows = 0;
-            joined_width = row = 0;
+            rows = terms = 0;
+            joined_width = row = term = 0;
             f.clear();
             layout = plain(f, item, source);
             fallback = true;
           }
           if (f.failed || !layout.w)
             return false;
-          s.scale = zoom ? zoom : rows && whole.type == _SYMB ? 288 : normal_scale;
           s.reset_cache(f.ops, f.used);
           // Native Cas50 PrintMini draws all six soft keys. The page index
           // shares the previous-page key, leaving the full canvas for math.
+          if (lesson && !focus)
+            page = row;
           strcpy(menu, pages > 1 ? "<      | Next |" : " Auto  | Copy |");
           if (pages > 1 || rows) {
             if (pages == 1)
@@ -1223,7 +1269,14 @@ namespace giac {
         s.last = LCD_HEIGHT_PX;
         scrollbar(s, x, width, available, false);
         int stride = larger(h, height);
-        scrollbar(s, row * stride + y, rows ? int(rows->size()) * stride : h, height, true);
+        int position = row * stride + y;
+        int span = rows ? int(rows->size()) * stride : h;
+        if (terms) {
+          const int count = int(terms->size());
+          position = row * stride + (term * stride + y) / count;
+          span += height - (height + count - 1) / count;
+        }
+        scrollbar(s, position, span, height, true);
         int key = 0;
         casiostatus(0, 0, 0, 0);
         if (repeat && zoom_held(repeat, 0)) {
@@ -1257,12 +1310,13 @@ namespace giac {
         }
         if (key == KEY_CTRL_F4) {
           raw = !(raw || fallback);
-          joined_width = row = 0;
+          joined_width = row = term = 0;
           rebuild = true;
         }
         bool out = key == KEY_CTRL_F5 || key == KEY_CHAR_MINUS;
         if (out || key == KEY_CTRL_F6 || key == KEY_CHAR_PLUS) {
-          zoom = larger(min_scale, smaller(max_scale, s.scale + (out ? -zoom_step : zoom_step)));
+          const int zoom =
+              larger(min_scale, smaller(max_scale, s.scale + (out ? -zoom_step : zoom_step)));
           if (zoom != s.scale) {
             // When already panned, keep the centre of the viewport in place.
             if (x)
@@ -1272,7 +1326,9 @@ namespace giac {
             s.scale = zoom;
             s.reset_cache(f.ops, f.used);
             if (joined_width && (scaled(joined_width, zoom) > available) != bool(rows)) {
-              joined_width = row = 0;
+              joined_width = 0;
+              rebuild = true;
+            } else if (step_width && (scaled(step_width, zoom) > available) != bool(terms)) {
               rebuild = true;
             }
             if (key == KEY_CTRL_F5 || key == KEY_CTRL_F6)
@@ -1280,8 +1336,9 @@ namespace giac {
           }
         }
         if ((pages == 1 && key == KEY_CTRL_F1) || key == '0') {
-          zoom = 0;
-          joined_width = row = 0;
+          s.scale = normal_scale;
+          focus = false;
+          joined_width = row = term = 0;
           raw = false;
           rebuild = true;
         }
@@ -1294,15 +1351,23 @@ namespace giac {
         if (key == KEY_SHIFT_RIGHT)
           x = width;
         if (key == KEY_CTRL_UP) {
-          if (rows && !y && row) {
+          if (terms && !y && term) {
+            --term;
+            rebuild = true;
+          } else if (rows && !y && row) {
             --row;
+            term = -1;
             rebuild = true;
           } else
             y -= 36;
         }
         if (key == KEY_CTRL_DOWN) {
-          if (rows && y + height >= h && row + 1 < int(rows->size())) {
+          if (terms && y + height >= h && term + 1 < int(terms->size())) {
+            ++term;
+            rebuild = true;
+          } else if (rows && y + height >= h && row + 1 < int(rows->size())) {
             ++row;
+            term = 0;
             rebuild = true;
           } else
             y += 36;
@@ -1314,8 +1379,9 @@ namespace giac {
           if (key == KEY_CTRL_F2 || key == KEY_CTRL_PAGEDOWN)
             next = (page + 1) % pages;
           if (next != page) {
+            focus = true;
             page = next;
-            joined_width = row = 0;
+            joined_width = row = term = 0;
             rebuild = true;
           }
         } else {
@@ -1336,7 +1402,7 @@ namespace giac {
     mark * items = (mark *)malloc(max_marks * sizeof(mark));
     if (!items)
       return false;
-    formula f(items, input != 0, contextptr);
+    formula f(items, contextptr);
     bool handled =
         present(f, input, result, labels, editable, source, request.is_symb_of_sommet(at_solve));
     free(items);

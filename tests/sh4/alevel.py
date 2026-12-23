@@ -17,7 +17,9 @@ SECTOR_STEPS = [
     f'integrate(8-6*sech(x)^2-8*tanh(x)*sech(x),x,{LOW},{HIGH})-'
     f'integrate((cosh(2*x)+1)/4,x,{LOW},{HIGH})',
     '(8*x-6*tanh(x)+8*sech(x))-(x/4+sinh(2*x)/8)',
+    PRIMITIVE,
     f'(31*{HIGH}/4-7*sqrt(10)/4)-(31*{LOW}/4+3*sqrt(2)/4)',
+    VALUE,
 ]
 
 FORMS = [
@@ -26,7 +28,7 @@ FORMS = [
     ('intsteps(sqrt(x)*sqrt(1-4/x+4/x^2),x,1,3)[0]',
      'integrate(-sqrt(x)+2/sqrt(x),x,1,2)+integrate(sqrt(x)-2/sqrt(x),x,2,3)'),
     ('intsteps(sqrt(x)*sqrt(1-4/x+4/x^2),x,1,3)[2]', '16*sqrt(2)/3-2*sqrt(3)-10/3'),
-    ('intsteps((1+x)^n*sin(pi*x),x,0,1)[0][2]',
+    ('intsteps((1+x)^n*sin(pi*x),x,0,1)[2]',
      'pi^2*integrate((1+x)^n*sin(pi*x),x,0,1)=(pi*(2^n+1)-n*(n-1)*integrate((1+x)^(n-2)*sin(pi*x),x,0,1))'),
     # Cambridge 9231/01 June 2007, surface of revolution, polar area,
     # and the first two members of a reduction formula.
@@ -116,7 +118,7 @@ FORMS = [
     ('intsteps(sin(x)*cos(2*x),x)', 'list[integrate((sin(3*x)-sin(x))/2,x),-cos(3*x)/6+cos(x)/2]'),
     ('intsteps(cos(x)*sin(3*x),x)', 'list[integrate((sin(4*x)+sin(2*x))/2,x),-cos(4*x)/8-cos(2*x)/4]'),
     ('intsteps(x*sqrt(2*x+5),x)',
-     'list[list[u=(2*x+5),diff(2*x+5,x)=2,integrate(u^(3/2)/4-5*sqrt(u)/4,u)],(2*x+5)^(5/2)/10-5*(2*x+5)^(3/2)/6]'),
+     'list[u=(2*x+5),diff(2*x+5,x)=2,integrate(u^(3/2)/4-5*sqrt(u)/4,u),(2*x+5)^(5/2)/10-5*(2*x+5)^(3/2)/6]'),
     ('intsteps((x*cos(2*x))^2,x)',
      'list[integrate(x^2*(1+cos(4*x))/2,x),x^2*sin(4*x)/8+x*cos(4*x)/16-sin(4*x)/64+x^3/6]'),
     ('intsteps(1/(x*(x+1)),x,1,3)', 'list[integrate(1/x-1/(x+1),x,1,3),ln(abs(x))-ln(abs(x+1)),ln(3/2)]'),
@@ -144,7 +146,7 @@ FORMS = [
     ('intsteps(x*ln(x),x)', 'list[x^2/2*ln(x)-integrate(x/2,x),x^2*ln(x)/2-x^2/4]'),
     ('intsteps(1/x,x,-1,1)', 'list[limit(integrate(1/x,x,-1,h),h,0,-1)+limit(integrate(1/x,x,h,1),h,0,1),ln(abs(x)),undef]'),
     (f'intsteps({AREA},x,asinh(1),asinh(3))',
-     f'list[list[{",".join(SECTOR_STEPS)}],{PRIMITIVE},{VALUE}]'),
+     f'list[{",".join(SECTOR_STEPS)}]'),
     ('intsteps(x^(-3/4),x,0,4)',
      'list[limit(integrate(x^(-3/4),x,h,4),h,0,1),4*x^(1/4),4*sqrt(2)]'),
     ('int(1/x^2,x,-3,5)', '+infinity'),
@@ -156,7 +158,7 @@ FORMS = [
     ('intsteps(sqrt((x^2-x)^2+(2*x^(3/2))^2),x,0,sqrt(2))',
      'list[integrate(x^2+x,x,0,sqrt(2)),x^3/3+x^2/2,2*sqrt(2)/3+1]'),
     ('intsteps(x/(1-x^2)^(3/2),x,0,1/2)',
-     'list[list[x=(sin(u)),diff(sin(u),u)=(cos(u)),integrate(sec(u)*tan(u),u,0,pi/6)],1/sqrt(1-x^2),2/sqrt(3)-1]'),
+     'list[x=(sin(u)),diff(sin(u),u)=(cos(u)),integrate(sec(u)*tan(u),u,0,pi/6),1/sqrt(1-x^2),2/sqrt(3)-1]'),
     ('intsteps([x,2*x+1],x,0,1)', 'list[[integrate(x,x,0,1),integrate(2*x+1,x,0,1)],[x^2/2,x^2+x],[1/2,2]]'),
     ('intsteps([x,2*x])', 'list[[integrate(x,x),integrate(2*x,x)],[x^2/2,x^2]]'),
     ('intsteps(x*exp(x),x,0,1)',
@@ -181,13 +183,29 @@ FORMS = [
     ('x', '5'), ('purge(x)', '5'),
     ('u:=3', '3'),
     ('intsteps(1/(exp(u)+1),u)',
-     'list[list[t=(exp(u)+1),diff(exp(u)+1,u)=(exp(u)),integrate(1/(t*(t-1)),t)],u-ln(exp(u)+1)]'),
+     'list[t=(exp(u)+1),diff(exp(u)+1,u)=(exp(u)),integrate(1/(t*(t-1)),t),u-ln(exp(u)+1)]'),
     ('u', '3'), ('purge(u)', '3'),
-
+    # A consumer can read each step with one subscript, even when a sum
+    # combines a substitution and a separate integral.
+    ('intsteps(2*x^3*(x^2+2)^4+1/sqrt(x^2+2),x)',
+     'list[u=(x^2+2),diff(x^2+2,x)=(2*x),integrate(u^5-2*u^4,u),integrate(1/sqrt(x^2+2),x),'
+     '(x^2+2)^6/6-2*(x^2+2)^5/5+asinh(x/sqrt(2))]'),
+    ('intsteps(list[x,2*x+1],x,0,1)',
+     'list[[integrate(x,x,0,1),integrate(2*x+1,x,0,1)],[x^2/2,x^2+x],[1/2,2]]'),
+    ('intsteps([x*sqrt(x-2),x^2],x,2,6)',
+     'list[u=(sqrt(x-2)),diff(sqrt(x-2),x)=(1/(2*sqrt(x-2))),integrate(2*u^4+4*u^2,u,0,2),'
+     'integrate(x^2,x,2,6),[2*(x-2)^(5/2)/5+4*(x-2)^(3/2)/3,x^3/3],[352/15,208/3]]'),
+    ('list[list[1,2,3],4,5]', 'list[list[1,2,3],4,5]'),
+    (f'size(intsteps({AREA},x,asinh(1),asinh(3)))', '5'),
+    (f'intsteps({AREA},x,asinh(1),asinh(3))[-1]', VALUE),
+    ('getans(q):=q[size(q)-1]', '(q)->q[(size(q))-1]'),
+    (f'getans(intsteps({AREA},x,asinh(1),asinh(3)))', VALUE),
+    ('getans(intsteps(x*sqrt(x-2),x,2,6))', '352/15'),
+    ('getans(intsteps(x^2))', 'x^3/3'),
 ]
 
 
-FORMS += [(f'intsteps({AREA},x,asinh(1),asinh(3))[0][{i}]', step)
+FORMS += [(f'intsteps({AREA},x,asinh(1),asinh(3))[{i}]', step)
           for i, step in enumerate(SECTOR_STEPS)]
 
 

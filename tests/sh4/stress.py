@@ -4,7 +4,7 @@ import math
 import random
 import re
 
-from oxford_math import GL8, calc, split_args
+from oxford_math import GL8, calc, lesson_parts, split_args
 from run import run
 
 
@@ -116,7 +116,8 @@ def check_poles(directory, target):
         text = ''.join(steps.answer.split())
         if not text.startswith('list[') or not text.endswith(']'):
             raise AssertionError(f'{expr} returned {text}')
-        first, primitive, last = split_args(text[5:-1])
+        work, primitive, _, last = lesson_parts(text, True)
+        first = work[0]
         if answer != direct.answer or answer != last or not ('limit(' in first or first.endswith('=0')):
             raise AssertionError(f'{expr}: {text}, direct {direct.answer}, expected {answer}')
         for x in (.271, .503, 1.137):
@@ -207,14 +208,17 @@ def integrals():
     yield 'sqrt(x)*sqrt(1-4/x+4/x^2)', '1', '2'
 
 
-def check_change(expr, limits, first):
+def check_change(expr, limits, fields):
     """Verify each displayed change, including direction and transformed limits."""
-    if not first.startswith('list['):
-        return 0
-    fields = split_args(first[5:-1])
+    first = ','.join(fields)
+    changes = 0
     for i, item in enumerate(fields):
+        # A reduction may start with a derivative identity. A substitution
+        # instead has a definition immediately before the differential.
         if not i or not item.startswith('diff('):
             continue
+        if i + 1 >= len(fields) or not fields[i+1].startswith('integrate('):
+            raise AssertionError(f'incomplete substitution: {first}')
         eq, rhs = fields[i-1].split('=', 1)
         diff, slope = item.split('=', 1)
         base, var = split_args(diff[5:-1])
@@ -261,8 +265,8 @@ def check_change(expr, limits, first):
                     raise
         if verified < 3:
             raise AssertionError(f'insufficient domain for {first}')
-        return 1
-    return 0
+        changes += 1
+    return changes
 
 
 def check_angles(directory, target):
@@ -295,9 +299,10 @@ def check_reductions(directory, target):
         text = ''.join(r.answer.split())
         if not text.startswith('list[') or not text.endswith(']'):
             raise AssertionError(f'{expr}: {text}')
-        first, primitive = split_args(text[5:-1])
+        work, primitive, _, _ = lesson_parts(text, False)
+        first = work[0]
         parts = re.fullmatch(r'(.+)([+-])integrate\((.+),x\)', first)
-        change = check_change(expr, (), first)
+        change = check_change(expr, (), work)
         if int(expr[-1]) > 2 and not (change or parts):
             raise AssertionError(f'missing reduction for {expr}: {first}')
         for x in (.158, .23, .47, 1.124, 2.341):
@@ -319,8 +324,8 @@ def check_rule(expr, lo, hi, outputs):
     answers = [''.join(r.answer.split()) for r in outputs]
     if not answers[0].startswith('list[') or not answers[0].endswith(']'):
         raise AssertionError(f'{expr} returned {answers[0]}')
-    first, primitive, value = split_args(answers[0][5:-1])
-    check_change(expr, (lo, hi), first)
+    work, primitive, _, value = lesson_parts(answers[0], True)
+    check_change(expr, (lo, hi), work)
     for i in range(1, 10):
         env['x'] = left+(right-left)*(i+.17)/11
         expected = calc(expr, env)[0]

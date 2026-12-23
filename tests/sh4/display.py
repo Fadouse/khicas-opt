@@ -8,7 +8,7 @@ import struct
 import zlib
 from pathlib import Path
 
-from run import build_dir, guest
+from run import build_dir, guest, run
 
 WIDTH, HEIGHT = 384, 192  # user area, immediately below the 24 px OS status line
 POLAR = 'intsteps((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))'
@@ -33,7 +33,7 @@ VIEWS = {
     'default_primitive': ('2X', 'intsteps(x^2)'),
     'reverse': ('2X', 'intsteps(x^2,x,2,0)'),
     'pole': ('2X', 'intsteps(1/x,x,-1,1)'),
-    'last_limit': ('DX', 'intsteps(1/x,x,-1,1)'),
+    'last_limit': ('X', 'intsteps(1/x,x,-1,1)'),
     'identity': ('X', 'intsteps(x*exp(x),x,0,1)'),
     'matrix': ('X', 'simplify([[x+x,ln(4)],[sqrt(8),sin(x)^2+cos(x)^2]])'),
     'column': ('X', '[[1],[4]]'),
@@ -93,6 +93,7 @@ DRAFTS = {
     'input_store': ('X', 'b:=(x+1)/sqrt(2*x)'),
     'input_area': ('X', POLAR),
     'input_default': ('X', 'intsteps(x^2)'),
+    'input_returned': ('X', 'list[integrate(x^2,x),x^3/3]'),
     'input_group': ('X', GROUP),
     'input_group_next': ('6666DX', GROUP),
     'input_group_large': ('X', LONG_GROUP),
@@ -118,7 +119,7 @@ GOLDEN = {
     'derivative': '8e2d2f718af6c472',
     'sum': 'f505c8b22a721b77',
     'condition': 'e0e12668c1e6a175',
-    'improper': 'cb0468aeabe5323c',
+    'improper': '35ad7ad1c05bed02',
     'decimals': '991826b8e23ef4a1',
     'parameter': '7bfa2c0e35f6567d',
     'parameter_raw': '5d9b485ad5d29074',
@@ -135,19 +136,20 @@ GOLDEN = {
     'input_map': '6ba514453e1317ec',
     'primitive': 'ce64c38271df392b',
     'primitive_right': 'e67e4f4af612a1fe',
-    'work': '43b54a07f0d82799',
-    'work_right': '1df17b58cb8590cf',
-    'work_lower': '27366fbe2d1f75b1',
+    'work': 'dc2cd0f2ce5c8cef',
+    'work_right': '45ae6a2f4f63bea5',
+    'work_lower': '502493fe41762bae',
     'split_primitive': 'a69348f928f8d90e',
     'bounds_right': '229eb4955da5b537',
     'limits_pi': '84b74785b45f08b0',
     'limits_a': '4c8305a2034d7752',
-    'default_x': '15370c320a5a151f',
+    'input_default': '15370c320a5a151f',
+    'default_x': 'e6a399bbaf22ac92',
     'default_primitive': 'd9857e1a794317e9',
     'reverse': '6fd271f328ebf4e8',
     'pole': '50a2a278eb1202f0',
-    'last_limit': 'e0b2c05c6347351e',
-    'identity': 'e0e3fa988c2991da',
+    'last_limit': '84009c45e6c39cba',
+    'identity': '60b2edf129cc256a',
     'zoom': 'dc4b0e5ec96a5f50',
     'piecewise': '0267da8374f94e0f',
     'density': 'd2757edbb9dcf9ad',
@@ -164,7 +166,7 @@ GOLDEN = {
 
 # Different syntaxes and entry paths must produce identical pixels.
 MATCH = {
-    'input_default': 'default_x',
+    'input_returned': 'default_x',
     'input_fraction': 'fraction',
     'input_half': 'radical',
     'input_root': 'radical',
@@ -212,7 +214,7 @@ def mode(frame, keys):
             raise AssertionError(('row navigation', keys))
     elif keys[:2] != ('Auto', 'Copy'):
         m = re.fullmatch(r'< (\d+)/(\d+)', keys[0])
-        if not m or keys[1] != 'Next' or not 1 <= int(m[1]) <= int(m[2]) <= 34:
+        if not m or keys[1] != 'Next' or not 1 <= int(m[1]) <= int(m[2]) <= 99:
             raise AssertionError(('page navigation', keys))
     # No custom title, divider, or antialiased soft keys. The OS double
     # records PrintMini arguments without drawing the proprietary font.
@@ -304,7 +306,36 @@ def controls(directory):
     assert frame('D2', POLAR) == frame('2', POLAR)
     assert frame('111', POLAR) == frame('22', POLAR)
     assert frame('11', POLAR) == frame('222', POLAR)
-    assert frame('>2', POLAR) == frame('2' + '6'*10, POLAR)
+    assert frame('>2', POLAR) == frame('2' + '6'*6, POLAR)
+    assert frame('DDU', POLAR) == frame('D', POLAR)
+    assert frame('DD', POLAR)[1] == '< 2/5'
+    assert frame('22R60', POLAR) == frame('', POLAR)
+    # The list shown on EXE, its unevaluated input-line preview and its
+    # saved result share the same geometry, including signed integral terms.
+    for expr, paths in (
+        (POLAR, ('', 'R', 'RRRR', 'D', 'DD', 'DDD', 'DDDD', 'DDDDD', 'D66', 'D55')),
+        (VIEWS['identity'][1], ('', '6666D', '6666DD')),
+        ('intsteps(2*x/(x^2+9)-6/(3*x+2),x,0,+infinity)', ('', 'D')),
+        ('intsteps((1+2*x)/(x+x^2)-sin(2*x)/(1-cos(2*x)),x,0,pi/4)', ('', 'D')),
+        ('intsteps(2*x^3*(x^2+2)^4+1/sqrt(x^2+2),x)', ('', 'D', 'DD', 'DDD', 'DDDD')),
+    ):
+        stored = 'res1:=' + expr
+        literal = run(directory, 'khicas50', [stored])[0].answer
+        assert literal.startswith('list[') and 'list[' not in literal[5:]
+        for path in paths:
+            result, _ = frame(path, expr)
+            saved = capture(directory, path + 'X', 'res1', (stored,))[1]
+            assert result == frame(path, literal, True)[0] == saved, (expr, path)
+    # Browsing and EXE preserve the whole flat list in last. An ordinary
+    # nested list retains its original three top-level items.
+    log = guest(directory, 'khicas50', ['@view:DD2E:' + POLAR, 'size(last)', 'last[-1]'])
+    answers = re.findall(r'^RESULT(?:\t\d+){5}\t([^\n]*)', log, re.M)
+    assert log.endswith('DONE\n') and answers == [
+        '5', run(directory, 'khicas50', [POLAR + '[-1]'])[0].answer
+    ]
+    nested = 'list[list[x^2+2*x+1,2*x^2+1,4*x-3],x^2+sin(x),cos(x)-5]'
+    assert frame('D', nested)[1] == frame('D', nested, True)[1] == '2/3'
+    print('22 direct, G and saved list frames matched, last and nested data checked')
     # The guest holds the real F5/F6 key codes for 410 ms.
     assert frame('>', test) == frame('666666', test)
     assert frame('<', test) == frame('555555', test)

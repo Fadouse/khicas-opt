@@ -1,6 +1,6 @@
 // A difference of squared radii can be checked as two sector integrals.
 // Show the two rewrites, their primitives and the endpoint subtraction.
-// The outer intsteps slots still hold the combined primitive and area.
+// The combined primitive precedes endpoint evaluation in the public list.
 bool split_sectors(lesson & s, const gen & endpoints, GIAC_CONTEXT) {
   exact_product p;
   if (!endpoints.is_symb_of_sommet(at_binary_minus) || taille(endpoints, 128) >= 128 ||

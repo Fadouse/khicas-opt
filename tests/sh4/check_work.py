@@ -18,9 +18,10 @@ def integral(text):
     return split_args(text[10:-1])
 
 
-def items(text):
+def annotated_lines(text):
+    """The reviewed fixtures group substitutions for each summand."""
     if text.startswith('list[') and text.endswith(']'):
-        return split_args(text[5:-1])
+        return [line for part in split_args(text[5:-1]) for line in annotated_lines(part)]
     return [text]
 
 
@@ -41,19 +42,22 @@ def check_identity(source, rewrite, interval=None):
         raise AssertionError(f'too few samples for {source}')
 
 
-def check_substitution(source, limits, first):
-    if 'diff(' not in first:
+def check_substitution(source, limits, fields, annotation):
+    if not any('diff(' in line for line in fields):
         return 0
-    fields = items(first)
-    if any(x.startswith('diff(') for x in fields):
-        return check_change(source, limits, first)
-    # A sum may have a substitution in one term and a different method in
-    # another. Match each displayed term to its original operand in order.
+    if not annotation.startswith('list['):
+        return check_change(source, limits, fields)
+    groups = split_args(annotation[5:-1])
+    if not any(part.startswith('list[') for part in groups):
+        return check_change(source, limits, fields)
+    # Use the annotation only to locate the summand boundary. Evaluate
+    # the actual returned lines on each side, never the expected formulas.
     body = ast.parse(source.replace('^', '**'), mode='eval').body
-    if not isinstance(body, ast.BinOp) or not isinstance(body.op, ast.Add) or len(fields) != 2:
-        raise ValueError(f'cannot separate {source}: {first}')
-    return sum(check_substitution(ast.unparse(term), limits, part)
-               for term, part in zip((body.left, body.right), fields))
+    if not isinstance(body, ast.BinOp) or not isinstance(body.op, ast.Add) or len(groups) != 2:
+        raise ValueError(f'cannot separate {source}: {fields}')
+    cut = len(annotated_lines(groups[0]))
+    return sum(check_substitution(ast.unparse(term), limits, lines, part)
+               for term, lines, part in zip((body.left, body.right), (fields[:cut], fields[cut:]), groups))
 
 
 def same_bounds(printed, limits):
@@ -163,11 +167,10 @@ def verify_work(rows):
     counts = Counter()
     for case, result in rows:
         source, _, *limits = split_args(case['args'])
-        first = result['first']
-        fields = items(first)
+        fields = result['work']
         method = case['observed']
         try:
-            changes = check_substitution(source, limits, first)
+            changes = check_substitution(source, limits, fields, case['first'])
             counts['changes'] += changes
             if result['step'].startswith('命中'):
                 if method == 'U':
@@ -183,5 +186,5 @@ def verify_work(rows):
                     raise ValueError(method)
                 counts['reviewed'] += 1
         except (AssertionError, ArithmeticError, KeyError, StopIteration, SyntaxError, ValueError) as exc:
-            raise AssertionError(f'{case["session"]} {case["unit"]} {case["item"]}: {first}') from exc
+            raise AssertionError(f'{case["session"]} {case["unit"]} {case["item"]}: {fields}') from exc
     return counts

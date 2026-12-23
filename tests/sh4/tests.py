@@ -274,7 +274,7 @@ def soak(directory, target):
              ('[[1,2],[3,4]]*[[5,6],[7,8]]', '[[19,22],[43,50]]'),
              ('comb(30,10)', '30045015'), ('simplify(0.5*x+0.5*x)', 'x'),
              ('intsteps(x^(-3/4),x,0,4)[2]', '4*sqrt(2)'),
-             ('intsteps(x*sqrt(x-2),x,2,6)[2]', '352/15'),
+             ('intsteps(x*sqrt(x-2),x,2,6)[-1]', '352/15'),
              ('intsteps([x,2*x+1],x,0,1)[2]', '[1/2,2]'),
              ('simplify(ln(abs(x))-ln(abs(x+1)))', 'ln(abs(x/(x+1)))'),
              ('intsteps(1/x^2,x,-3,5)[2]', '+infinity')]

@@ -51,6 +51,27 @@ def split_args(text):
     return parts + [text[start:]]
 
 
+def lesson_parts(text, definite):
+    """Split a flat intsteps result into working, F, optional F(b)-F(a), and answer."""
+    if not text.startswith('list[') or not text.endswith(']'):
+        raise ValueError(f'expected a lesson: {text}')
+    lines = split_args(text[5:-1])
+    if len(lines) < 2 + int(definite) or any(not line or 'list[' in line for line in lines):
+        raise ValueError(f'invalid or nested steps: {text}')
+    last = lines[-1]
+    if definite:
+        lines.pop()
+    # Only a held endpoint difference follows F. Integration by parts
+    # retains an integral in the working, before F.
+    end = lines[-1]
+    endpoints = ''
+    if (definite and len(lines) >= 3 and end.startswith('(') and ')-' in end
+            and 'integrate(' not in end and '=' not in end):
+        endpoints = lines.pop()
+    primitive = lines.pop()
+    return lines, primitive, endpoints, last
+
+
 @lru_cache(maxsize=4096)
 def parse(text):
     return ast.parse(text.replace('^', '**'), mode='eval').body

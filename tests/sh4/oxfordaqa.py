@@ -7,8 +7,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from check_work import verify_work
-from oxford_math import compare, shapes_match, split_args, verify_references
+from check_work import annotated_lines, verify_work
+from oxford_math import compare, lesson_parts, shapes_match, split_args, verify_references
 from run import HERE, TARGETS, build_dir, run
 
 PURE = ('P1', 'P2', 'FP1', 'FP2')
@@ -17,7 +17,7 @@ METHOD = {'D': '直接积分', 'T': '恒等变形', 'B': '分部积分', 'I': '�
 COLUMNS = {
     'session': '考季', 'unit': '分卷', 'item': '题号与分项', 'page': 'MS页',
     'method': '主要考点', 'command': '测试输入', 'reference': '积分环节参考式',
-    'answer': '末项核对', 'shape': '末项同形', 'step': '首项对照',
+    'answer': '末项核对', 'shape': '末项同形', 'step': '关键步骤对照', 'steps': '机内单层列表',
     'first': '机内第一项', 'primitive': '机内原函数', 'last': '机内末项',
     'derivative': '求导回代', 'direct': 'int 核对', 'direct_value': 'int 输出',
     'simplified': 'simplify 核对', 'simplified_value': 'simplify(int) 输出',
@@ -79,20 +79,18 @@ def summarize(case, measurements):
     args, ref = case['args'], case['reference']
     pieces = split_args(args)
     if steps.startswith('list[') and steps.endswith(']'):
-        items = split_args(steps[5:-1])
-        if len(items) != (2 if len(pieces) == 2 else 3):
-            raise ValueError(f'unexpected step count for {args}')
-        first, primitive, last = items[0], items[1], items[-1]
+        work, primitive, endpoints, last = lesson_parts(steps, len(pieces) == 4)
+        first = work[0]
     else:
-        first, primitive, last = '', '', steps
-    # Store the human-reviewed first expression alongside its classification.
-    # Future changes in presentation require a new review, never an auto-pass.
+        work, first, primitive, endpoints, last = [], '', '', '', steps
+    # The annotation includes all reviewed work, including a separate
+    # endpoint line if present. F is checked independently by differentiation.
     observed = case['first']
     if observed == 'same':
         observed = 'integrate(' + ','.join(pieces) + ')'
     step = '不计'
     if observed:
-        if first != observed:
+        if work + ([endpoints] if endpoints else []) != annotated_lines(observed):
             step = '待复核'
         elif case['observed']:
             step = '命中' + METHOD[case['observed']]
@@ -101,6 +99,7 @@ def summarize(case, measurements):
     answer = compare(args, ref, last)
     return dict(case, method=METHOD[case['method']], command=f'intsteps({args})',
                 first=first, primitive=primitive, last=last, answer=answer,
+                steps=steps, work=work, endpoints=endpoints,
                 shape='同形' if answer == '通过' and shapes_match(ref, last) else '异形或未完成',
                 step=step, derivative=compare(args, ref, primitive or last, primitive=True),
                 direct=compare(args, ref, direct), direct_value=direct,
@@ -120,31 +119,15 @@ def report(rows, group):
           f'{counts[3]:3} {shapes:3}   {hits}/{len(step)}  review={unreviewed}')
 
 
-def display_steps(value, index='[0]'):
-    """Return one calculator subscript per line without splitting function arguments."""
-    prefix = 'list[' if value.startswith('list[') else '[' if value.startswith('[') else ''
-    if not prefix or not value.endswith(']'):
-        yield [index, value]
-        return
-    for i, item in enumerate(split_args(value[len(prefix):-1])):
-        yield from display_steps(item, f'{index}[{i}]')
-
-
-def lesson_pages(first, definite):
-    """Keep public list indices while following the on-screen teaching order."""
-    work = split_args(first[5:-1]) if first.startswith('list[') else [first]
-    # A retained top-level difference of two endpoint values follows F.
-    # A parts step also contains '-' but still includes a held integral.
-    tail = work[-1]
-    difference = (definite and len(work) > 1 and tail.startswith('(')
-                  and ')-' in tail and 'integrate(' not in tail and '=' not in tail)
-    pages = [f'work{i+1}' for i in range(len(work) - int(difference))]
+def lesson_pages(steps, definite):
+    """The flat list and the teaching view have identical step indices."""
+    work, _, endpoints, _ = lesson_parts(steps, definite)
+    pages = [f'work{i+1}' for i in range(len(work))]
     if definite:
         pages.append('primitive')
-        if difference:
+        if endpoints:
             pages.append('endpoints')
-    pages.append('last')
-    return pages
+    return pages + ['last']
 
 
 def export(rows, dest, identity, area):
@@ -158,11 +141,9 @@ def export(rows, dest, identity, area):
     data = {'images': identity, 'area': area, 'rows': []}
     for row in rows:
         item = {k: row[k] for k in COLUMNS}
-        if row['first'].startswith(('list[', '[')):
-            item['work'] = list(display_steps(row['first']))
+        item['work'] = row['work']
         item['definite'] = len(split_args(row['args'])) == 4
-        if 'work' in item and 'endpoints' in lesson_pages(row['first'], item['definite']):
-            item['endpoints'] = item['work'].pop()
+        item['endpoints'] = row['endpoints']
         data['rows'].append(item)
     payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
     (dest / 'oxfordaqa-ms.html').write_text(template.replace('/*DATA*/null', payload),

@@ -3667,99 +3667,105 @@
     "measured_commit": "29b02214ae99e6274fe01ec3374079af4f0e3a36"
   },
   "preview_sh4": {
-    "scope": "Application work in check_do_graph after evaluation on the same result-view key streams. Displayed content, zoom, paging and font sizes differ. Native PrintMini, status and LCD times are unavailable. Separate evaluation samples exclude parsing and display.",
-    "baseline": "52612d74b45f5cb2d6f3f24de99a1a6d5dc2aa85",
-    "probe_commit": "52612d74b45f5cb2d6f3f24de99a1a6d5dc2aa85",
+    "scope": "Application-only SH4 guest ticks after evaluation, through display and keys. Identical commands and keys with different expected layout and content. Excludes native OS glyphs and LCD refresh. Evaluation samples are measured separately.",
+    "baseline": "997a224f62503c45171d05ebc1054dd70614fd45",
     "probe_sha256": {
-      "tests/sh4/display.py": "7a7e550cdb8de92d980939b809e3951668221fe49d319563e8b262f1586b7923",
+      "tests/sh4/display.py": "9582943f1397ac34d9525affc102826717be9b68c4010a11ad7d5de1e10bc816",
       "tests/sh4/start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
-      "tests/sh4/os.c": "56668d2c45e1a468f6cc70414b92d43c053e2a1d308c2554c637ab596dc6e9e9",
-      "tests/sh4/driver.cc": "c3e4834eda44a8f60f3d2d379af0ce430365092d3640ec820aeb0325791e1615",
+      "tests/sh4/os.c": "202d81294655f00395ab225972298bcf1f3436ff64e9454b10a7358ebb85d4ab",
+      "tests/sh4/driver.cc": "260c050b8ea8dab5958ee53781fba4fc8cecbc7f55f09263a27407de128d7687",
       "tests/sh4/r2d.ld": "68595f2137be1948204b4efa4397f5a8f2cc3fbefdd58cd10560d9c126fa7062",
-      "tests/sh4/Makefile": "138150ab30e04817fbe254d1b1b8112d35eca4463a5fe9dee56c6d18ad1e892b"
+      "tests/sh4/Makefile": "138150ab30e04817fbe254d1b1b8112d35eca4463a5fe9dee56c6d18ad1e892b",
+      "tests/sh4/run.py": "632a1ddc772e474c17f2f3d028b0def6868ff9cb35098df92ac1764a4110e28a",
+      "tests/sh4/compare.py": "af430f9b2145aeb8bab83ee0e381fd8e61ad8e2c540adb56484870143443fa4c"
     },
     "vm_driver_sha256": [
-      "3042bec959932b74971303dd7e7db6991ef7c329b11b36511d429ddc0ed51f60",
-      "342bc40e9f1b114fe9fe3b049d83a206962adda10ff02fd215beb3ce696f2096"
+      "eba0b829641a390abcb18c22147a18efa3f68c46f4c362a1e81aca6847e603c5",
+      "3ffd382a5cd5f1834bcd8c73d9d8490a1724d0de6327dbb958badb0623067dcb"
     ],
     "source_stamp": [
-      "de5219ccd5be609fae3a5bf774bd28e3345bfaddb8b2f367fd6268e63878361f",
-      "2bb3058f48fdf3ec947a9d2bc9a498d525c6a7f370db711a6defdfe9e95d9a64"
+      "2bb3058f48fdf3ec947a9d2bc9a498d525c6a7f370db711a6defdfe9e95d9a64",
+      "d76e86c42dd1d7f81da3441e3d52bd9f52c25b491ca691c1ee17bb22ce3f781c"
     ],
     "images_sha256": [
       {
-        "khicas50.g3a": "fc937690aa90141e643a10270e813f9c79717e1f48d44c05129b3cc80c834446",
-        "khicas50.ac2": "0224f2b419170a0d8f0e88ff6e473f5d8149e992a0c35424c132cc5cc70fa0a5"
-      },
-      {
         "khicas50.g3a": "78d2d55f08797f6d44d6f8cd86391262280dd55f0de7f9ec1a5ea96879a1212e",
         "khicas50.ac2": "00f60d2e3c01a7bae1c726eb7ac6ac8b2dae4027b73435186dde30feab9b239e"
+      },
+      {
+        "khicas50.g3a": "cfa1d7c7e707f6821a77eb6183f8720261a4a54bd3ac5ab7c948769345667b26",
+        "khicas50.ac2": "607092338d474b5cbddbbee08e8e09b694831673e1cdeff3716e18960888514a"
       }
     ],
-    "order": "Baseline VIEWS order in each guest. Five interleaved pairs of fresh macOS SH4 guests. Sum of median TMU0 ticks per result view. Excludes frame export.",
-    "cases": 42,
-    "before": 128261,
-    "after": 162397,
-    "change_percent": 26.61,
-    "lower": 8,
-    "higher": 33,
+    "order": "Current display.py VIEWS in order. Five alternating pairs of fresh guests per build. Sum of per-stream median TMU0 ticks.",
+    "cases": 54,
+    "before": 307339,
+    "after": 476397,
+    "change_percent": 55.01,
+    "lower": 3,
+    "higher": 50,
     "evaluation": [
       {
         "expr": "intsteps((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))",
-        "before": 17778,
-        "after": 14692,
-        "change_percent": -17.36
+        "before": 14692,
+        "after": 14710,
+        "change_percent": 0.12
       },
       {
         "expr": "int((((4*sinh(x)-2)/cosh(x))^2-cosh(x)^2)/2,x,asinh(1),asinh(3))",
-        "before": 31428,
-        "after": 31428,
-        "change_percent": 0.0
+        "before": 31429,
+        "after": 31397,
+        "change_percent": -0.1
       },
       {
         "expr": "intsteps(x^2,x,0,2)",
-        "before": 816,
-        "after": 791,
-        "change_percent": -3.06
+        "before": 791,
+        "after": 790,
+        "change_percent": -0.13
       },
       {
         "expr": "intsteps(x*exp(x),x,0,1)",
-        "before": 1302,
-        "after": 1493,
-        "change_percent": 14.67
+        "before": 1493,
+        "after": 1489,
+        "change_percent": -0.27
       },
       {
         "expr": "intsteps(sec(x)^4,x,0,pi/4)",
-        "before": 2792,
-        "after": 2770,
-        "change_percent": -0.79
+        "before": 2770,
+        "after": 2806,
+        "change_percent": 1.3
       },
       {
-        "expr": "intsteps(x^2,x)",
-        "before": 523,
-        "after": 504,
-        "change_percent": -3.63
+        "expr": "intsteps(x^2)",
+        "before": 532,
+        "after": 530,
+        "change_percent": -0.38
+      },
+      {
+        "expr": "intsteps(x*sqrt(x-2),x,2,6)",
+        "before": 3069,
+        "after": 3100,
+        "change_percent": 1.01
+      },
+      {
+        "expr": "intsteps(2*x^3*(x^2+2)^4+1/sqrt(x^2+2),x)",
+        "before": 4220,
+        "after": 4266,
+        "change_percent": 1.09
       }
     ],
-    "csv_sha256": "409b638488d5d506bf130a46bb3c31a21c4c0aad73c4226f4f5b235d77e374ef",
-    "cache_comparison": {
-      "scope": "Separate engineering comparison against the uncached large-glyph development build. Three alternating pairs, 42 result streams and 4 additional pan and zoom streams. Final VRAM and softkeys match per stream. This baseline differs from the installed version.",
-      "cases": 46,
-      "before": 476188,
-      "after": 327437,
-      "change_percent": -31.24,
-      "csv_sha256": "de86c36e7acfbe01548f872cc34a18354c46c60847abd235314dc36f2ff14858",
-      "before_source_sha256": "96f1816ed7f631ff16cc0f211e391b6b247c585ff77591864ae5292191c88db2",
-      "after_source_sha256": "98c8fc974afae1a214f1f759a3c48c9c957938cd7ff61e3ee64c7250855b5bc7",
-      "before_images_sha256": {
-        "khicas50.g3a": "b2aeb8c17b45bf3b4d513664a550e4b4d03d058bc3f543a5d166aeadf9e143f6",
-        "khicas50.ac2": "62e9b06576d1f67f52143772f85ba8d1354c46f2be230e0d28a6dbd9dc720ca9"
-      },
-      "vm_driver_sha256": [
-        "b6b0e4f6117cb5ba7a5f5a439467ccbb8f4575a4ab2cdef534cfe7c54e1b508e",
-        "eba0b829641a390abcb18c22147a18efa3f68c46f4c362a1e81aca6847e603c5"
-      ],
-      "comparison_script_sha256": "449e7ed3ecef9f2da1e601bf4a1cfc71cbd748f6a1d3a9522ceaf4466bf43598"
+    "csv_sha256": "d96fa75a89f5d10bd81b60bfdc4da6c688b3b84d4415fc2dddb869f9b3aadd96",
+    "intsteps_views": {
+      "cases": 23,
+      "before": 231098,
+      "after": 399935,
+      "change_percent": 73.06
+    },
+    "other_views": {
+      "cases": 31,
+      "before": 76241,
+      "after": 76462,
+      "change_percent": 0.29
     }
   }
 }

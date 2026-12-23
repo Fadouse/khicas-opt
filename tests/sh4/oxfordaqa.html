@@ -63,7 +63,7 @@ dd,dt{margin:0;padding:5px 0;border-bottom:1px solid #eef2f2;min-width:0}dt{colo
 <p id="count"></p>
 <details id="notes"><summary>查看统计口径和测试版本</summary><div id="method">
 <p>按积分任务计数。老师先列出被积式，必要时先分离变量、写出积分因子或选定面积区间。部分体积、表面积的公共系数留在积分号外。默认实数和弧度制，有限小数改用精确分数，积分变量统一为 x。</p>
-<p>“首项命中”要求 intsteps 第一项至少显示一个可在该题 MS 中找到的关键改写。直接积分和应用抽测不计入分母。仅显示原题、互换倒数记号或调整项序均不计。另核对等式、换元导数、边界方向和可用的换元上下限。命中一步不代表完整证明或考试得分。</p>
+<p>“关键步骤命中”要求 intsteps 在原函数之前显示可在该题 MS 中找到的关键改写。直接积分和应用抽测不计入分母。仅显示原题、互换倒数记号或调整项序均不计。另核对等式、换元导数、边界方向和可用的换元上下限。命中一步不代表完整证明或考试得分。</p>
 <p>“末项通过”按数值或导数抽查，原函数允许相差常数。发散题需明确给出无穷，undef 不计通过。抽查不构成恒等证明，也未验证原函数所有分支。带参数的积分先在默认设置下测试，未提前添加题设假设。单独加入题设条件的复测结果列在详情中，不改变默认统计。</p>
 <p>“末项同形”只放宽项序、乘除次序、有理系数和平方根记法。参考式保留一份选定写法。与其不同形的结果也可能符合评分标准。应用卷中整向量按一次输入计。</p>
 <p>数据由本机 macOS SH4 虚拟机生成。下面为被测计算器文件的 SHA-256。</p>
@@ -152,14 +152,16 @@ function detail(d,r,source){
   if(r.assumptions){
     r.assumptions.split('|').forEach((v,i)=>rows.push(['另测条件 '+(i+1),v]));
   }
-  for(const [index,value] of r.work||[['[0]',r.first]]){
+  let i=0;
+  for(const value of r.work){
+    const index='['+(i++)+']';
     const kind=value.startsWith('diff(')?'换元导数':value.startsWith('limit(')?'单侧极限':
                value.startsWith('integrate(')?'积分式':index==='[0]'?'第一项':'中间步骤';
     rows.push([index+'　'+kind,value,'work']);
   }
-  rows.push(['[1]　原函数 · '+r.derivative,r.primitive]);
-  if(r.endpoints)rows.push([r.endpoints[0]+'　代入上下限',r.endpoints[1],'work']);
-  if(r.definite)rows.push(['[2]　定积分 · '+r.answer,r.last]);
+  rows.push(['['+(i++)+']　原函数 · '+r.derivative,r.primitive]);
+  if(r.endpoints)rows.push(['['+(i++)+']　代入上下限',r.endpoints,'work']);
+  if(r.definite)rows.push(['['+i+']　定积分 · '+r.answer,r.last]);
   if(r.assumptions)rows.push(['带条件复测 · '+r.conditional,r.conditional_value]);
   rows.push(['积分环节参考式',r.reference],['int · '+r.direct,r.direct_value],
             ['simplify(int) · '+r.simplified,r.simplified_value]);
@@ -178,7 +180,7 @@ function update(){
   const steps=rows.filter(r=>r.step!=='不计');
   const count=key=>rows.filter(r=>r[key]==='通过').length;
   el('metrics').replaceChildren();
-  card('首项命中关键步骤',steps.filter(r=>r.step.startsWith('命中')).length,steps.length);
+  card('关键步骤命中',steps.filter(r=>r.step.startsWith('命中')).length,steps.length);
   card('intsteps 末项通过',count('answer'),rows.length);
   card('末项与参考式同形',rows.filter(r=>r.shape==='同形').length,rows.length);
   card('普通 int 通过',count('direct'),rows.length);

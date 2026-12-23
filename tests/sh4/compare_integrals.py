@@ -7,7 +7,8 @@ import statistics
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from oxfordaqa import PURE, load_cases, summarize
+from oxford_math import compare, split_args
+from oxfordaqa import PURE, load_cases
 from compare import interleave
 from run import build_dir, run
 
@@ -50,11 +51,14 @@ def single(case, args):
                for k, expr in commands.items()}
     for i, label in enumerate(('old', 'new')):
         results = {k: measure(samples[k][i], expr) for k, expr in commands.items()}
-        scores = summarize(case, [results.get('intsteps', results['int'])[0], results['int'][0], results['int'][0]])
         for cmd, (value, metrics) in results.items():
             row = rows[cmd]
             row[label+'_result'] = value
-            row[label+'_check'] = scores['direct' if cmd == 'int' else 'answer']
+            # Old and new builds can group their working differently.
+            answer = value
+            if cmd == 'intsteps' and value.startswith('list[') and value.endswith(']'):
+                answer = split_args(value[5:-1])[-1]
+            row[label+'_check'] = compare(case['args'], case['reference'], answer)
             row.update({label+'_'+k: v for k, v in metrics.items()})
     for row in rows.values():
         row['ratio'] = round(row['old_ticks']/row['new_ticks'], 3) if (

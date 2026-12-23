@@ -5,8 +5,8 @@ import csv
 import math
 from pathlib import Path
 
-from check_work import check_parts, items
-from oxford_math import calc, close, compare, quadrature, split_args
+from check_work import check_parts
+from oxford_math import calc, close, compare, lesson_parts, quadrature, split_args
 from run import TARGETS, build_dir, run
 from stress import check_change
 
@@ -73,10 +73,10 @@ def evaluate_work(text, env):
     return calc(text, env)[0]
 
 
-def check_relations(first, indices):
-    equations = [line.split('=', 1) for line in items(first) if '=' in line]
+def check_relations(work, indices):
+    equations = [line.split('=', 1) for line in work if '=' in line]
     if not equations:
-        raise AssertionError(f'missing recurrence: {first}')
+        raise AssertionError(f'missing recurrence: {work}')
     for n in indices:
         for left, right in equations:
             for x in ((.15, .43, .92) if left.startswith('diff(') else (.43,)):
@@ -101,11 +101,10 @@ def check_cambridge(directory, target):
 
     for i, (code, q, page, args, ref, marker) in enumerate(PROBES):
         steps, direct = clean[2*i:2*i+2]
-        fields = items(steps)
         source, _, *bounds = split_args(args)
-        if len(fields) != (3 if bounds else 2) or marker not in fields[0]:
+        work, F, _, last = lesson_parts(steps, bool(bounds))
+        if not any(marker in line for line in work):
             raise AssertionError(f'{args}: {steps}')
-        first, F, last = fields[0], fields[1], fields[-1]
         for value, primitive in ((last, False), (direct, False), (F, True)):
             if compare(args, ref, value, primitive) != '通过':
                 raise AssertionError(f'{args}: {value} vs {ref}')
@@ -115,20 +114,21 @@ def check_cambridge(directory, target):
             if not close(calc(ref, env)[0], observed):
                 raise AssertionError(f'{args}: {ref} vs {observed}')
         if 'u=(' in marker:
-            if not check_change(source, bounds, first):
-                raise AssertionError(first)
+            if not check_change(source, bounds, work):
+                raise AssertionError(work)
         if 'atan(' in source or source == 'asinh(x)':
-            check_parts(source, items(first), bounds)
-        if ' · I' in q and '=' in first:
-            check_relations(first, (2,))
-        record(code, q, page, commands[2*i], ref, first, last, '答案和原函数通过')
+            check_parts(source, work, bounds)
+        if ' · I' in q and any('=' in line for line in work):
+            check_relations(work, (2,))
+        record(code, q, page, commands[2*i], ref, steps, last, '答案和原函数通过')
     for i, (code, q, page, args, index, marker) in enumerate(RECURRENCES):
-        first, _, _ = items(clean[2*len(PROBES)+i])
-        if marker not in items(first)[index]:
+        steps = clean[2*len(PROBES)+i]
+        work, _, _, _ = lesson_parts(steps, True)
+        if marker not in work[index]:
             raise AssertionError(f'missing reduction for {args}')
-        check_relations(first, (2, 3, 5, 8))
-        record(code, q, page, f'intsteps({args})[0][{index}]', '', first,
-               items(first)[index], '递推等式通过')
+        check_relations(work, (2, 3, 5, 8))
+        record(code, q, page, f'intsteps({args})[{index}]', '', steps,
+               work[index], '递推等式通过')
     return rows
 
 
@@ -142,7 +142,7 @@ def main():
     if args.csv:
         with args.csv.open('w', encoding='utf-8-sig', newline='') as stream:
             writer = csv.writer(stream)
-            writer.writerow(['考季与分卷', '题号与分项', '测试输入', '检查', '积分参考式', '机内第一项', '答案或递推式', '资料'])
+            writer.writerow(['考季与分卷', '题号与分项', '测试输入', '检查', '积分参考式', '机内单层列表', '答案或递推式', '资料'])
             writer.writerows(rows)
 
 

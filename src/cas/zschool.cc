@@ -1101,6 +1101,8 @@ namespace giac {
       return held(g);
     }
 
+    // Keep work, primitive and value separate until the components of a
+    // vector have been assembled. Only the public intsteps result is flat.
     gen school_steps(const vecteur & v, GIAC_CONTEXT) {
       if (v[0].type == _VECT) {
         const vecteur & components = *v[0]._VECTptr;
@@ -1109,7 +1111,7 @@ namespace giac {
           return gensizeerr(contextptr);
         vecteur rows;
         for (unsigned j = 0; j < (v.size() == 4 ? 3u : 2u); ++j) {
-          rows.push_back(gen(new_ref_vecteur(0), v[0].subtype));
+          rows.push_back(gen(new_ref_vecteur(0), v[0].subtype == _LIST__VECT ? 0 : v[0].subtype));
           rows.back()._VECTptr->reserve(components.size());
         }
         vecteur single = v;
@@ -1122,6 +1124,9 @@ namespace giac {
           gen component = school_steps(single, contextptr);
           if (component.type != _VECT || component._VECTptr->size() != rows.size())
             return component;
+          const gen & work = component._VECTptr->front();
+          if (work.type == _VECT && work.subtype == _LIST__VECT)
+            rows.front().subtype = _LIST__VECT;
           for (unsigned j = 0; j < rows.size(); ++j)
             rows[j]._VECTptr->push_back((*component._VECTptr)[j]);
         }
@@ -1147,6 +1152,48 @@ namespace giac {
         s.first = s.first_step();
       return s.finish();
     }
+
+    // Only descend through groups of teaching lines. A vector, an integral
+    // argument and a held expression each represent a single mathematical item.
+    bool append_work(vecteur & out, const gen & line, int depth) {
+      if (ctrl_c || interrupted || !depth || out.size() >= unsigned(LIST_SIZE_LIMIT))
+        return false;
+      if (line.type != _VECT || line.subtype != _LIST__VECT) {
+        out.push_back(line);
+        return true;
+      }
+      const vecteur & lines = *line._VECTptr;
+      for (unsigned i = 0; i < lines.size(); ++i)
+        if (!append_work(out, lines[i], depth - 1))
+          return false;
+      return true;
+    }
+
+    gen ordered_steps(const gen & result, GIAC_CONTEXT) {
+      if (result.type != _VECT || result.subtype != _LIST__VECT)
+        return result;
+      const vecteur & slots = *result._VECTptr;
+      if ((slots.size() != 2 && slots.size() != 3) || slots.front().type != _VECT ||
+          slots.front().subtype != _LIST__VECT)
+        return result;
+      const vecteur & work = *slots.front()._VECTptr;
+      gen flat(new_ref_vecteur(0), _LIST__VECT);
+      vecteur & lines = *flat._VECTptr;
+      lines.reserve(work.size() + slots.size() - 1);
+      if (!append_work(lines, slots.front(), 8) ||
+          lines.size() + slots.size() - 1 > unsigned(LIST_SIZE_LIMIT))
+        return ctrl_c || interrupted ? undef : gensizeerr(contextptr);
+      // An explicit upper-minus-lower substitution follows the primitive.
+      // Test the outer group before flattening so a subproblem cannot move it.
+      if (slots.size() == 3 && !work.empty() && work.back().is_symb_of_sommet(at_binary_minus)) {
+        lines.back() = slots[1];
+        lines.push_back(work.back());
+      } else
+        lines.push_back(slots[1]);
+      if (slots.size() == 3)
+        lines.push_back(slots[2]);
+      return flat;
+    }
   } // namespace
 
   static gen quoted_steps(const gen & args, GIAC_CONTEXT) {
@@ -1163,7 +1210,7 @@ namespace giac {
     for (unsigned i = 0; i < v.size(); ++i)
       if (i != 1)
         v[i] = eval(v[i], 1, contextptr);
-    gen result = school_steps(v, contextptr);
+    gen result = ordered_steps(school_steps(v, contextptr), contextptr);
     return bound ? integral_name(result, v[1], original) : result;
   }
 
