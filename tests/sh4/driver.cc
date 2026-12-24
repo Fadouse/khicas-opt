@@ -15,11 +15,16 @@ extern "C" {
 void vm_serial(const char *);
 void vm_stop();
 void vm_press_ac();
+void vm_deny_fallback(int);
 void * cas_buffer_resize(void *, size_t);
 void cas_buffer_free(void *);
 int vm_idle();
 char * c_load_script(const char *);
 }
+
+#ifdef VM_SIMPLIFY_CONTRACTS
+#include "simplify-structure.inc"
+#endif
 
 static void field(unsigned x) {
   char buf[10];
@@ -509,11 +514,41 @@ extern "C" void vm_main() {
       view_test(s + 7, true);
       continue;
     }
+#ifdef VM_SIMPLIFY_CONTRACTS
+    if (!strcmp(s, "@simplify-fragmentation")) {
+      unsigned used = stats->used_memory;
+      bool ok = simplify_fragmentation();
+      if (!ok || !vm_idle() || used != stats->used_memory || ram3M.stats.total_failures != 2) {
+        vm_serial("FRAGMENTATION_FAILED\t");
+        field(stats->fragmentation_failures);
+        field(stats->exhaustion_failures);
+        field(ram3M.stats.total_failures);
+        field(stats->used_memory - used);
+        vm_serial("\n");
+        vm_stop();
+      }
+      vm_serial("@simplify-fragmentation\tOK\n");
+      continue;
+    }
+#endif
     if (*s == '@') {
       unsigned used = stats->used_memory;
+#ifdef VM_SIMPLIFY_CONTRACTS
+      unsigned probe_sp = profile && !strncmp(s, "@simplify-", 10) ? mark_stack() : 0;
+      if (probe_sp)
+        stats->peak_used_memory = used;
+#endif
       bool menu = !strcmp(s, "@menu") || !strcmp(s, "@menufile");
       bool ok = (menu && menu_test(!strcmp(s, "@menufile"))) ||
 #ifndef VM_LEGACY
+#ifdef VM_SIMPLIFY_CONTRACTS
+                (!strcmp(s, "@simplify-structure") && simplify_structure()) ||
+                (!strcmp(s, "@simplify-pairs") && simplify_pairs()) ||
+                (!strcmp(s, "@simplify-budget") && simplify_budget()) ||
+                (!strcmp(s, "@simplify-editor") && simplify_editor()) ||
+                (!strcmp(s, "@simplify-storage") && simplify_storage()) ||
+                (!strcmp(s, "@simplify-pressure") && simplify_pressure()) ||
+#endif
                 (!strcmp(s, "@buffers") && buffer_test()) ||
                 (!strcmp(s, "@fractions") && fraction_test()) ||
 #endif
@@ -529,6 +564,15 @@ extern "C" void vm_main() {
         vm_stop();
       }
       vm_serial("\tOK\n");
+#ifdef VM_SIMPLIFY_CONTRACTS
+      if (probe_sp) {
+        vm_serial("WATERMARK\t");
+        field(touched_stack(probe_sp));
+        field(stats->peak_used_memory - used);
+        field(stats->used_memory - used);
+        vm_serial("\n");
+      }
+#endif
       continue;
     }
     vm_serial("BEGIN\t");

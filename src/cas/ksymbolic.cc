@@ -908,7 +908,11 @@ int archive_function_tab_length = sizeof(archive_function_tab_alias) / sizeof(si
         lastarg = save_lastarg;
         return quote(feuille, contextptr);
       }
-      ans = (*sommet.ptr())(feuille.in_eval(level, ans, contextptr) ? ans : feuille, contextptr);
+      // A previously returned list may contain intentionally held calls.
+      // Let simplify inspect its elements before any further evaluation.
+      bool data = feuille.type == _VECT && feuille.subtype == _LIST__VECT && sommet == at_simplify;
+      ans = (*sommet.ptr())(!data && feuille.in_eval(level, ans, contextptr) ? ans : feuille,
+                             contextptr);
       /*
 	if (feuille.in_eval(level,ans,contextptr))
 	ans=(*sommet.ptr())(ans,contextptr);

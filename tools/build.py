@@ -86,7 +86,9 @@ def prepare(profile, compiler):
         # Avoid duplicating small arithmetic helpers in callers across the CAS.
         makefile += "kgen.o: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -fno-inline-functions -fno-inline-small-functions\n"
         # SH GCC otherwise duplicates large cold blocks in both code regions.
-        makefile += "kgen.o zintgab.o zifactor.o zlin.o: CXXFLAGS += -fno-guess-branch-probability\n"
+        makefile += "kgen.o kgausspol.o zintgab.o zifactor.o zlin.o: CXXFLAGS += -fno-guess-branch-probability\n"
+        # Keep the checked syntax walker in AC2 without moving the heap.
+        makefile += "zschool.o: CXXFLAGS += -fno-guess-branch-probability -fno-reorder-blocks\n"
         makefile += "libbf.o: CFLAGS := $(filter-out -Os,$(CFLAGS)) -O2\n"
     (directory / "Makefile").write_text(makefile)
     marker.write_text(fingerprint)

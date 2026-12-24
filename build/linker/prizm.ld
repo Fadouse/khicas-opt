@@ -59,6 +59,8 @@ SECTIONS
     yintg.o(.text.*integrate_rate_boundary*)
     yintg.o(.text.*integrate_sinc_product*)
     ksubst.o(.text.*simplify_preflight*)
+    ksubst.o(.text.*simplify_checked*)
+    ksubst.o(.text.*simplify_retry*)
     yintg.o(.text.*integrate_large_power*)
     yintg.o(.text.*integrate_sparse_atan*)
     yintg.o(.text.*integrate_oscillatory_cancellation*)

@@ -41,6 +41,7 @@ using namespace std;
 #include <string.h>
 // #include <wstring.h>
 #include "gen.h"
+#include "simplify_bounds.h"
 #include "gausspol.h"
 #include "identificateur.h"
 #include "poly.h"
@@ -1038,6 +1039,30 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
 
 #if defined(FXCG) && defined(KMALLOC) && defined(USTL)
+  // Use the same header pool and delete_ref_vecteur lifetime as normal
+  // vectors. The target uSTL operator new delegates to malloc without
+  // exceptions. Test its result before invoking the placement constructor.
+  typedef gen cas_scratch_item;
+  typedef ref_vecteur cas_scratch_owner;
+  static ref_vecteur * cas_empty_owner() {
+    int pos = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
+    if (pos >= 0)
+      return new (tab24 + pos) ref_vecteur();
+    void *raw = ::operator new(sizeof(ref_vecteur));
+    if (!cas_scratch_span((uintptr_t)raw, sizeof(ref_vecteur))) {
+      ::operator delete(raw);
+      return 0;
+    }
+    return new (raw) ref_vecteur();
+  }
+#define cas_storage_address(ptr) ((uintptr_t)(ptr))
+#define cas_construct_cell(ptr) new (ptr) gen()
+#define cas_adopt_cells(owner, cells, n) (owner)->v.manage((cells), (n))
+#include "simplify_storage.inc"
+#undef cas_adopt_cells
+#undef cas_construct_cell
+#undef cas_storage_address
+
   // uSTL can also represent a borrowed span. Copy that case. For an
   // owning temporary transfer the allocation and its live gen references
   // together. The old buffer is now empty, even when it held nested rows.

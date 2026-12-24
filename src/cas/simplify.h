@@ -371,47 +371,95 @@ static bool trig_identity(const gen & g, gen & out, GIAC_CONTEXT) {
   return false;
 }
 
-// Reuse only exact, pure scalar entries within one matrix. References to the
-// immutable input stay valid for the call. Keep the result types of each row.
-static gen simplify_matrix(const gen & args, GIAC_CONTEXT) {
-  const gen * keys[8];
-  gen values[8];
-  unsigned count = 0;
-  const vecteur & rows = *args._VECTptr;
-  gen result(new_ref_vecteur(0), args.subtype);
-  result._VECTptr->reserve(rows.size());
-  for (const_iterateur row = rows.begin(); row != rows.end(); ++row) {
-    const vecteur & cells = *row->_VECTptr;
-    gen reduced(new_ref_vecteur(0), row->subtype);
-    reduced._VECTptr->reserve(cells.size());
-    for (const_iterateur cell = cells.begin(); cell != cells.end(); ++cell) {
-      if (ctrl_c || interrupted)
-        return gensizeerr(contextptr);
-      gen value;
-      bool cacheable =
-          cell->type == _SYMB && !(scalar_kind(*cell) & (scalar_other | scalar_decimal));
-      unsigned i = 0;
-      if (cacheable) {
-        for (; i < count && i < 8; ++i)
-          if (*keys[i] == *cell)
-            break;
+// Values include unevaluated mathematical steps. Traverse data vectors
+// directly, without interpreting their contents as another command.
+typedef gen cas_list_item;
+struct cas_list_context {
+  const context *contextptr;
+  const gen *keys[CAS_MEMO_SIZE];
+  gen values[CAS_MEMO_SIZE];
+  cas_memo memo;
+  cas_scan budget;
+};
+
+static gen simplify_admitted(const gen & args, GIAC_CONTEXT);
+static bool simplify_data_vector(const gen & input, gen & out, cas_list_context *ctx);
+
+static bool cas_list_stopped(cas_list_context *) {
+#ifdef TIMEOUT
+  control_c();
+#endif
+  return ctrl_c || interrupted || simplify_run.refused;
+}
+
+static bool cas_list_protected(const gen *cell, cas_list_context *) {
+  return simplify_data_held(cell);
+}
+
+static bool cas_list_reduce(const gen *cell, gen *out, cas_list_context *ctx) {
+  if (cell->type == _VECT)
+    return simplify_data_vector(*cell, *out, ctx);
+  bool cacheable = cell->type == _SYMB && !(scalar_kind(*cell) & (scalar_other | scalar_decimal));
+  if (cacheable) {
+    for (unsigned i = 0; i < ctx->memo.size; ++i) {
+      if (*ctx->keys[i] == *cell) {
+        *out = ctx->values[i];
+        return true;
       }
-      if (cacheable && i < count && i < 8)
-        value = values[i];
-      else {
-        value = _simplify(*cell, contextptr);
-        if (is_undef(value) && !is_undef(*cell))
-          return gen2vecteur(value);
-        if (cacheable && !is_undef(value)) {
-          keys[count % 8] = &*cell;
-          values[count % 8] = value;
-          ++count;
-        }
-      }
-      reduced._VECTptr->push_back(value);
     }
-    result._VECTptr->push_back(reduced);
   }
+  // cas_list_protected already scanned this same cell in strict data mode.
+  *out = simplify_checked(*cell, simplify_admitted, ctx->contextptr);
+  if (cas_list_stopped(ctx) || out->type == _VECT || is_undef(*out))
+    return false;
+  if (cacheable) {
+    unsigned i = cas_memo_slot(&ctx->memo);
+    ctx->keys[i] = cell;
+    ctx->values[i] = *out;
+  }
+  return true;
+}
+
+#include "simplify_list.inc"
+
+static bool simplify_data_vector(const gen & input, gen & out, cas_list_context *ctx) {
+  const vecteur & src = *input._VECTptr;
+  unsigned n = src.size();
+  if (!n) {
+    out = input;
+    return true;
+  }
+  if (!cas_list_take(&ctx->budget, n))
+    return false;
+#if defined(FXCG) && defined(GINT_MALLOC)
+  if (!cas_require_room(n * sizeof(gen) + sizeof(ref_vecteur) + 16))
+    return cas_list_release(&ctx->budget, false);
+#endif
+#if defined(FXCG) && defined(KMALLOC) && defined(USTL)
+  ref_vecteur *storage = try_simplify_vector(n);
+  if (!storage)
+    return cas_list_release(&ctx->budget, false);
+  gen scratch(storage, input.subtype);
+#else
+  gen scratch(vecteur(n), input.subtype);
+#endif
+  vecteur & dst = *scratch._VECTptr;
+  bool ok = dst.size() == n && cas_map_list(&src[0], n, &dst[0], dst.size(), ctx);
+  if (ok)
+    out = scratch;
+  return cas_list_release(&ctx->budget, ok);
+}
+
+// One cache for the whole tree. Its keys borrow immutable input cells,
+// never a temporary or an element of a growing output vector.
+static gen simplify_data(const gen & input, GIAC_CONTEXT) {
+  cas_list_context ctx;
+  ctx.contextptr = contextptr;
+  ctx.budget.left = CAS_SCAN_NODES;
+  ctx.budget.used = ctx.memo.size = ctx.memo.next = 0;
+  gen result;
+  if (!simplify_data_vector(input, result, &ctx))
+    return input;
   return result;
 }
 

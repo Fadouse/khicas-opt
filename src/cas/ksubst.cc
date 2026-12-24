@@ -40,10 +40,27 @@ using namespace std;
 #include "giacintl.h"
 #include "equation_normalize.h"
 #include "conditional_eval.h"
+#include "simplify_bounds.h"
 
 #ifndef NO_NAMESPACE_GIAC
 namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
+
+#include "simplify_control.inc"
+#include "simplify_scan.inc"
+
+  typedef gen cas_column_item;
+#define cas_is_row(x) ((x)->type == _VECT)
+#define cas_row_size(x) ((x)->_VECTptr->size())
+#define cas_row_value(x, i) ((*(x)->_VECTptr)[i])
+#define cas_column_zero zero
+#define cas_bad_coefficient(x) is_undef(*(x))
+#include "simplify_columns.inc"
+#undef cas_bad_coefficient
+#undef cas_column_zero
+#undef cas_row_value
+#undef cas_row_size
+#undef cas_is_row
 
   gen checkanglemode(GIAC_CONTEXT) {
     if (!angle_radian(contextptr))
@@ -220,71 +237,56 @@ namespace giac {
     return rdiv(cst_i * ln(rdiv(cst_i + g, cst_i - g), contextptr), plus_two, contextptr);
   }
 
-  // g=[base, exponant]
-  gen trigcospow(const gen & g0, GIAC_CONTEXT) {
-    gen g(g0);
-    if (g.type != _VECT)
+  // Transform the square and retain the signed odd remainder. All
+  // three target forms share the same operand and arity checks.
+  static gen trig_power(gen g, const unary_function_ptr *target, GIAC_CONTEXT) {
+    if (!cas_exact_width(&g, 2))
       return gensizeerr(contextptr);
     g.subtype = _SEQ__VECT;
-    vecteur & v = *g._VECTptr;
-    gen & base = v.front();
-    gen & expo = v.back();
-    if ((base.type != _SYMB) || (expo.type != _INT_))
+    const gen & base = g._VECTptr->front(), &exponent = g._VECTptr->back();
+    if (base.type != _SYMB || exponent.type != _INT_)
       return symb_pow(g);
-    gen tmpcos = symb_cos(base._SYMBptr->feuille);
-    int ediv = expo.val / 2, emod = expo.val % 2;
-    if (base._SYMBptr->sommet == at_sin)
-      return pow(1 - pow(tmpcos, 2), ediv) * pow(base, emod);
-    if (base._SYMBptr->sommet == at_tan) {
-      gen tmp = pow(tmpcos, 2);
-      tmp = rdiv(plus_one, tmp, contextptr) - plus_one; // 1/ cos^2 -1
-      return pow(tmp, ediv) * pow(rdiv(symb_sin(base._SYMBptr->feuille), tmpcos, contextptr), emod);
+    const unary_function_ptr & op = base._SYMBptr->sommet;
+    if (op == target || (op != at_sin && op != at_cos && op != at_tan))
+      return symb_pow(g);
+    const gen & x = base._SYMBptr->feuille;
+    cas_trig_power p = cas_split_power(exponent.val);
+    gen odd = base, square;
+    if (target == at_tan) {
+      gen t = symb_tan(x), t2 = pow(t, 2);
+      if (op == at_cos) {
+        square = plus_one + t2;
+        p.half = -p.half;
+      } else {
+        square = rdiv(t2, plus_one + t2, contextptr);
+        odd = t * symb_cos(x);
+      }
+    } else {
+      gen t = target == at_sin ? symb_sin(x) : symb_cos(x);
+      gen t2 = pow(t, 2);
+      if (op != at_tan)
+        square = plus_one - t2;
+      else if (target == at_sin) {
+        square = rdiv(t2, plus_one - t2, contextptr);
+        odd = rdiv(t, symb_cos(x), contextptr);
+      } else {
+        square = rdiv(plus_one, t2, contextptr) - plus_one;
+        odd = rdiv(symb_sin(x), t, contextptr);
+      }
     }
-    return symb_pow(g);
+    return pow(square, p.half) * pow(odd, p.remainder);
   }
 
-  gen trigsinpow(const gen & g0, GIAC_CONTEXT) {
-    gen g(g0);
-    if (g.type != _VECT)
-      return gensizeerr(contextptr);
-    g.subtype = _SEQ__VECT;
-    vecteur & v = *g._VECTptr;
-    gen & base = v.front();
-    gen & expo = v.back();
-    if ((base.type != _SYMB) || (expo.type != _INT_))
-      return symb_pow(g);
-    gen tmpsin = symb_sin(base._SYMBptr->feuille);
-    int ediv = expo.val / 2, emod = expo.val % 2;
-    if (base._SYMBptr->sommet == at_cos)
-      return pow(1 - pow(tmpsin, 2), ediv) * pow(base, emod);
-    if (base._SYMBptr->sommet == at_tan) {
-      gen tmp = pow(tmpsin, 2);
-      tmp = rdiv(tmp, plus_one - tmp, contextptr); // sin^2/ (1-sin^2)
-      return pow(tmp, ediv) * pow(rdiv(tmpsin, symb_cos(base._SYMBptr->feuille), contextptr), emod);
-    }
-    return symb_pow(g);
+  gen trigcospow(const gen & g, GIAC_CONTEXT) {
+    return trig_power(g, at_cos, contextptr);
   }
 
-  gen trigtanpow(const gen & g0, GIAC_CONTEXT) {
-    gen g(g0);
-    if (g.type != _VECT)
-      return gensizeerr(contextptr);
-    g.subtype = _SEQ__VECT;
-    vecteur & v = *g._VECTptr;
-    gen & base = v.front();
-    gen & expo = v.back();
-    if ((base.type != _SYMB) || (expo.type != _INT_))
-      return symb_pow(g);
-    gen tmptan = symb_tan(base._SYMBptr->feuille);
-    int ediv = expo.val / 2, emod = expo.val % 2;
-    if (base._SYMBptr->sommet == at_cos)
-      return pow(1 + pow(tmptan, 2), -ediv) * pow(base, emod);
-    if (base._SYMBptr->sommet == at_sin) {
-      gen tmp = pow(tmptan, 2);
-      tmp = rdiv(tmp, plus_one + tmp, contextptr); // tan^2/ (1+tan^2)
-      return pow(tmp, ediv) * pow(tmptan * symb_cos(base._SYMBptr->feuille), emod);
-    }
-    return symb_pow(g);
+  gen trigsinpow(const gen & g, GIAC_CONTEXT) {
+    return trig_power(g, at_sin, contextptr);
+  }
+
+  gen trigtanpow(const gen & g, GIAC_CONTEXT) {
+    return trig_power(g, at_tan, contextptr);
   }
 
   gen pownegtoinvpow(const gen & g0, GIAC_CONTEXT) {
@@ -410,10 +412,13 @@ namespace giac {
     vecteur v = *e._SYMBptr->feuille._VECTptr;
     int s = int(v.size());
     if ((s > 1) && (v[1] == i)) {
-      vecteur l(*_lname(newi, contextptr)._VECTptr);
+      gen names = _lname(newi, contextptr);
+      if (names.type != _VECT)
+        return names;
+      vecteur l(*names._VECTptr);
       if (!l.empty() && l.front() == cst_pi)
         l.erase(l.begin());
-      if (l.empty())
+      if (l.empty() || l.front().type != _IDNT)
         return gensizeerr(contextptr);
       v[1] = l.front();
       v = subst(v, i, newi, quotesubst, contextptr);
@@ -453,8 +458,11 @@ namespace giac {
     vecteur v = *e._SYMBptr->feuille._VECTptr;
     int s = int(v.size());
     if ((s == 2) && (v[1] == i)) {
-      vecteur l(*_lname(newi, contextptr)._VECTptr);
-      if (l.empty())
+      gen names = _lname(newi, contextptr);
+      if (names.type != _VECT)
+        return names;
+      vecteur l(*names._VECTptr);
+      if (l.empty() || l.front().type != _IDNT)
         return gensizeerr(contextptr);
       v[1] = l.front();
       v = subst(v, i, newi, quotesubst, contextptr);
@@ -498,9 +506,9 @@ namespace giac {
         return true;
       }
       if (e._SYMBptr->sommet == at_pow && i.type == _SYMB && i._SYMBptr->sommet == at_exp &&
-          (*(e._SYMBptr->feuille._VECTptr))[1] *
-                  ln((*(e._SYMBptr->feuille._VECTptr))[0], contextptr) ==
-              i._SYMBptr->feuille) {
+          cas_exact_width(&e._SYMBptr->feuille, 2) &&
+          e._SYMBptr->feuille._VECTptr->back() *
+                  ln(e._SYMBptr->feuille._VECTptr->front(), contextptr) == i._SYMBptr->feuille) {
         CERR << e << "=" << i << endl;
         newe = newi;
         return true;
@@ -746,6 +754,8 @@ namespace giac {
                     GIAC_CONTEXT) {
     if (i.empty())
       return v;
+    if (i.size() != newi.size())
+      return vecteur(1, gendimerr(contextptr));
     if (v == i)
       return newi;
     vecteur w;
@@ -756,78 +766,46 @@ namespace giac {
     return w;
   }
 
-  // used for sorting
-  static bool first_sort(const gen & a, const gen & b) {
-    return islesscomplexthanf(a[0], b[0]); // FIXME GIAC_CONTEXT
-  }
-
-  // g known to be in interval
-  static int findpos(const_iterateur it, const_iterateur itend, const gen & g) {
-    const gen & itg = *it;
-    if (g == itg)
-      return 1;
-    int n = int(itend - it);
-    if (n < 2)
-      return 0;
-    n /= 2;
-    const_iterateur itmid = it + n;
-    const gen & itgmid = *itmid;
-    if (islesscomplexthanf(g, itgmid))
-      return findpos(it, itmid, g);
-    else {
-      int f = findpos(itmid, itend, g);
-      return f ? n + f : 0;
-    }
-  }
+  typedef gen cas_pair_item;
+#define cas_pair_less islesscomplexthanf
+#define cas_pair_equal(a, b) ((a) == (b))
+#define cas_pair_swap swapgen
+#define cas_pair_stop() (ctrl_c || interrupted)
+#include "simplify_pairs.inc"
+#undef cas_pair_stop
+#undef cas_pair_swap
+#undef cas_pair_equal
+#undef cas_pair_less
 
   int findpos(const vecteur & v, const gen & g) {
-    const_iterateur it = v.begin(), itend = v.end();
-    if (it == itend)
-      return 0;
-    if (g == *it)
-      return 1;
-    if (g == *(itend - 1))
-      return int(itend - it);
-    if (itend - it <= 2)
-      return 0;
-    if (islesscomplexthanf(g, *it) || islesscomplexthanf(*(itend - 1), g))
-      return 0;
-    return findpos(it, itend, g);
+    return v.empty() ? 0 : cas_find_pair(&v[0], v.size(), &g);
   }
 
-  // Multiple substitutions
-  static void sort2(vecteur & i, vecteur & newi, GIAC_CONTEXT) {
-    for (unsigned k = 0; k < i.size(); ++k) {
+  // Series substitution intentionally supplies a short value vector.
+  // Complete it by identity BEFORE the first read, including n == 1.
+  // Never interpret error-valued replacements as rows of a matrix.
+  static bool sort2(vecteur & i, vecteur & newi, const vecteur & supplied, GIAC_CONTEXT) {
+    const unsigned n = i.size();
+    if (!n)
+      return true;
+    if (n != newi.size())
+      return false;
+    cas_fill_values(&i[0], n, supplied.empty() ? 0 : &supplied[0], supplied.size(), &newi[0]);
+    for (unsigned k = 0; k < n && k < supplied.size(); ++k) {
       if (i[k].type != _IDNT && i[k].type != _SYMB && i[k].type != _FUNC &&
           !is_zero(i[k] - newi[k]))
         *logptr(contextptr) << gettext("Warning, replacing ") << i[k] << gettext(" by ") << newi[k]
                             << gettext(", a substitution variable should perhaps be purged.")
                             << endl;
     }
-    int is = int(i.size());
-    if (is < 2)
-      return;
-    if (is == 2 && is == int(newi.size())) {
-      if (islesscomplexthanf(i[0], i[1]))
-        return;
-      swapgen(i[0], i[1]);
-      swapgen(newi[0], newi[1]);
-      return;
-    }
-    // set same size, required for mrv substition in series.cc
-    for (int j = int(newi.size()); j < is; ++j)
-      newi.push_back(i[j]);
-    matrice atrier = mtran(makevecteur(i, newi));
-    gen_sort_f(atrier.begin(), atrier.end(), first_sort);
-    atrier = mtran(atrier);
-    i = *atrier[0]._VECTptr;
-    newi = *atrier[1]._VECTptr;
+    return cas_order_pairs(&i[0], n, &newi[0], newi.size());
   }
 
   vecteur subst(const vecteur & v, const vecteur & i, const vecteur & newi, bool quotesubst,
                 GIAC_CONTEXT) {
-    vecteur sorti(i), sortnewi(newi);
-    sort2(sorti, sortnewi, contextptr);
+    vecteur sorti(i), sortnewi(i.size());
+    if (!sort2(sorti, sortnewi, newi, contextptr))
+      return v;
     return sortsubst(v, sorti, sortnewi, quotesubst, contextptr);
   }
 
@@ -835,6 +813,8 @@ namespace giac {
                 GIAC_CONTEXT) {
     if (i.empty())
       return e;
+    if (i.size() != newi.size())
+      return gendimerr(contextptr);
     int pos;
     switch (e.type) {
     case _INT_:
@@ -853,6 +833,8 @@ namespace giac {
       pos = findpos(i, e);
       if (pos)
         return newi[pos - 1];
+      if (e._SYMBptr->sommet == at_pow && !cas_exact_width(&e._SYMBptr->feuille, 2))
+        return e;
       if (!quotesubst && abs_calc_mode(contextptr) != 38 && e._SYMBptr->sommet == at_pow) {
         pos = findpos(i, exp((*(e._SYMBptr->feuille._VECTptr))[1] *
                                  ln((*(e._SYMBptr->feuille._VECTptr))[0], contextptr),
@@ -897,8 +879,9 @@ namespace giac {
   gen subst(const gen & e, const vecteur & i, const vecteur & newi, bool quotesubst, GIAC_CONTEXT) {
     if (i.empty())
       return e;
-    vecteur sorti(i), sortnewi(newi);
-    sort2(sorti, sortnewi, contextptr);
+    vecteur sorti(i), sortnewi(i.size());
+    if (!sort2(sorti, sortnewi, newi, contextptr))
+      return e;
     return sortsubst(e, sorti, sortnewi, quotesubst, contextptr);
   }
 
@@ -920,6 +903,8 @@ namespace giac {
       return gensizeerr(contextptr);
     gen arg = subst(e._SYMBptr->feuille, v, w, quotesubst, contextptr);
     int n = equalposcomp(v, &e._SYMBptr->sommet);
+    if (unsigned(n) > w.size())
+      return gendimerr(contextptr);
     if (!n) {
       if (quotesubst) {
         gen res = symbolic(e._SYMBptr->sommet, arg);
@@ -1015,6 +1000,8 @@ namespace giac {
       return e;
     gen arg = subst(e._SYMBptr->feuille, v, w, quotesubst, contextptr);
     int n = equalposcomp(v, &e._SYMBptr->sommet);
+    if (unsigned(n) > w.size())
+      return gendimerr(contextptr);
     if (!n) {
       if (quotesubst) {
         gen res = symbolic(e._SYMBptr->sommet, arg);
@@ -1350,6 +1337,8 @@ namespace giac {
     v.push_back(g);
     gen d;
     lcmdeno_converted(v, d, contextptr);
+    if (ctrl_c || interrupted || is_undef(d) || v.size() != wrt.size() + 1)
+      return vecteur();
     gen cl = v.back();
     int n = int(wrt.size());
     vecteur res(n), mat;
@@ -1437,18 +1426,28 @@ namespace giac {
     }
     // take re and im since coeffs are reals
     // FIXME: should have a better algo for rational coeffs
-    mat = mergevecteur(*re(mat, contextptr)._VECTptr, *im(mat, contextptr)._VECTptr);
+    gen real = re(mat, contextptr), imag = im(mat, contextptr);
+    if (!cas_exact_width(&real, mat.size()) || !cas_exact_width(&imag, mat.size()))
+      return vecteur();
+    mat = mergevecteur(*real._VECTptr, *imag._VECTptr);
+    for (unsigned i = 0; i < mat.size(); ++i)
+      if (!cas_exact_width(&mat[i], v.size()) || is_undef(mat[i]))
+        return vecteur();
     // find solutions in kernel of mat
     matrice noyau = mker(mat, contextptr);
     // try each row of noyau that has a non-zero last coeff
     // since the first row coeff is -1 all coeff must be rationals
     int ns = int(noyau.size());
     for (int i = 0; i < ns; ++i) {
+      if (!cas_exact_width(&noyau[i], v.size()))
+        return vecteur();
       vecteur & w = *noyau[i]._VECTptr;
       if (is_zero(w.back()))
         continue;
       gen gg;
-      lcmdeno(w, gg, contextptr); // lcmdeno_converted?
+      lcmdeno(w, gg, contextptr);
+      if (w.size() != v.size() || is_undef(gg))
+        return vecteur();
       // check that all coeff are integers
       const_iterateur jt = w.begin(), jtend = w.end();
       for (; jt != jtend; ++jt) {
@@ -1512,6 +1511,10 @@ namespace giac {
       // should be improved to take care of assumptions and avoid bad eval points
       w = subst(w, l, lval, false, contextptr);
     }
+    // The relation matrix has s rows of s + 2 entries.
+    if (w.size() != ext.size() + 1 || !cas_rectangular(w.size(), w.size() + 2) ||
+        ctrl_c || interrupted)
+      return false;
     int s = int(w.size());
     matrice test(s);
     gen precision = 1 << 30; // 2^30
@@ -1539,6 +1542,8 @@ namespace giac {
       return false;
     coeffs.pop_back();
     coeffs.pop_back();
+    if (is_zero(coeffs.back()))
+      return false;
     gen num(1), den(1);
     for (int i = 0; i < s; ++i) {
       if (is_positive(coeffs[i], contextptr))
@@ -1551,23 +1556,29 @@ namespace giac {
 
   // Complete a list of prime together factors primeargs such that
   // a is a product of these factors
-  static void decompose(const gen & a_orig, vecteur & primeargs, vecteur & extargs, int begin,
-                        const vecteur & vars, GIAC_CONTEXT) {
+  static bool decompose(const gen & a_orig, vecteur & primeargs, vecteur & extargs, int begin,
+                        const vecteur & vars, unsigned depth, GIAC_CONTEXT) {
+    if (depth >= CAS_SIMPLIFY_DEPTH || is_undef(a_orig) || is_zero(a_orig))
+      return false;
     if (is_unit(a_orig))
-      return;
+      return true;
     if (is_algebraic_extension(a_orig)) {
       vecteur coeffs;
       if (!ext_relation(a_orig, extargs, vars, coeffs, contextptr))
         extargs.push_back(a_orig);
-      return;
+      return true;
     }
     if (primeargs.empty()) {
       primeargs.push_back(a_orig);
-      return;
+      return true;
     }
     gen a(a_orig);
     for (int i = begin; i < signed(primeargs.size());) {
+      if (!simplify_retry())
+        return false;
       gen g = simplify3(a, primeargs[i]);
+      if (is_undef(g) || is_zero(g))
+        return false;
       if (is_strictly_positive(r2e(-g, vars, contextptr), contextptr)) {
         g = -g;
         a = -a;
@@ -1581,10 +1592,12 @@ namespace giac {
         primeargs[i] = g;
         continue;
       }
-      decompose(g, primeargs, extargs, i, vars, contextptr);
+      if (!decompose(g, primeargs, extargs, i, vars, depth + 1, contextptr))
+        return false;
     }
     if (!is_unit(a))
       primeargs.push_back(a);
+    return true;
   }
 
   static gen branch_evalf(const gen & g, GIAC_CONTEXT) {
@@ -1604,9 +1617,9 @@ namespace giac {
       int direction = 1;
       find_range(v[i], w, contextptr);
       if (w.size() == 1 && w.front().type == _VECT) {
-        w = *w.front()._VECTptr;
-        if (w.size() == 2) {
-          gen l = w.front(), m = w.back();
+        const vecteur & bounds = *w.front()._VECTptr;
+        if (bounds.size() == 2) {
+          gen l = bounds.front(), m = bounds.back();
 #if 1
           if (l == minus_inf && m == plus_inf)
             point = 0;
@@ -1678,8 +1691,12 @@ namespace giac {
     int p = int(primeargs.size());
     for (int j = 0; j < p; ++j) {
       for (k = 0;; ++k) {
+        if (!simplify_retry())
+          return undef;
         gen gp = primeargs[j];
         gg = simplify3(a, gp);
+        if (is_undef(gg) || is_zero(gg))
+          return undef;
         if (is_unit(gg))
           break;
       }
@@ -1692,8 +1709,12 @@ namespace giac {
                               cst_pi_over_2 * cst_i, contextptr),
                          contextptr),
             contextptr);
-    if (gg.type == _DOUBLE_)
-      res = res + cst_pi_over_2 * cst_i * gen(int(std::floor(gg._DOUBLE_val + 0.5)));
+    if (gg.type == _DOUBLE_) {
+      int branch;
+      if (!cas_branch_index(std::floor(gg._DOUBLE_val + 0.5), &branch))
+        return undef;
+      res = res + cst_pi_over_2 * cst_i * gen(branch);
+    }
     return res;
   }
 
@@ -1768,7 +1789,7 @@ namespace giac {
         res.push_back(*it);
         if (it->type == _SYMB) {
           rlvar(it->_SYMBptr->feuille, res, alg);
-          if (it->_SYMBptr->sommet == at_pow)
+          if (it->_SYMBptr->sommet == at_pow && cas_exact_width(&it->_SYMBptr->feuille, 2))
             rlvar(symb_ln((*(it->_SYMBptr->feuille._VECTptr))[0]), res, alg);
         }
       }
@@ -1828,157 +1849,114 @@ namespace giac {
   static define_unary_function_eval(__pow2exp, &_pow2exp, _pow2exp_s);
   define_unary_function_ptr5(at_pow2exp, alias_at_pow2exp, &__pow2exp, 0, true);
 
-  gen pow2expln(const gen & e, const identificateur & x, GIAC_CONTEXT) {
+  static gen convert_powers(const gen & e, const identificateur *x, GIAC_CONTEXT) {
     if (e.type == _VECT) {
+      if (!x)
+        return apply(e, pow2expln, contextptr);
       const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
       vecteur v;
       v.reserve(itend - it);
       for (; it != itend; ++it)
-        v.push_back(pow2expln(*it, x, contextptr));
-      return v;
+        v.push_back(convert_powers(*it, x, contextptr));
+      return take_vector(v);
     }
     if (e.type != _SYMB)
       return e;
-    if (e._SYMBptr->feuille.type == _VECT) {
-      vecteur & v = *e._SYMBptr->feuille._VECTptr;
-      if ((e._SYMBptr->sommet == at_pow) &&
-          (contains(v[1], x) || (v[1].type != _INT_ && contains(v[0], x))))
-        return symb_exp(pow2expln(v[1], x, contextptr) * symb_ln(pow2expln(v[0], x, contextptr)));
+    const gen & arg = e._SYMBptr->feuille;
+    if (e._SYMBptr->sommet == at_pow) {
+      if (!cas_exact_width(&arg, 2))
+        return e;
+      const vecteur & v = *arg._VECTptr;
+      bool convert = x ? contains(v[1], *x) || (v[1].type != _INT_ && contains(v[0], *x))
+                       : v[1].type != _INT_ && !(v[1].type == _FRAC && is_integer(v[0]));
+      if (convert)
+        return symb_exp(convert_powers(v[1], x, contextptr) *
+                        symb_ln(convert_powers(v[0], x, contextptr)));
     }
-    return e._SYMBptr->sommet(pow2expln(e._SYMBptr->feuille, x, contextptr), contextptr);
+    return e._SYMBptr->sommet(convert_powers(arg, x, contextptr), contextptr);
+  }
+
+  gen pow2expln(const gen & e, const identificateur & x, GIAC_CONTEXT) {
+    return convert_powers(e, &x, contextptr);
   }
 
   gen pow2expln(const gen & e, GIAC_CONTEXT) {
-    if (e.type == _VECT)
-      return apply(e, pow2expln, contextptr);
-    if (e.type != _SYMB)
-      return e;
-    if (e._SYMBptr->feuille.type == _VECT) {
-      vecteur & v = *e._SYMBptr->feuille._VECTptr;
-      if (e._SYMBptr->sommet == at_pow && v[1].type != _INT_ &&
-          !(v[1].type == _FRAC && is_integer(v[0])))
-        return symb_exp(pow2expln(v[1], contextptr) * symb_ln(pow2expln(v[0], contextptr)));
+    return convert_powers(e, 0, contextptr);
+  }
+
+  // Group scalar arguments by integer shifts from a common minimum.
+  // Use flat arrays: a basis is a gen, not an unchecked [base, offset] row.
+  static gen simplify_shifts(const gen & g, const unary_function_ptr *op, GIAC_CONTEXT) {
+    vecteur terms(lop(g, op));
+    unsigned n = terms.size();
+    if (n < 2 || n > CAS_SHIFT_LIMIT)
+      return g;
+    vecteur bases(n);
+    vector<int> shifts(n, 0);
+    for (unsigned i = 0; i < n; ++i) {
+      if (!terms[i].is_symb_of_sommet(op))
+        return g;
+      const gen & current = terms[i]._SYMBptr->feuille;
+      // Higher polygamma orders have a different recurrence.
+      if (current.type == _VECT || is_undef(current))
+        return g;
+      bases[i] = current;
+      for (unsigned j = 0; j < i; ++j) {
+        if (shifts[j])
+          continue;
+        gen base = bases[j];
+        gen diff = simplify(current - base, contextptr);
+        if (ctrl_c || interrupted || simplify_run.refused)
+          return g;
+        if (diff.type != _INT_)
+          continue;
+        if (diff.val >= 0) {
+          bases[i] = base;
+          shifts[i] = diff.val;
+        } else {
+          for (unsigned k = 0; k < i; ++k) {
+            if (bases[k] == base) {
+              shifts[k] = cas_rebase_shift(shifts[k], diff.val);
+              if (shifts[k] < 0)
+                return g;
+              bases[k] = current;
+            }
+          }
+        }
+        break;
+      }
     }
-    return e._SYMBptr->sommet(pow2expln(e._SYMBptr->feuille, contextptr), contextptr);
+    unsigned left = CAS_SHIFT_LIMIT;
+    for (unsigned i = 0; i < n; ++i)
+      if (shifts[i] > LIST_SIZE_LIMIT || !cas_take_shift(&left, shifts[i]))
+        return g;
+    if (left == CAS_SHIFT_LIMIT)
+      return g;
+    bool factorial = op == at_factorial;
+    for (unsigned i = 0; i < n; ++i) {
+      const gen & base = bases[i];
+      gen value = symbolic(op, base);
+      for (int j = 0; j < shifts[i]; ++j) {
+        if (ctrl_c || interrupted)
+          return g;
+        if (factorial)
+          value = value * (base + (j + 1));
+        else
+          value = value + inv(base + j, contextptr);
+        if (is_undef(value))
+          return g;
+      }
+      bases[i] = value;
+    }
+    return subst(g, terms, bases, false, contextptr);
   }
 
   gen simplifyfactorial(const gen & g, GIAC_CONTEXT) {
-    vecteur l(lop(g, at_factorial));
-    int s = int(l.size());
-    if (s < 2)
-      return g;
-    // look if difference of arguments in l are integers
-    vecteur newl(s);
-    // newl will contain couples of arg of factorials and integers shift
-    newl[0] = makevecteur(l[0]._SYMBptr->feuille, zero);
-    for (int i = 1; i < s; ++i) {
-      // look in newl for an arg of factorial with integer difference
-      gen current = l[i]._SYMBptr->feuille;
-      newl[i] = makevecteur(current, zero);
-      for (int j = 0; j < i; ++j) {
-        if (!is_zero(newl[j][1]))
-          continue;
-        gen base = newl[j][0];
-        gen difference = current - base;
-        difference = simplify(difference, contextptr); // recursive call
-        if (difference.type != _INT_)
-          continue;
-        int k = difference.val;
-        if (k >= 0) {
-          newl[i] = makevecteur(base, difference);
-          break;
-        }
-        // current is the new factorial basis, change base in newl
-        newl[i] = makevecteur(current, zero);
-        for (k = 0; k < i; ++k) {
-          vecteur & n = *newl[k]._VECTptr;
-          if (n[0] == base) {
-            n[0] = current;
-            n[1] = n[1] - difference;
-          }
-        }
-        break;
-      }
-    }
-    // now replace in newl the couple by a factorial*a product
-    for (int i = 0; i < s; ++i) {
-      gen base = newl[i][0];
-      gen offset = newl[i][1];
-      if (offset.type != _INT_ || offset.val < 0 || offset.val > LIST_SIZE_LIMIT)
-        return g;
-      gen product = plus_one;
-      for (int j = offset.val; j > 0; --j) {
-        if (ctrl_c || interrupted)
-          return gensizeerr(contextptr);
-        product = product * (base + j);
-      }
-      newl[i] = product * symbolic(at_factorial, base);
-    }
-    return subst(g, l, newl, false, contextptr);
+    return simplify_shifts(g, at_factorial, contextptr);
   }
 
   gen simplifypsi(const gen & g, GIAC_CONTEXT) {
-    vecteur l(lop(g, at_Psi));
-    int s = int(l.size());
-    if (s < 2)
-      return g;
-    // look if difference of arguments in l are integers
-    vecteur newl(s);
-    // newl will contain couples of arg of Psi and integers shift
-    newl[0] = makevecteur(l[0]._SYMBptr->feuille, zero);
-    for (int i = 1; i < s; ++i) {
-      // look in newl for an arg of Psi with integer difference
-      gen current = l[i]._SYMBptr->feuille;
-      newl[i] = makevecteur(current, zero);
-      for (int j = 0; j < i; ++j) {
-        if (!is_zero(newl[j][1]))
-          continue;
-        gen base = newl[j][0];
-        gen difference = current - base;
-        difference = simplify(difference, contextptr); // recursive call
-        if (difference.type == _VECT && difference._VECTptr->size() == 2 &&
-            difference._VECTptr->back() == 0)
-          difference = difference._VECTptr->front();
-        if (difference.type != _INT_)
-          continue;
-        int k = difference.val;
-        if (k >= 0) {
-          newl[i] = makevecteur(base, difference);
-          break;
-        }
-        // current is the new Psi basis, change base in newl
-        newl[i] = makevecteur(current, zero);
-        for (k = 0; k < i; ++k) {
-          vecteur & n = *newl[k]._VECTptr;
-          if (n[0] == base) {
-            n[0] = current;
-            n[1] = n[1] - difference;
-          }
-        }
-        break;
-      }
-    }
-    // now replace in newl the couple by a factorial*a product
-    for (int i = 0; i < s; ++i) {
-      gen base = newl[i][0];
-      gen expo = -1;
-      gen base0 = base;
-      if (base.type == _VECT && base._VECTptr->size() == 2) {
-        expo = -1 - base._VECTptr->back();
-        base0 = base._VECTptr->front();
-      }
-      gen offset = newl[i][1];
-      if (offset.type != _INT_ || offset.val < 0 || offset.val > LIST_SIZE_LIMIT)
-        return g;
-      gen somme = 0;
-      for (int j = offset.val - 1; j >= 0; --j) {
-        if (ctrl_c || interrupted)
-          return gensizeerr(contextptr);
-        somme += pow(base0 + j, expo, contextptr);
-      }
-      newl[i] = somme + symbolic(at_Psi, base);
-    }
-    return subst(g, l, newl, false, contextptr);
+    return simplify_shifts(g, at_Psi, contextptr);
   }
 
   gen gammatofactorial(const gen & x, GIAC_CONTEXT) {
@@ -2008,7 +1986,25 @@ namespace giac {
     return subst(g, factorial_tab, factorial2gamma_tab, false, contextptr);
   }
 
-  gen tsimplify_common(const gen & e, GIAC_CONTEXT) {
+  // Traverse the arguments without re-entering the trig-to-exp conversion.
+  // An interrupted or failed recursive result is never fed to e2r.
+  static bool simplify_arguments(const vecteur & terms, vecteur & out, GIAC_CONTEXT) {
+    if (out.size() != terms.size())
+      return false;
+    for (unsigned i = 0; i < terms.size(); ++i) {
+      if (terms[i].type != _SYMB)
+        return false;
+      out[i] = tsimplify_common(terms[i]._SYMBptr->feuille, contextptr);
+      if (ctrl_c || interrupted || simplify_run.refused || is_undef(out[i]))
+        return false;
+    }
+    return true;
+  }
+
+  static gen tsimplify_impl(const gen & e, GIAC_CONTEXT) {
+    bool large = false;
+    if (!simplify_preflight(e, large) || large)
+      return e;
     gen g = pow2expln(e, contextptr);
     g = gamma2factorial(g, contextptr);
     g = simplifyfactorial(g, contextptr);
@@ -2019,10 +2015,8 @@ namespace giac {
     int s = int(l.size());
     if (s > 1) {
       vecteur argln(s);
-      for (int i = 0; i < s; ++i)
-        argln[i] = tsimplify_common(
-            l[i]._SYMBptr->feuille,
-            contextptr); // was tsimplify, but replacing sin/cos in arg of ln is bad
+      if (!simplify_arguments(l, argln, contextptr))
+        return e;
       // check for common factors between args
       // now we make a vector of prime together values and rewrite
       // each arg as a product of these values + a multiple of 2*pi*i
@@ -2038,8 +2032,9 @@ namespace giac {
       for (int i = 0; i < s; ++i) {
         // check for common factors between argln[i] and primeargs
         fxnd(argln[i], num, den);
-        decompose(num, primeargs, extargs, 0, vars, contextptr);
-        decompose(den, primeargs, extargs, 0, vars, contextptr);
+        if (!decompose(num, primeargs, extargs, 0, vars, 0, contextptr) ||
+            !decompose(den, primeargs, extargs, 0, vars, 0, contextptr))
+          return e;
       }
       // now rewrite ln[argln[i]] as a sum of ln[primeargs[]]
       // int p=primeargs.size();
@@ -2060,8 +2055,13 @@ namespace giac {
         if (ctrl_c || interrupted)
           return gensizeerr(contextptr);
         fxnd(argln[i], num, den);
-        newln[i] = expanded_ln(num, primeargs, extargs, lnprimeargs, lnextargs, vars, contextptr) -
-                   expanded_ln(den, primeargs, extargs, lnprimeargs, lnextargs, vars, contextptr);
+        gen top = expanded_ln(num, primeargs, extargs, lnprimeargs, lnextargs, vars, contextptr);
+        if (is_undef(top))
+          return e;
+        gen low = expanded_ln(den, primeargs, extargs, lnprimeargs, lnextargs, vars, contextptr);
+        if (is_undef(low))
+          return e;
+        newln[i] = top - low;
 #ifdef TIMEOUT
         control_c();
 #endif
@@ -2076,8 +2076,12 @@ namespace giac {
 #endif
         if (ctrl_c || interrupted)
           return gensizeerr(contextptr);
-        if (gg.type == _DOUBLE_)
-          newln[i] = newln[i] + cst_two_pi * cst_i * gen(int(std::floor(gg._DOUBLE_val + 0.5)));
+        if (gg.type == _DOUBLE_) {
+          int branch;
+          if (!cas_branch_index(std::floor(gg._DOUBLE_val + 0.5), &branch))
+            return e;
+          newln[i] = newln[i] + cst_two_pi * cst_i * gen(branch);
+        }
       }
       g = subst(g, l, newln, false, contextptr);
     }
@@ -2088,10 +2092,8 @@ namespace giac {
       return recursive_normal(g, contextptr);
     // recursively simplify inside exp
     vecteur newl(s); // vector of args of the exponential
-    for (int i = 0; i < s; ++i)
-      newl[i] = tsimplify_common(
-          l[i]._SYMBptr->feuille,
-          contextptr); // was tsimplify, but replacing sin/cos in terms of complex exp is bad
+    if (!simplify_arguments(l, newl, contextptr))
+      return e;
     // check for linear relations with rational coefficients between args
     // add i*pi and ln to the linear relations checking
     // First convert everything to multivariate fractions
@@ -2106,63 +2108,61 @@ namespace giac {
     vecteur independant(*ln_rational._VECTptr);
     int n_ln = int(independant.size());
     independant.push_back(e2r(cst_ipi(), vars, contextptr));
+    // As the basis grows, earlier rows are implicitly zero-extended.
+    // Stream one checked column into the output. There is no transpose
+    // whose error representation could be mistaken for a coefficient row.
     matrice m;
-    int st = step_infolevel(contextptr);
-    step_infolevel(0, contextptr);
-    for (int i = 0; i < s; ++i) {
-      m.push_back(as_linear_combination(e2r(newl[i], vars, contextptr), independant, contextptr));
-    }
-    step_infolevel(st, contextptr);
-    // we have a matrix of rational numbers and a vector "independant"
-    // so that newl[i]=i-th line of the matrix dot independant
-    // For each column of the matrix we take the lcm of the denominators
-    // and multiply the column by the lcm, dividing the corresponding
-    // coeff of independant
-    // then we use exp[r2e(independant,vars)]^[i-th line] for exp[newl[i]]
-    // we do the substitution l by exp[newl] in g
-    // and we return normal(g)
-    // First make m a rectangular array
-    if (ctrl_c || interrupted)
-      return gensizeerr(contextptr);
-    if (m.empty() || m.back().type != _VECT || m.back()._VECTptr->empty())
-      return e;
-    int c = int(m.back()._VECTptr->size()), r = int(m.size());
-    if (unsigned(c) > independant.size())
-      return e;
-    for (int i = 0; i < r; ++i) {
-      if (m[i].type != _VECT || m[i]._VECTptr->size() > unsigned(c))
-        return e;
-      int ms = int(m[i]._VECTptr->size());
-      if (ms < c)
-        m[i] = mergevecteur(*m[i]._VECTptr, vecteur(c - ms, zero));
-    }
-    // lcm
-    matrice mt = mtran(m);
-    if (mt.size() != unsigned(c) || !ckmatrix(mt))
-      return e;
-    gen lcmg;
-    for (int i = 0; i < c; ++i) {
-      lcmdeno_converted(*mt[i]._VECTptr, lcmg, contextptr);
-      // check for arg of the form ln()/deno
-      if (i < n_ln)
-        independant[i] = pow(ln_vars[i]._SYMBptr->feuille, inv(lcmg, contextptr), contextptr);
-      else
-        independant[i] = rewrite_strong_exp(
-            r2e(rdiv(independant[i], lcmg, contextptr), vars, contextptr), contextptr);
-    }
-    m = mtran(mt);
-    // compute exp[newl]
-    for (int i = 0; i < s; ++i) {
-      vecteur & ligne = *m[i]._VECTptr;
-      gen res(plus_one);
-      for (int j = 0; j < c; ++j) {
-        res = res * pow(independant[j], ligne[j], contextptr);
+    {
+      simplify_setting<int> silent(step_infolevel(contextptr), 0);
+      for (int i = 0; i < s; ++i) {
+        if (!cas_rectangular(s, independant.size()) ||
+            ctrl_c || interrupted || simplify_run.refused)
+          return e;
+        gen term = e2r(newl[i], vars, contextptr);
+        if (is_undef(term))
+          return e;
+        m.push_back(as_linear_combination(term, independant, contextptr));
+        if (!cas_exact_width(&m.back(), independant.size()))
+          return e;
+        newl[i] = plus_one;
       }
-      newl[i] = res;
+    }
+    unsigned c = independant.size();
+    if (!cas_rectangular(m.size(), c) || m.size() != newl.size())
+      return e;
+    vecteur column(s);
+    for (unsigned j = 0; j < c; ++j) {
+      if (!cas_column(&m[0], m.size(), c, j, &column[0], column.size()))
+        return e;
+      gen lcmg;
+      lcmdeno_converted(column, lcmg, contextptr);
+      if (ctrl_c || interrupted || column.size() != newl.size() ||
+          is_undef(lcmg) || is_zero(lcmg))
+        return e;
+      gen base;
+      if (j < unsigned(n_ln)) {
+        if (!ln_vars[j].is_symb_of_sommet(at_ln))
+          return e;
+        base = pow(ln_vars[j]._SYMBptr->feuille, inv(lcmg, contextptr), contextptr);
+      } else
+        base = rewrite_strong_exp(
+            r2e(rdiv(independant[j], lcmg, contextptr), vars, contextptr), contextptr);
+      if (is_undef(base))
+        return e;
+      for (int i = 0; i < s; ++i) {
+        if (is_undef(column[i]) || ctrl_c || interrupted)
+          return e;
+        newl[i] = newl[i] * pow(base, column[i], contextptr);
+        if (is_undef(newl[i]))
+          return e;
+      }
     }
     g = subst(g, l, newl, false, contextptr);
     g = normal(g, contextptr);
     return g; // ratnormal(g,contextptr);
+  }
+  gen tsimplify_common(const gen & e, GIAC_CONTEXT) {
+    return simplify_checked(e, tsimplify_impl, contextptr);
   }
   gen tsimplify(const gen & e, GIAC_CONTEXT) {
     // replace trig/inv trig expressions with exp/ln
@@ -2186,10 +2186,10 @@ namespace giac {
     if (s2 > 1 && angle_radian(contextptr))
       g = subst(g, asinacosatan_tab, atrig2ln_tab, false, contextptr,
                 false); //g=atrig2ln(g,contextptr);
-    bool b = complex_mode(contextptr);
-    complex_mode(true, contextptr);
-    g = tsimplify_common(g, contextptr);
-    complex_mode(b, contextptr);
+    {
+      simplify_setting<bool> complex(complex_mode(contextptr), true);
+      g = tsimplify_common(g, contextptr);
+    }
     int tg = taille(g, 8 * te); // since sin/cos are coded as exp(i*...)
     if (tg >= 8 * te) {
       g = gamma2factorial(e, contextptr);
@@ -2300,7 +2300,7 @@ namespace giac {
           return expln2trig(symb_exp(-ff), contextptr);
         if (s == at_prod)
           return _prod(expln2trig(inv(ff, contextptr), contextptr), contextptr);
-        if (s == at_pow)
+        if (s == at_pow && cas_exact_width(&ff, 2))
           return pow(expln2trig(inv(ff._VECTptr->front(), contextptr), contextptr),
                      ff._VECTptr->back(), contextptr);
       }
@@ -2461,100 +2461,6 @@ namespace giac {
     return res;
   }
 
-  // Inspect syntax before recursive preprocessing. The explicit DFS stack
-  // borrows gen pointers; it neither copies expressions nor expands powers.
-  // Heuristic recursion needs a tighter bound than a syntax-only depth limit.
-  static bool simplify_preflight(const gen & input, bool & large_power) {
-    struct frame {
-      const gen * node;
-      unsigned child;
-      unsigned functions;
-    };
-    frame pending[33];
-    unsigned used = 1, remaining = 2048;
-    bool variable_power = false, logarithm = false;
-    pending[0].node = &input;
-    pending[0].child = 0;
-    pending[0].functions = 0;
-    large_power = false;
-    while (used) {
-      frame & top = pending[used - 1];
-      const gen & g = *top.node;
-      if (!top.child) {
-        if (!remaining)
-          return false;
-        --remaining;
-        if (g.type == _SYMB) {
-          const unary_function_ptr & op = g._SYMBptr->sommet;
-          if (op == at_ln)
-            logarithm = true;
-          if (op != at_plus && op != at_prod && op != at_neg && op != at_inv && op != at_division &&
-              op != at_equal) {
-            if (++top.functions > 6)
-              return false;
-          }
-          if (op == at_pow && g._SYMBptr->feuille.type == _VECT) {
-            const vecteur & p = *g._SYMBptr->feuille._VECTptr;
-            if (p.size() == 2 && (p[1].type == _IDNT || p[1].type == _SYMB) &&
-                (p[0].type == _IDNT || p[0].type == _SYMB))
-              variable_power = true;
-            if (input.type == _SYMB && p.size() == 2 && p[1].type == _FRAC &&
-                p[1] == plus_one_half && p[0].is_symb_of_sommet(at_inv))
-              large_power = true;
-            // sqrt(a*b) and sqrt(a)*sqrt(b) can differ by a sign. Never
-            // choose a branch for two symbolic factors from a test point.
-            if (input.type == _SYMB && p.size() == 2 && p[1].type == _FRAC &&
-                p[1] == plus_one_half && p[0].is_symb_of_sommet(at_prod) &&
-                p[0]._SYMBptr->feuille.type == _VECT) {
-              const vecteur & factors = *p[0]._SYMBptr->feuille._VECTptr;
-              unsigned unknown = 0;
-              for (unsigned j = 0; j < factors.size(); ++j)
-                if ((factors[j].type == _IDNT || factors[j].type == _SYMB) && ++unknown > 1) {
-                  large_power = true;
-                  break;
-                }
-            }
-            if (p.size() == 2 && p[1].type == _INT_ && (p[1].val >= 64 || p[1].val <= -64) &&
-                p[0].type == _SYMB)
-              large_power = true;
-          }
-        }
-      }
-      const gen * child = 0;
-      unsigned index = top.child++;
-      if (g.type == _SYMB) {
-        if (!index)
-          child = &g._SYMBptr->feuille;
-      } else if (g.type == _VECT) {
-        if (index < g._VECTptr->size())
-          child = &(*g._VECTptr)[index];
-      } else if (g.type == _FRAC) {
-        if (index < 2)
-          child = index ? &g._FRACptr->den : &g._FRACptr->num;
-      } else if (g.type == _CPLX) {
-        if (index < 2)
-          child = &g._CPLXptr[index];
-      }
-      if (!child) {
-        --used;
-        continue;
-      }
-      if (used == 33)
-        return false;
-      unsigned functions = top.functions;
-      pending[used].node = child;
-      pending[used].child = 0;
-      pending[used].functions = functions;
-      ++used;
-    }
-    // Keep factored logarithmic products with variable powers. Converting
-    // u^v to exp(v*ln(u)) inside an existing product can duplicate v at
-    // every level and change the domain of a real expression.
-    if (variable_power && logarithm && input.is_symb_of_sommet(at_prod))
-      large_power = true;
-    return true;
-  }
-
   // Flatten a bounded unary/singleton-vector chain, simplify its small leaf
   // once, then rebuild syntax without invoking functions recursively. This
   // retains cheap x+x -> 2*x algebra even in deeply nested sin/erf expressions.
@@ -2596,9 +2502,9 @@ namespace giac {
   // This bounds the check itself and avoids allocating an expanded expression.
   static unsigned simplify_special_terms(const gen & g, bool & psi, unsigned & budget,
                                          unsigned depth) {
-    if (!budget || depth > 32) {
+    if (!budget || depth >= CAS_SCAN_DEPTH) {
       budget = 0;
-      return 257;
+      return CAS_TERM_LIMIT;
     }
     --budget;
     if (g.is_symb_of_sommet(at_Psi)) {
@@ -2621,7 +2527,7 @@ namespace giac {
         if (next > count)
           count = next;
       }
-      return !budget ? 257 : count;
+      return !budget ? CAS_TERM_LIMIT : count;
     }
     if (g.type != _SYMB)
       return 1;
@@ -2631,31 +2537,17 @@ namespace giac {
       return n;
     }
     const vecteur & v = *f._VECTptr;
-    if (g.is_symb_of_sommet(at_pow) && v.size() == 2 && v[1].type == _INT_ && v[1].val >= 0) {
-      unsigned base = simplify_special_terms(v[0], psi, budget, depth + 1), count = 1;
-      if (base <= 1)
-        return base;
-      for (int k = 0; k < v[1].val; ++k) {
-        count *= base;
-        if (count >= 257)
-          return 257;
-      }
-      return count;
+    if (g.is_symb_of_sommet(at_pow) && v.size() == 2 && v[1].type == _INT_) {
+      unsigned base = simplify_special_terms(v[0], psi, budget, depth + 1);
+      return cas_power_terms(base, v[1].val);
     }
     bool product = g.is_symb_of_sommet(at_prod), sum = g.is_symb_of_sommet(at_plus);
     unsigned count = product ? 1 : 0;
     for (unsigned i = 0; i < v.size() && budget; ++i) {
       unsigned next = simplify_special_terms(v[i], psi, budget, depth + 1);
-      if (product)
-        count = count * next;
-      else if (sum)
-        count += next;
-      else if (next > count)
-        count = next;
-      if (count > 257)
-        count = 257;
+      count = cas_term_fold(count, next, product, sum);
     }
-    return !budget ? 257 : count;
+    return !budget ? CAS_TERM_LIMIT : count;
   }
 #include "simplify.h"
 #include "school_forms.inc"
@@ -3067,6 +2959,8 @@ namespace giac {
             expo[i] = 1;
             continue;
           }
+          if (!cas_exact_width(&g._SYMBptr->feuille, 2))
+            return e_orig;
           gen b = g[1], e = g[2];
           if (has_op(b, *at_pow)) {
             bases.push_back(g);
@@ -3099,9 +2993,9 @@ namespace giac {
           if (expo[i] <= 0)
             return e_orig;
           int quotient = lcms[p] / gcd(lcms[p], expo[i]);
-          if (quotient > 256 / expo[i])
+          lcms[p] = cas_common_degree(quotient, expo[i]);
+          if (!lcms[p])
             return e_orig;
-          lcms[p] = quotient * expo[i];
         }
         for (int p = 0; p < int(bases.size()); ++p) {
           bases[p] = symb_pow(bases[p], fraction(1, lcms[p]));
@@ -3231,7 +3125,8 @@ namespace giac {
 #endif
     // Counts taken before quotesubst include functions hidden inside the
     // protected atoms. Do not expand or index those now-absent functions.
-    s1 = int(loptab(e, sincostan_tab).size());
+    v1 = loptab(e, sincostan_tab);
+    s1 = int(v1.size());
     s2 = int(loptab(e, asinacosatan_tab).size());
     gen g = tsimplify_noexpln(e, s1, s2, contextptr);
     gen glin = cklin(g, contextptr);
@@ -3242,7 +3137,7 @@ namespace giac {
       g = quotesubst(g, vabs2, vabs, contextptr);
       return ratnormal(g, contextptr); //glinb?g:ratnormal(g,contextptr);
     }
-    int te = taille(e, RAND_MAX);
+    int te = taille(e, 65536);
     int tg = taille(g, 10 * te);
     if (tg >= 10 * te)
       return esave;
@@ -3290,14 +3185,9 @@ namespace giac {
     return g;
   }
 
-  gen simplify(const gen & e_orig, GIAC_CONTEXT) {
-    if (ctrl_c || interrupted)
-      return gensizeerr(contextptr);
-    bool large_power = false;
-    if (!simplify_preflight(e_orig, large_power))
-      return simplify_shallow_leaf(e_orig, contextptr);
-    if (large_power)
-      return e_orig;
+  // Both callers have scanned this exact immutable input. A substituted
+  // expression must re-enter through simplify_impl and acquire its own scan.
+  static gen simplify_scalar(const gen & e_orig, GIAC_CONTEXT) {
     // A rational normalization may replace cos(u)^(2m) by
     // (1-sin(u)^2)^m, expanding a compact integer trig product. Preserve
     // this already compact form once its degree is large. No real-only
@@ -3333,7 +3223,7 @@ namespace giac {
         return e_orig;
     }
     bool psi = false;
-    unsigned budget = 2048;
+    unsigned budget = CAS_SCAN_NODES;
     unsigned terms = simplify_special_terms(e_orig, psi, budget, 0);
     if (!budget)
       return e_orig;
@@ -3368,7 +3258,7 @@ namespace giac {
     // sin/cos values are real, even when other constants in the expression
     // are complex. Small identities and expressions with variables retain
     // the ordinary simplifier; other special-function guards keep priority.
-    if (!psi && e_orig.type == _SYMB && budget < 1920) {
+    if (!psi && e_orig.type == _SYMB && budget < CAS_SCAN_NODES - 128) {
       unsigned constant_size = taille(e_orig, 513);
       if (constant_size > 128 && constant_size < 513) {
         vecteur ids = lidnt(e_orig);
@@ -3953,9 +3843,24 @@ namespace giac {
     return true;
   }
 
-  gen _simplify(const gen & args, GIAC_CONTEXT) {
-    if (ctrl_c || interrupted)
-      return gensizeerr(contextptr);
+  static gen simplify_impl(const gen & e_orig, GIAC_CONTEXT) {
+    if (e_orig.type == _VECT && e_orig.subtype == _LIST__VECT)
+      return simplify_data(e_orig, contextptr);
+    bool large_power = false;
+    if (!simplify_preflight(e_orig, large_power))
+      return simplify_shallow_leaf(e_orig, contextptr);
+    if (large_power)
+      return e_orig;
+    return simplify_scalar(e_orig, contextptr);
+  }
+
+  gen simplify(const gen & e_orig, GIAC_CONTEXT) {
+    return simplify_checked(e_orig, simplify_impl, contextptr);
+  }
+
+  static gen simplify_command(const gen & args, GIAC_CONTEXT) {
+    if (simplify_container(args))
+      return simplify_data(args, contextptr);
     if (args.type <= _IDNT || (args.type == _STRNG && args.subtype == -1))
       return args;
     // A conditional value is a lazy branch boundary. Evaluating or
@@ -3984,9 +3889,15 @@ namespace giac {
     bool large_power = false;
     if (!simplify_preflight(args, large_power))
       return simplify_shallow_leaf(args, contextptr);
+    if (large_power) {
+      gen result;
+      return principal_pair(args, result, contextptr) ? result : args;
+    }
+    return simplify_admitted(args, contextptr);
+  }
+
+  static gen simplify_admitted(const gen & args, GIAC_CONTEXT) {
     gen atan_addition;
-    if (large_power)
-      return principal_pair(args, atan_addition, contextptr) ? atan_addition : args;
     if (args.type == _SYMB &&
         (args.is_symb_of_sommet(at_plus) || args.is_symb_of_sommet(at_prod) ||
          args.is_symb_of_sommet(at_pow)) &&
@@ -4058,8 +3969,6 @@ namespace giac {
       }
 #endif
       }
-      if (args.subtype != _SEQ__VECT && ckmatrix(v, false, false))
-        return simplify_matrix(args, contextptr);
       return apply(args, _simplify, contextptr);
     }
     if (is_equal(args)) {
@@ -4067,34 +3976,36 @@ namespace giac {
         return res;
       return apply_to_equal(args, _simplify, contextptr);
     }
-    int st = step_infolevel(contextptr);
-    step_infolevel(0, contextptr);
     int c = calc_mode(contextptr);
-    calc_mode(0, contextptr);
-    vecteur sub1, sub2;
-    if (has_op(args, *at_surd) || has_op(args, *at_NTHROOT))
-      surd2pow(args, sub1, sub2, contextptr);
-    if (!sub2.empty())
-      sub2 = subst(sub2, at_abs, at_nop, false, contextptr);
-    res = args;
-    if (!sub1.empty())
-      res = subst(res, sub1, sub2, false, contextptr);
-#ifdef NO_STDEXCEPT
-    res = simplify(res, contextptr);
-#else
-  try {
-    res = simplify(res, contextptr);
-  } catch (...) {
-    last_evaled_argptr(contextptr) = NULL;
-  }
+    {
+      simplify_setting<int> silent(step_infolevel(contextptr), 0);
+      simplify_setting<int> ordinary(calc_mode(contextptr), 0);
+      vecteur sub1, sub2;
+      if (has_op(args, *at_surd) || has_op(args, *at_NTHROOT))
+        surd2pow(args, sub1, sub2, contextptr);
+      if (!sub2.empty())
+        sub2 = subst(sub2, at_abs, at_nop, false, contextptr);
+      res = args;
+      if (!sub1.empty())
+        res = subst(res, sub1, sub2, false, contextptr);
+#ifndef NO_STDEXCEPT
+      try {
 #endif
-    if (!sub1.empty())
-      res = subst(res, sub2, sub1, false, contextptr);
-    step_infolevel(st, contextptr);
-    calc_mode(c, contextptr);
+        res = simplify_checked(res, sub1.empty() ? simplify_scalar : simplify_impl, contextptr);
+#ifndef NO_STDEXCEPT
+      } catch (...) {
+        last_evaled_argptr(contextptr) = NULL;
+      }
+#endif
+      if (!sub1.empty())
+        res = subst(res, sub2, sub1, false, contextptr);
+    }
     if ((c == 1 || c == -38 || c == 38) && has_op(res, *at_rootof))
       res = ratnormal(args, contextptr);
     return res;
+  }
+  gen _simplify(const gen & args, GIAC_CONTEXT) {
+    return simplify_checked(args, simplify_command, contextptr);
   }
   static const char _simplify_s[] = "simplify";
   static define_unary_function_eval(__simplify, &_simplify, _simplify_s);

@@ -209,6 +209,7 @@ namespace giac {
   ref_vecteur * take_vector(vecteur & v);
 #if defined(FXCG) && defined(KMALLOC)
   ref_vecteur * new_ref_vecteur(unsigned size);
+  ref_vecteur * try_simplify_vector(unsigned size);
 #endif
   ref_symbolic * new_ref_symbolic(const symbolic & s);
 

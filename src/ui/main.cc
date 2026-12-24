@@ -2529,7 +2529,10 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
               addarg = 3;
             if (op == at_limit)
               addarg = 2;
-            gen args = eval(value._EQWptr->g, 1, contextptr);
+            // Run simplify's argument evaluation under the same abort
+            // scope. Displayed lists already contain evaluated values.
+            const gen & selected = value._EQWptr->g;
+            gen args = op == at_simplify ? selected : eval(selected, 1, contextptr);
             gen vx = xthetat ? t__IDNT_e : x__IDNT_e;
             if (addarg == 1)
               args = makesequence(args, 0);
@@ -2575,7 +2578,10 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
               int saved = execution_in_progress;
               execution_in_progress = 1;
               set_abort();
-              tmp = (*op._FUNCptr)(args, contextptr);
+              if (op == at_simplify && !(args.type == _VECT && args.subtype == _LIST__VECT))
+                args = eval(args, 1, contextptr);
+              if (!ctrl_c && !interrupted)
+                tmp = (*op._FUNCptr)(args, contextptr);
               clear_abort();
               execution_in_progress = saved;
               bool cancelled = esc_flag || ctrl_c || interrupted || kbd_interrupted;

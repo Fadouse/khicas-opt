@@ -11,6 +11,11 @@ static int pressed;
 static int bad_timer;
 static int open_file;
 static int display_buffer;
+static int deny_fallback;
+
+void vm_deny_fallback(int deny) {
+  deny_fallback = deny;
+}
 
 void vm_serial(const char * s) {
   while (*s)
@@ -31,7 +36,7 @@ void vm_press_ac(void) {
 }
 
 int vm_idle(void) {
-  return !bad_timer && !timer && !running && !open_file && !display_buffer;
+  return !bad_timer && !timer && !running && !open_file && !display_buffer && !deny_fallback;
 }
 
 static void vm_itoa(int value, unsigned char * dest) {
@@ -178,7 +183,9 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, u
     return 0;
   case 0x02c1:
     return 1;  // RTC_GetTicks, fixed seed
-  case 0x1f44: // libfxcg fwrite uses one temporary OS buffer for the screen
+  case 0x1f44: // The OS heap also backs the fallback arena of kmalloc.
+    if (deny_fallback)
+      return 0;
     if (display_buffer || a > 65536)
       break;
     display_buffer = 1;

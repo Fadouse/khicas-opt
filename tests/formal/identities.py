@@ -259,6 +259,44 @@ def lemmas():
            '''(= (* dt (ite (< t k) (- k t) (- t k)))
                  (* (+ 1 (* t t)) (ite (< t k) (- dt) dt)
                     (- (/ (* 2 t) (* 2 (+ 1 (* t t)))) (/ k (+ 1 (* t t))))))''')
+    # Scalar trigonometric square conversion in trig_power. Keep the common
+    # domain explicit, including the cosine denominator of tan. No real
+    # branch choice or value at a removable singularity is inferred.
+    circle = '(= (+ (* s s) (* c c)) 1)'
+    yield ('simp_complement', 'Real', 's c', circle,
+           '(and (= (* s s) (- 1 (* c c))) (= (* c c) (- 1 (* s s))))')
+    tangent = f'(and {circle} (distinct c 0) (= (* t c) s))'
+    yield ('simp_tangent_domain', 'Real', 's c t', tangent,
+           '(and (distinct (- 1 (* s s)) 0) (distinct (+ 1 (* t t)) 0) (distinct (* c c) 0))')
+    yield ('simp_tangent_square', 'Real', 's c t', tangent,
+           '(and (= (* t t) (/ (* s s) (- 1 (* s s)))) (= (* t t) (- (/ 1 (* c c)) 1)))')
+    yield ('simp_tangent_back', 'Real', 's c t', tangent,
+           '(and (= (* s s) (/ (* t t) (+ 1 (* t t)))) (= (* c c) (/ 1 (+ 1 (* t t)))))')
+    yield ('simp_trig_remainder', 'Real', 's c a', circle,
+           '(= (+ (* s s) a (* c c)) (+ 1 a))')
+    yield ('simp_trig_slot', 'Int', 'i j', '(and (<= 0 i) (< i j) (< j 3))',
+           '(and (<= 0 (- 3 i j) 2) (distinct i j (- 3 i j)))')
+    # The analytic premises are ln(p^m)=m*L and ln(p^n)=n*L for p>0,
+    # L=ln(p) and p != 1. The matcher refuses the identical numerator/denominator.
+    yield ('simp_log_ratio', 'Real', 'm n L a b',
+           '(and (> m 0) (> n 0) (distinct L 0) (= a (* m L)) (= b (* n L)))',
+           '(and (distinct b 0) (= (/ a b) (/ m n)))')
+    # Scale a column of rational coefficients by a common denominator,
+    # and scale the basis inversely. This only proves the linear identity.
+    yield ('simp_column_scale', 'Real', 'a b k partial', '(distinct k 0)',
+           '(= (+ partial (* a b)) (+ partial (* (* k a) (/ b k))))')
+    yield ('simp_basis_replacement', 'Int', 'b shift delta',
+           '(and (<= 0 shift 64) (<= delta 0) (>= delta (- shift 64)))',
+           '(and (<= 0 (- shift delta) 64) (= (+ b shift) (+ (+ b delta) (- shift delta))))')
+    yield ('simp_factorial_quotient', 'Real', 'f g p',
+           '(and (distinct g 0) (distinct p 0) (= f (* g p)))',
+           '(and (distinct f 0) (= (/ f g) p) (= (/ g f) (/ 1 p)))')
+    yield ('simp_digamma_step', 'Real', 'b j p q',
+           '(and (distinct (+ b j) 0) (= (* (- q p) (+ b j)) 1))',
+           '(= q (+ p (/ 1 (+ b j))))')
+    yield ('simp_scan_rank', 'Int', 'd f', '(and (> d 0) (> f 0))',
+           '(and (< (+ (+ d 1) (* 2 (- f 1))) (+ d (* 2 f)))'
+           '     (< (+ (- d 1) (* 2 f)) (+ d (* 2 f))))')
     # Non-wrapping address ranges in the 32-bit target. A forward copy is
     # safe if dst < src or dst >= src+n, backward otherwise.
     yield ('memmove_direction', 'Int', 'd s n',

@@ -1,12 +1,14 @@
 # Cas50 计算内核的形式化验证
 
-在仓库根目录运行以下命令。主机需要 Python 3.12、CBMC 和 Z3，证明脚本只调用命令行工具。验证过程中不访问计算器。
+在仓库根目录运行以下命令。完整验证使用 Python 3.12、CBMC 工具集（含 `goto-cc` 和 `goto-instrument`）、Z3 和 Lean 4。验证过程中不访问计算器。
 
 ```sh
-python3.12 -B tests/formal/verify.py --out .build/proofs.json
+python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 ```
 
 [验证入口](verify.py) 为每个函数单独运行 CBMC，采用 32 位大端 ILP32 模型。它检查断言、数组下标、指针、有符号溢出、除数和位移量，开启循环展开断言。求解失败、超时、未知、缺少预期断言或出现反例都会让命令失败。可用 `--jobs 1` 降低主机峰值内存。JSON 中记录工具版本、输入文件摘要、检查编号、代数引理和反向测试结果。不同版本的 CBMC 可能产生不同数量的检查。
+
+[化简的证明范围和复验步骤](SIMPLIFY.md) 列出了结构归纳、循环合约、生产代码和模型之间的对应关系。可用 `--lean /path/to/lean` 指定可执行文件。省略 `--lean` 会跳过 Lean，并在报告中把相应定理数量记为零。
 
 ## 直接检查的代码
 

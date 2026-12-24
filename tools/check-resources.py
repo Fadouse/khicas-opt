@@ -116,6 +116,20 @@ for name, source in [
         "code_bytes": int(hits[0][2], 16),
         "source": source,
     }
+# Fail if a build with the checked simplifier silently omits a required
+# call boundary or the target-specific checked vector allocation path.
+linked_simplifier = {}
+if (d / "simplify_bounds.h").exists():
+    for name in ("_simplify", "simplify_checked", "simplify_scalar", "simplify_admitted",
+                 "simplify_preflight", "simplify_data_vector", "tsimplify_impl",
+                 "try_simplify_vector"):
+        hits = re.findall(
+            r"^([0-9a-f]+)\s+.*?\bF\s+(\S+)\s+([0-9a-f]+)\s+giac::" + name + r"\(",
+            symbols, re.M,
+        )
+        assert len(hits) == 1 and int(hits[0][2], 16), f"Missing or duplicate {name}"
+        address, section, size = hits[0]
+        linked_simplifier[name] = dict(address=address, section=section, code_bytes=int(size, 16))
 shared_walkers = {}
 for name, header in [
     ("logarithmic_span_entire", "logarithmic_span.h"),
@@ -230,6 +244,7 @@ report = {
     "configured_CAS_heap_bytes": 0x180000,
     "rom_rule_helpers": rom_rules,
     "shared_proof_walkers": shared_walkers,
+    "linked_simplifier": linked_simplifier,
     "linked_usual_functions": linked_usual,
     "linked_determinant_entry": {
         "address": det_hits[0][0],
@@ -286,7 +301,17 @@ report = {
                 "school_sum",
                 "refine_tail",
                 "utpn_inverse",
-                "simplify_matrix",
+                "try_simplify_vector",
+                "simplify_data",
+                "simplify_data_vector",
+                "simplify_checked",
+                "simplify_preflight",
+                "simplify_shifts",
+                "simplify_command",
+                "simplify_impl",
+                "simplify_scalar",
+                "simplify_admitted",
+                "tsimplify_impl",
                 "simplify_special_core",
                 "exact_lesson",
                 "school_steps",
@@ -357,6 +382,7 @@ report = {
             "logarithmic_span.h",
             "elliptic_first.h",
             "ksymbolic.cc",
+            "zdisplay.cc",
             "input_parser.cc",
             "kgen.cc",
             "gen.h",
@@ -367,6 +393,8 @@ report = {
             "zhyper.cc",
             "hyper.h",
             "simplify.h",
+            "simplify_bounds.h",
+            *sorted(path.name for path in d.glob("simplify_*.inc")),
             "matrix.h",
             "scalar.h",
             "logsum.h",

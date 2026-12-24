@@ -75,15 +75,19 @@ def compiler_options():
 def stage_school(directory, ref="current", *, integration=False):
     """Copy the actual command dependencies next to the extracted host probes."""
     names = ["hyper.h", "simplify.h", "scalar.h", "logsum.h", "circular.cc", "zhyper.cc"]
-    if '#include "school_forms.inc"' in source(ref, "ksubst.cc"):
+    subst = source(ref, "ksubst.cc")
+    if '#include "school_forms.inc"' in subst:
         names.append("school_forms.inc")
+    if '#include "simplify_bounds.h"' in subst:
+        names += ["cas_bounds.h", "simplify_bounds.h", "simplify_scan.inc",
+                  "simplify_columns.inc", "simplify_control.inc", "simplify_list.inc"]
     if integration:
         text = source(ref, "zschool.cc")
         if '#include "cas_bounds.h"' in text:
             names.append("cas_bounds.h")
         names.append("zschool.cc")
         names.extend(re.findall(r'^#include "(school_\w+\.inc)"', text, re.M))
-    for name in names:
+    for name in dict.fromkeys(names):
         text = source(ref, name)
         # The host ABI copies a vecteur into gen. Only the calculator
         # constructor supports taking ownership of the uSTL buffer.
@@ -287,6 +291,9 @@ def simplification_source(ref="current"):
         header += '#include "conditional_eval.h"\n'
     if '#include "hyper.h"' in s:
         header += '#include "hyper.h"\n'
+    checked = '#include "simplify_bounds.h"' in s
+    if checked:
+        header += '#include "simplify_bounds.h"\n'
     simplified = (
         '#include "giacPCH.h"\n'
         + header
@@ -294,6 +301,10 @@ def simplification_source(ref="current"):
     )
     simplified += "extern const unary_function_ptr * const at_Li2;\n"
     simplified += "gen ataninv2atan(const gen &,GIAC_CONTEXT);\ngen cklin(const gen &,GIAC_CONTEXT);\n"
+    if checked:
+        # Share the typed column adapter and call guards with the add-in.
+        simplified += s[s.index('#include "simplify_control.inc"'):s.index("  gen checkanglemode(")]
+        simplified += function(s, "  static gen simplify_shallow_leaf(")
     if '#include "simplify.h"' in s:
         simplified += '#include "simplify.h"\n'
     if '#include "school_forms.inc"' in s:
@@ -322,7 +333,7 @@ def simplification_source(ref="current"):
         "  static gen rewrite_strong_exp(",
         "  static bool ext_relation(",
         "  gen simplifypsi(",
-        "  static void decompose(",
+        "  static bool decompose(" if checked else "  static void decompose(",
         "  static gen branch_evalf(",
         "  static gen expanded_ln(",
         "  static gen simplifylnarg(",
@@ -332,6 +343,19 @@ def simplification_source(ref="current"):
         "  gen simplify(const gen & e_orig,GIAC_CONTEXT)",
         "  gen _simplify(",
     ):
+        if checked:
+            if "simplifypsi(" in sig:
+                simplified += function(s, "  static gen simplify_shifts(")
+                simplified += function(s, "  gen simplifyfactorial(")
+            if "tsimplify_common(" in sig:
+                simplified += function(s, "  static bool simplify_arguments(")
+                simplified += function(s, "  static gen tsimplify_impl(")
+            if "gen simplify(" in sig:
+                simplified += function(s, "  static gen simplify_scalar(")
+                simplified += function(s, "  static gen simplify_impl(")
+            if "gen _simplify(" in sig:
+                simplified += function(s, "  static gen simplify_admitted(")
+                simplified += function(s, "  static gen simplify_command(")
         simplified += function(s, sig)
     return simplified + "}\n"
 

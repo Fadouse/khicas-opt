@@ -254,7 +254,7 @@ namespace xcas {
   }
 
   // matrix/list select
-  bool do_select(gen & eql, bool select, gen & value) {
+  static bool select_value(gen & eql, bool select, gen & value, bool data) {
     if (eql.type == _VECT && !eql._VECTptr->empty()) {
       vecteur & v = *eql._VECTptr;
       size_t s = v.size();
@@ -262,19 +262,28 @@ namespace xcas {
         return false;
       v[s - 1]._EQWptr->selected = select;
       gen sommet = v[s - 1]._EQWptr->g;
+      bool vector_data = sommet.type == _FUNC && *sommet._FUNCptr == at_makevector &&
+                         (data || sommet.subtype == _LIST__VECT);
       --s;
       vecteur args(s);
       for (size_t i = 0; i < s; ++i) {
-        if (!do_select(v[i], select, args[i]))
+        if (!select_value(v[i], select, args[i], vector_data))
           return false;
         if (args[i].type == _EQW)
           args[i] = args[i]._EQWptr->g;
       }
-      gen va = s == 1 ? args[0] : gen(args, _SEQ__VECT);
-      if (sommet.type == _FUNC)
-        va = symbolic(*sommet._FUNCptr, va);
-      else
-        va = sommet(va, context0);
+      // Keep a displayed list as data, including zero or one entry.
+      // Reconstructing makevector(...) would evaluate its held children.
+      gen va;
+      if (vector_data)
+        va = gen(take_vector(args), sommet.subtype == _SEQ__VECT ? 0 : sommet.subtype);
+      else {
+        va = s == 1 ? args[0] : gen(take_vector(args), _SEQ__VECT);
+        if (sommet.type == _FUNC)
+          va = symbolic(*sommet._FUNCptr, va);
+        else
+          va = sommet(va, context0);
+      }
       //cout << "va " << va << endl;
       value = *v[s]._EQWptr;
       value._EQWptr->g = va;
@@ -286,6 +295,10 @@ namespace xcas {
     eql._EQWptr->selected = select;
     value = eql;
     return true;
+  }
+
+  bool do_select(gen & eql, bool select, gen & value) {
+    return select_value(eql, select, value, false);
   }
 
   bool Equation_box_sizes(const gen & g, int & l, int & h, int & x, int & y, attributs & attr,
@@ -1229,7 +1242,7 @@ namespace xcas {
       /***************
        *   MATRICE   *
        ***************/
-      bool gmat = ckmatrix(g);
+      bool gmat = g.subtype != _LIST__VECT && ckmatrix(g);
       vector<int> V;
       int p = 0;
       if (!gmat && is_mod_vecteur(*g._VECTptr, V, p) && p != 0) {
