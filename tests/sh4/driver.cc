@@ -173,9 +173,13 @@ static bool alias_test() {
 
 static bool help_test() {
   const char *how = 0, *syntax = 0, *examples = 0, *related = 0;
+  static const char point_examples[] = "diff(x^3,x=2);diff(x^3,x,2);";
   return giac::has_static_help("intsteps", 2, how, syntax, examples, related) && how && *how &&
          syntax && !strcmp(syntax, "intsteps(f[,x[,a,b]])") && examples && *examples && related &&
-         *related && giac::has_static_help("sech", 2, how, syntax, examples, related);
+         *related && giac::has_static_help("sech", 2, how, syntax, examples, related) &&
+         giac::has_static_help("diff", 2, how, syntax, examples, related) && syntax &&
+         !strcmp(syntax, "f,x[,n] or f,x=a[,n]") && examples &&
+         !strncmp(examples, point_examples, sizeof(point_examples) - 1);
 }
 
 // The staged medium is read-only. Vary the reported length and read status

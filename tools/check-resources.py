@@ -117,14 +117,21 @@ for name, source in [
         "source": source,
     }
 shared_walkers = {}
-if "inline bool logarithmic_span_entire(" in (d / "logarithmic_span.h").read_text():
+for name, header in [
+    ("logarithmic_span_entire", "logarithmic_span.h"),
+    ("conditional_pure_constant", "conditional_eval.h"),
+]:
+    if "inline bool " + name + "(" not in (d / header).read_text():
+        continue
     hits = re.findall(
-        r"^([0-9a-f]+)\s+.*?\bF\s+(\S+)\s+([0-9a-f]+)\s+giac::logarithmic_span_entire\(",
+        r"^([0-9a-f]+)\s+.*?\bF\s+(\S+)\s+([0-9a-f]+)\s+giac::" + name + r"\(",
         symbols,
         re.M,
     )
-    assert len(hits) == 1, "COMDAT must retain exactly one shared proof walker"
-    shared_walkers["logarithmic_span_entire"] = {
+    assert len(hits) == 1, f"COMDAT must retain exactly one {name} walker"
+    if name == "conditional_pure_constant":
+        assert hits[0][1] == ".rominram", "Shared condition walker must be in AC2"
+    shared_walkers[name] = {
         "copies": len(hits),
         "address": hits[0][0],
         "code_bytes": int(hits[0][2], 16),

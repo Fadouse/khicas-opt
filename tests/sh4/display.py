@@ -48,6 +48,8 @@ VIEWS = {
     'text': ('4X', 'sqrt(x^2+1)/(x-1)'),
     'integral': ('X', "'integrate(sin(x)/x,x,0,pi)'"),
     'derivative': ('X', "'diff(ln(x^2+1),x)'"),
+    'periodic_derivative': ('X', 'diff(asin(sin(x))+acos(cos(x)),x)'),
+    'periodic_simplified': ('X', 'simplify(diff(asin(sin(x))+acos(cos(x)),x))'),
     'sum': ('X', "'sum(k^2,k,1,n)'"),
     'product': ('X', "'product(k+1,k,1,n)'"),
     'limit': ('X', "'limit(sin(x)/x,x,0)'"),
@@ -89,6 +91,10 @@ DRAFTS = {
     'input_integral': ('X', 'int(sin(x)/x,x,0,pi)'),
     'input_steps': ('X', 'intsteps(sin(x)/x,x,0,pi)'),
     'input_diff': ('X', 'diff(ln(x^2+1),x)'),
+    'input_point': ('X', 'diff(asin(sin(x))+acos(cos(x)),x=pi/4)'),
+    'input_point_long': ('X', 'diff(asin(sin(x))+acos(cos(x)),x,x=pi/4)'),
+    'input_point_second': ('X', 'diff(x^3,x,2,x=2)'),
+    'input_point_second_short': ('X', 'diff(x^3,x=2,2)'),
     'input_sum': ('X', 'sum(k^2,k,1,n)'),
     'input_store': ('X', 'b:=(x+1)/sqrt(2*x)'),
     'input_area': ('X', POLAR),
@@ -117,6 +123,9 @@ GOLDEN = {
     'radical': '56251b64d3bfbfc7',
     'integral': '2853eab52e5a1564',
     'derivative': '8e2d2f718af6c472',
+    'periodic_derivative': 'dd4e1baac814ad23',
+    'input_point': '72cf1831e82355c5',
+    'input_point_second': 'd9ca4260a83a2d4d',
     'sum': 'f505c8b22a721b77',
     'condition': 'e0e12668c1e6a175',
     'improper': '35ad7ad1c05bed02',
@@ -174,6 +183,9 @@ MATCH = {
     'input_integral': 'integral',
     'input_steps': 'integral',
     'input_diff': 'derivative',
+    'input_point_long': 'input_point',
+    'input_point_second_short': 'input_point_second',
+    'periodic_simplified': 'periodic_derivative',
     'input_sum': 'sum',
 }
 
@@ -267,16 +279,17 @@ def controls(directory):
     commands = [
         'b:=7', 'last:=41', '@draft:E:b:=3*7', '@draft:X:map([1,2],t->(b:=t))', '[b,last]',
         '@draft:2X:sqrt(x^2+1) / (x-1)', '@draft:A:intsteps(x,x,0,1)',
-        '@draft:3X:x^2-1', '@draft:X:' + ' ' * 1900 + 'x+1', '2+3',
+        '@draft:3X:x^2-1', '@draft:X:' + ' ' * 1900 + 'x+1',
+        '@draft:X:diff(x^3,x=(b:=3))', '[b,last]', '2+3',
     ]
     serial = guest(directory, 'khicas50', commands, timeout=20)
     menus = re.findall(r'^SOFTKEYS\t(.*)', serial, re.M)
     answers = re.findall(r'^RESULT(?:\t\d+){5}\t([^\n]*)', serial, re.M)
     if (
         not serial.endswith('DONE\n')
-        or len(menus) != 6
+        or len(menus) != 7
         or 'edit+-' not in menus[4]
-        or answers != ['7', '41', '[7, 41]', '5']
+        or answers != ['7', '41', '[7, 41]', '[7, 41]', '5']
     ):
         raise AssertionError((serial[-140:], menus, answers))
     # The parser stores some modes' array indices relative to zero. Keep
@@ -285,7 +298,7 @@ def controls(directory):
     _, fallback, keys = capture(directory, 'X', 'w[2]', ('xcas_mode(1)',), draft=True)
     if mode(fallback, keys) != 'text' or fallback != original:
         raise AssertionError('one-based index changed')
-    print('8 G sequences, input, clipboard, F3, long line, last and index mode checked')
+    print('9 G sequences, input, point, clipboard, F3, long line, last and index mode checked')
 
     def frame(seq, expr, draft=False):
         _, image, keys = capture(directory, seq + 'X', expr, draft=draft)
@@ -296,6 +309,9 @@ def controls(directory):
     # Treat a long sum as one expression. Distinct results reflow only at
     # the width threshold. Changing rows resets the horizontal position.
     joined = frame('', GROUP, True)
+    # The entire exception, including the final zero, fits without scrolling.
+    derivative = VIEWS['periodic_derivative'][1]
+    assert frame('', derivative) == frame('R', derivative)
     assert joined[1] == 'Auto' and frame('6666D', GROUP, True)[1] == '2/3'
     assert frame('6666DD5555', GROUP, True) == joined
     assert frame('DDDD', LONG_GROUP, True)[1] == '4/4'

@@ -5,7 +5,7 @@ namespace giac {
   // Only inspect pure, small exact constants; no user calls or bindings are
   // evaluated here. This makes cos((-sqrt(2*pi))^2)=1 decidable without using
   // numerical tolerances or repeating side effects from arbitrary conditions.
-  static bool conditional_pure_constant(const gen & g, unsigned & budget, unsigned depth) {
+  inline bool conditional_pure_constant(const gen & g, unsigned & budget, unsigned depth) {
     if (!budget || depth > 8)
       return false;
     --budget;
@@ -19,7 +19,7 @@ namespace giac {
     const unary_function_ptr & op = g._SYMBptr->sommet;
     const gen & f = g._SYMBptr->feuille;
     if (op != at_plus && op != at_prod && op != at_neg && op != at_inv && op != at_division &&
-        op != at_pow && op != at_sqrt && op != at_sin && op != at_cos)
+        op != at_binary_minus && op != at_pow && op != at_sqrt && op != at_sin && op != at_cos)
       return false;
     if (f.type != _VECT)
       return conditional_pure_constant(f, budget, depth + 1);

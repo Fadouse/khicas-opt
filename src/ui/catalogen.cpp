@@ -300,11 +300,10 @@ const catalogFunc completeCat[] = {
      CAT_CATEGORY_SOLVE | (CAT_CATEGORY_CALCULUS << 8)},
     {"det(A)", 0, "Determinant of matrix A.", "[[1,2],[3,4]]", 0,
      CAT_CATEGORY_MATRIX | (CAT_CATEGORY_LINALG << 8)},
-    {"diff(f,var,[n])", 0,
-     "Derivative of expression f with respect to var (order n, n=1 by default), for example "
-     "diff(sin(x),x) or diff(x^3,x,2). For derivation with respect to x, run f' (shortcut F3). For "
-     "the gradient of f, var is the list of variables.",
-     "sin(x),x", "sin(x^2),x,3", CAT_CATEGORY_CALCULUS},
+    {"diff(f,x[,n])", 0,
+     "Use x=a for the derivative at a. diff(x^3,x=2) gives 12. "
+     "Use x,2 for the second derivative. For a gradient, give a list of variables.",
+     "x^3,x=2", "x^3,x,2", CAT_CATEGORY_CALCULUS},
     {"discriminant(p,x)", 0, "Discriminant of polynomial p wrt x", "x^2+x+1,x", 0,
      CAT_CATEGORY_POLYNOMIAL},
     {"display", "display", "Display option", "#display=red", 0, CAT_CATEGORY_PROGCMD},

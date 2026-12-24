@@ -2239,7 +2239,26 @@ static define_unary_function_eval3_index(36, __tan, &tan, D_at_tan, _tan_s);
       ans = new gen((plus_sqrt2 + plus_sqrt6) / 4);
     return ans;
   }
+  // Expanding a symbolic principal value with floor() before diff() erases
+  // the corners. Still evaluate closed angles, including multiples of pi.
+  static bool symbolic_wave(const gen & e, GIAC_CONTEXT) {
+    // The integrator requests the explicit charts when evaluating its
+    // integrand so that its floor splitter sees every change of slope.
+    if (keep_acosh_asinh(contextptr) && !complex_variables(contextptr) && !complex_mode(contextptr))
+      return false;
+    const gen & phase = e._SYMBptr->feuille;
+    if (phase.type == _IDNT)
+      return phase != cst_pi && !is_inf(phase) && !is_undef(phase);
+    if (taille(e, 65) > 64)
+      return false;
+    vecteur ids = lidnt(e);
+    return !ids.empty() && (ids.size() > 1 || ids.front() != cst_pi);
+  }
+
   gen asin(const gen & e0, GIAC_CONTEXT) {
+    if ((e0.is_symb_of_sommet(at_sin) || e0.is_symb_of_sommet(at_cos)) &&
+        symbolic_wave(e0, contextptr))
+      return symb_asin(e0);
     if ((calc_mode(contextptr) == 38 || !escape_real(contextptr)) && !complex_mode(contextptr) &&
         (e0.type <= _POLY) &&
         (!is_positive(e0 + 1, contextptr) || !is_positive(1 - e0, contextptr)))
@@ -2497,7 +2516,7 @@ static define_unary_function_eval_taylor_index(38, __asin, &asin, D_at_asin, &ta
   gen acos(const gen & e0, GIAC_CONTEXT) {
     // Keep symbolic periodic contacts visible to differentiation. Numeric
     // arguments still use the principal-value evaluation below.
-    if (e0.is_symb_of_sommet(at_cos) && taille(e0, 65) <= 64 && !lidnt(e0).empty())
+    if (e0.is_symb_of_sommet(at_cos) && symbolic_wave(e0, contextptr))
       return symbolic(at_acos, e0);
     if ((calc_mode(contextptr) == 38 || !escape_real(contextptr)) && !complex_mode(contextptr) &&
         (e0.type <= _POLY) &&

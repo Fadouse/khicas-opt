@@ -634,15 +634,37 @@ namespace giac {
     __attribute__((section(".mathpaint"), noinline)) box
     formula::calculus(const unary_function_ptr & op, const vecteur & v, bool large) {
       if (op == at_derive) {
+        // A trailing equality is an evaluation point, never an order.
+        // Read it without evaluating the right side during G preview.
+        bool short_point = v[1].is_symb_of_sommet(at_equal);
+        const gen & binding = short_point ? v[1] : v.back();
+        bool point = binding.is_symb_of_sommet(at_equal);
+        bool order = v.size() == (point && !short_point ? 4u : 3u);
+        const gen * x = &v[1];
+        if (point) {
+          const gen & eq = binding._SYMBptr->feuille;
+          if (eq.type != _VECT || eq._VECTptr->size() != 2 || (short_point && v.size() > 3))
+            return stop();
+          if (short_point)
+            x = &eq._VECTptr->front();
+        }
+        if (x->type != _IDNT || (order && (v[2].type != _INT_ || v[2].val <= 0)))
+          return stop();
         box a = word("d", large);
-        if (v.size() == 3)
+        if (order)
           a = power(a, layout(v[2], false), large);
         box b = word("d", large);
-        append(b, layout(v[1], large, 5), 1);
-        if (v.size() == 3)
+        append(b, layout(*x, large, 5), 1);
+        if (order)
           b = power(b, layout(v[2], false), large);
         a = fraction_box(a, b);
         append(a, fence(layout(v[0], large), '(', large), 2);
+        if (point) {
+          a.w += 4;
+          line(a.w, -a.up, 0, a.up + a.down);
+          box at = layout(binding, false);
+          append(a, at, 4, larger(at.up + 2, a.down));
+        }
         return a;
       }
       bool integral = op == at_integrate, limit = op == at_limit;
@@ -683,7 +705,7 @@ namespace giac {
       if (v.size() < 3 || !(v.size() & 1) || v.size() > 9 || depth > 8)
         return stop();
       box a(used), rows[5], tests[5];
-      int count = int(v.size() / 2) + 1, width = 0, total = 0;
+      int count = int(v.size() / 2) + 1, width = 0, test_width = 0, paired = 0, total = 0;
       for (int i = 0; i < count; ++i) {
         bool last = i + 1 == count;
         const gen & val = v[2 * i + (last ? 0 : 1)];
@@ -692,17 +714,23 @@ namespace giac {
         if (!last)
           append(tests[i], layout(v[2 * i], false), 5);
         width = larger(width, rows[i].w);
+        test_width = larger(test_width, tests[i].w);
+        paired = larger(paired, rows[i].w + tests[i].w);
         total += larger(rows[i].up, tests[i].up) + larger(rows[i].down, tests[i].down) + 7;
       }
       total -= 7;
       a.up = total / 2 + 2;
       a.down = total - a.up + 4;
       int y = -a.up + 2;
+      // If the widest value and test occur on different rows, aligning
+      // the tests on the right may fit the whole condition without panning.
+      bool compact = width + 27 + test_width > available && paired + 27 <= available;
       for (int i = 0; i < count; ++i) {
         y += larger(rows[i].up, tests[i].up);
         move(rows[i], 15, y);
-        move(tests[i], width + 27, y);
-        a.w = larger(a.w, width + 27 + tests[i].w);
+        int column = 27 + (compact ? paired - tests[i].w : width);
+        move(tests[i], column, y);
+        a.w = larger(a.w, column + tests[i].w);
         y += larger(rows[i].down, tests[i].down) + 7;
       }
       for (int side = -1; side <= 1; side += 2) {
@@ -868,8 +896,8 @@ namespace giac {
       if ((integral && (n == 2 || n == 4)) || ((op == at_sum || op == at_product) && n == 4) ||
           (op == at_limit && (n == 3 || n == 4)) ||
           (op == at_derive &&
-           (n == 2 || (n == 3 && args->back().type == _INT_ && args->back().val > 0)))) {
-        if ((*args)[1].type != _IDNT)
+           (n == 2 || n == 3 || (n == 4 && args->back().is_symb_of_sommet(at_equal))))) {
+        if (op != at_derive && (*args)[1].type != _IDNT)
           return stop();
         a = calculus(integral ? *at_integrate : op, *args, large);
         return precedence >= 3 ? fence(a, '(', large) : a;

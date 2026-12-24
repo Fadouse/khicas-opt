@@ -79,10 +79,17 @@ def stage_school(directory, ref="current", *, integration=False):
         names.append("school_forms.inc")
     if integration:
         text = source(ref, "zschool.cc")
+        if '#include "cas_bounds.h"' in text:
+            names.append("cas_bounds.h")
         names.append("zschool.cc")
         names.extend(re.findall(r'^#include "(school_\w+\.inc)"', text, re.M))
     for name in names:
-        (directory / name).write_text(source(ref, name))
+        text = source(ref, name)
+        # The host ABI copies a vecteur into gen. Only the calculator
+        # constructor supports taking ownership of the uSTL buffer.
+        if name == "zschool.cc" or name.startswith("school_"):
+            text = re.sub(r"\btake_vector\((\w+)\)", r"\1", text)
+        (directory / name).write_text(text)
     return [str(directory / name) for name in names if name.endswith(".cc")]
 
 
@@ -157,22 +164,31 @@ def derivative_source(ref="current"):
             '#include "equation_normalize.h"',
             '#include "equation_normalize.h"\n#include "logarithmic_span.h"',
         )
-    headers = ''.join(f'#include "{name}"\n' for name in ("modpoly.h", "hyper.h")
+    headers = ''.join(f'#include "{name}"\n' for name in ("modpoly.h", "hyper.h", "cas_bounds.h")
                       if f'#include "{name}"' in s)
     out = out.replace('#include "giacPCH.h"\n', '#include "giacPCH.h"\n' + headers, 1)
     out += "extern const unary_function_ptr * const at_Li2;\nextern const unary_function_ptr * const at_EllipticF;\n"
     out += "gen symb_prog3(const gen &,const gen &,const gen &);\n"
-    out += function(source(ref, "zusual.cc"), "  gen _abs(")
-    out += function(source(ref, "zusual.cc"), "  gen sqrt(const gen & e,GIAC_CONTEXT)")
-    out += function(source(ref, "zusual.cc"), "  gen symb_acos(")
-    out += function(source(ref, "zusual.cc"), "  static gen asinasln(")
-    out += function(source(ref, "zusual.cc"), "  gen acos(const gen & e0,GIAC_CONTEXT)")
+    usual = source(ref, "zusual.cc")
+    out += function(usual, "  gen _abs(")
+    out += function(usual, "  gen sqrt(const gen & e,GIAC_CONTEXT)")
+    out += function(usual, "  gen symb_acos(")
+    out += function(usual, "  static gen asinasln(")
+    if "symbolic_wave(" in usual:
+        for sig in ("gen symb_asin(", "gen * normal_sin_pi_12_ptr_(",
+                    "gen * normal_cos_pi_12_ptr_(", "static bool symbolic_wave(",
+                    "gen asin(const gen & e0,GIAC_CONTEXT)"):
+            out += function(usual, sig)
+    out += function(usual, "  gen acos(const gen & e0,GIAC_CONTEXT)")
     out += "static gen derive_SYMB(const gen &,const identificateur &,GIAC_CONTEXT);\n"
     out += "gen host_symb_derive(const gen &);\ngen host_symb_derive(const gen &,const gen &);\ngen host_symb_derive(const gen &,const gen &,const gen &);\n"
+    # clang-format may wrap the name after the return type.
+    normalized = " ".join(s.split())
     for sig in (
         "   gen eval_before_diff(",
         "  bool depend(",
         "  static int count_noncst(",
+        "  static bool derive_periodic(",
         "  static bool derive_real_composition(",
         "  static bool derive_piecewise_regular(",
         "  static bool derive_root_product(",
@@ -206,14 +222,21 @@ def derivative_source(ref="current"):
         "  static gen _VECTderive(",
         "  static gen derivesymb(",
         "  gen derive(const gen & e,const gen & vars,GIAC_CONTEXT)",
+        "  static bool zero_derivative(",
         "  gen derive(const gen & e,const gen & vars,const gen & nderiv,GIAC_CONTEXT)",
         "  gen symb_derive(const gen & a)",
         "  gen symb_derive(const gen & a,const gen & b)",
         "  gen symb_derive(const gen & a,const gen & b,const gen &c)",
+        "  static gen derivative_point(",
+        "  static gen derive_prepared(",
         "  gen _derive(",
         "  gen _diff(",
     ):
-        if sig not in s and sig in (
+        if sig.strip() not in normalized and sig in (
+            "  static bool derive_periodic(",
+            "  static bool zero_derivative(",
+            "  static gen derivative_point(",
+            "  static gen derive_prepared(",
             "  static bool derive_real_composition(",
             "  static bool derive_piecewise_regular(",
             "  static bool derive_root_product(",
@@ -225,16 +248,17 @@ def derivative_source(ref="current"):
             "  static bool derive_abs_composition(",
         ):
             continue
-        if "derive_symbolic_" in sig and sig not in s:
+        if "derive_symbolic_" in sig and sig.strip() not in normalized:
             continue
         if (
             "derive_minmax_contact(" in sig or "derive_squared_affine_radical(" in sig
-        ) and sig not in s:
+        ) and sig.strip() not in normalized:
             continue
         out += (
             function(s, sig)
             .replace("symb_derive(", "host_symb_derive(")
             .replace("symb_plus(v)", "symbolic(at_plus,gen(v,_SEQ__VECT))")
+            .replace("take_vector(w)", "w")
         )
     return out + "}\n"
 
@@ -259,6 +283,8 @@ def simplification_source(ref="current"):
     header = ""
     if '#include "equation_normalize.h"' in s:
         header = '#include "equation_normalize.h"\n'
+    if '#include "conditional_eval.h"' in s:
+        header += '#include "conditional_eval.h"\n'
     if '#include "hyper.h"' in s:
         header += '#include "hyper.h"\n'
     simplified = (
@@ -288,6 +314,8 @@ def simplification_source(ref="current"):
         simplified += function(s, "  static bool simplify_atan_addition(")
     if "  static bool simplify_root_domain(" in s:
         simplified += function(s, "  static bool simplify_root_domain(")
+    if "principal_pair(" in s:
+        simplified += function(s, "  static bool principal_pair(")
     simplified += function(source(ref, "zusual.cc"), "  gen expi(")
     simplified += "static gen cst_ipi(){return cst_pi*cst_i;}\n"  # newer constant accessor, same exact value on the older host ABI
     for sig in (
@@ -337,6 +365,8 @@ def build(directory, ref="current", target_simplify=False, target_derive=False):
         (directory / "equation_normalize.h").write_text(
             source(ref, "equation_normalize.h")
         )
+        if '#include "conditional_eval.h"' in source(ref, "ksubst.cc"):
+            (directory / "conditional_eval.h").write_text(source(ref, "conditional_eval.h"))
         (directory / "simplify.cc").write_text(simplification_source(ref))
         extra = [str(directory / "simplify.cc")]
     if '#include "hyper.h"' in text:
@@ -358,6 +388,8 @@ def build(directory, ref="current", target_simplify=False, target_derive=False):
         matrix_source += 'namespace giac {\n'
         if '#include "matrix.h"' in source(ref, "zvecteur.cc"):
             matrix = source(ref, "matrix.h")
+            if "cas_magnitude(" in matrix:
+                matrix_source = '#include "cas_bounds.h"\n' + matrix_source
             matrix_source += function(matrix, "static bool int_matrix_bound(")
             matrix_source += function(matrix, "static bool small_int_determinant(")
         matrix_source += function(

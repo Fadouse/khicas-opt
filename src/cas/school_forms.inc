@@ -47,6 +47,56 @@ static bool scaled_double_angles(const gen & e, gen & out, GIAC_CONTEXT) {
   return true;
 }
 
+// A real wave w divided by its magnitude is sign(w) only off its zeros.
+// Match the actual denominator before any trigonometric cancellation.
+static const gen * wave_ratio(const gen & g, GIAC_CONTEXT) {
+  if (!g.is_symb_of_sommet(at_prod) || g._SYMBptr->feuille.type != _VECT)
+    return 0;
+  const vecteur & v = *g._SYMBptr->feuille._VECTptr;
+  if (v.size() != 2 || !v[1].is_symb_of_sommet(at_inv))
+    return 0;
+  const gen & w = v[0];
+  bool sine = w.is_symb_of_sommet(at_sin);
+  if (!sine && !w.is_symb_of_sommet(at_cos))
+    return 0;
+  const gen & phase = w._SYMBptr->feuille;
+  unsigned budget = 64;
+  equation_polynomial_budget bound;
+  if (!equation_polynomial_bound(phase, budget, 0, bound) || !is_zero(im(phase, contextptr)))
+    return 0;
+  const gen & d = v[1]._SYMBptr->feuille;
+  if (d.is_symb_of_sommet(at_abs) && d._SYMBptr->feuille == w)
+    return &w;
+  if (!d.is_symb_of_sommet(at_pow))
+    return 0;
+  const gen & f = d._SYMBptr->feuille;
+  if (f.type != _VECT || f._VECTptr->size() != 2 || f[1] != plus_one_half)
+    return 0;
+  gen other = symbolic(sine ? at_cos : at_sin, phase);
+  return f[0] == 1 - symb_pow(other, 2) || f[0] == 1 - other * other ? &w : 0;
+}
+
+static bool simplify_wave_ratios(const gen & e, gen & out, GIAC_CONTEXT) {
+  bool pair = e.is_symb_of_sommet(at_plus);
+  const gen & f = e._SYMBptr->feuille;
+  if (f.type != _VECT || f._VECTptr->size() != 2)
+    return false;
+  const gen * first = wave_ratio(pair ? f._VECTptr->front() : e, contextptr);
+  if (!first)
+    return false;
+  gen test = *first, value = symbolic(at_sign, test);
+  if (pair) {
+    const gen * second = wave_ratio(f._VECTptr->back(), contextptr);
+    if (!second || first->_SYMBptr->sommet == second->_SYMBptr->sommet ||
+        first->_SYMBptr->feuille != second->_SYMBptr->feuille)
+      return false;
+    test = symbolic(at_sin, 2 * first->_SYMBptr->feuille);
+    value += symbolic(at_sign, *second);
+  }
+  out = symb_when(symb_equal(test, 0), undef, value);
+  return true;
+}
+
 // In a parametric derivative with x=asin(t), division by dx/dt often
 // leaves an inverse of an inverse square root. Only cancel that root when
 // every other denominator is known. Keep the open interval in the result.

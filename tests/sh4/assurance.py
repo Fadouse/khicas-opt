@@ -71,6 +71,108 @@ def derivative_cases():
     yield 'diff([[x^2,1],[2*x,3]],x,900)', '[[0,0],[0,0]]'
 
 
+def periodic_cases():
+    """Exact one-sided slopes, independent of the derivative's sign formula."""
+    a, b = 'asin(sin(x))', 'acos(cos(x))'
+    f = a+'+'+b
+    q = 'cos(x)/sqrt(1-sin(x)^2)+sin(x)/sqrt(1-cos(x)^2)'
+    result = '((sin(2*x)=0)? undef : sign(cos(x))+sign(sin(x)))'
+    for expr in (f'diff({f},x)', f'simplify(diff({f},x))', f'simplify({q})',
+                 f'simplify({q.replace("cos(x)^2", "cos(x)*cos(x)")})',
+                 'simplify(cos(x)/abs(cos(x))+sin(x)/abs(sin(x)))'):
+        yield expr, result
+
+    # Measure both input and output in units of pi. The exact triangular
+    # graphs are linear between half-integers. From the 1/12 grid neither
+    # one-sided step of length 1/120 crosses a corner, even for 2*x+pi/3.
+    def triangle(t):
+        return 1-abs(t % 2-1)
+
+    half = Fraction(1, 2)
+    step = Fraction(1, 120)
+
+    def arcsin_sin(t):
+        return triangle(t+half)-half
+
+    def both(t):
+        return arcsin_sin(t)+triangle(t)
+
+    for expr, graph in [
+        (a, arcsin_sin), (b, triangle), (f, both), (b+'+'+a, both),
+        (a+'-'+b, lambda t: arcsin_sin(t)-triangle(t)),
+        ('asin(cos(x))+acos(sin(x))', lambda t: 1-both(t)),
+        (f.replace('x', '2*x+pi/3'), lambda t: both(2*t+Fraction(1, 3))),
+    ]:
+        for k in range(-30, 31):
+            t = Fraction(k, 12)
+            left = (graph(t)-graph(t-step))/step
+            right = (graph(t+step)-graph(t))/step
+            expected = str(left) if left == right else 'undef'
+            point = f'{k}*pi/12'
+            yield f'diff({expr},x={point})', expected
+            if expr == f:
+                yield f'diff({expr},x,x={point})', expected
+                yield f'eval(subst(simplify(diff({expr},x)),x={point}))', expected
+                yield f'simplify(subst(diff({expr},x),x={point}))', expected
+                yield f'eval(subst(simplify({q}),x={point}))', expected
+
+    for expr, value in [
+        ('diff(x^3,x=2)', '12'), ('diff(x^3,x,x=2)', '12'), ('diff(x^3,x,2)', '6*x'),
+        ('diff(x^3,x=3,2)', '18'), ('diff(x^3,x,2,x=3)', '18'), ('diff(x^3,x=1/2)', '3/4'),
+        ('diff(t^3,t=y)', '3*y^2'), ('diff([x^2,sin(x)],x=0)', '[0,1]'),
+        ('diff(abs(x),x=0)', 'undef'), ('diff(1/x,x=0)', 'undef'),
+        ('diff(piecewise(x<0,a*x,sin(x)),x=0)', '((a=1)?1:undef)'),
+        (f'diff({f},x=pi/2-1/10^15)', '2'), (f'diff({f},x=pi/2+1/10^15)', '0'),
+        (f'diff({f},x=pi/2.0)', 'undef'), (f'diff({f},x=0.5*pi)', 'undef'),
+        (f'diff({f},x=-1.5*pi)', 'undef'), (f'diff({f},x,2,x=pi/2.0)', 'undef'),
+        (f'diff({f},x=pi/2-1e-14)', '2'), (f'diff({f},x=pi/2+1e-14)', '0'),
+        (f'diff({f},x=1e-14)', '2'), (f'diff({f},x=-1e-14)', '0'),
+        (f'diff({f},x=-1001*pi/2)', 'undef'), (f'diff({f},x=i)', 'undef'),
+        ('diff(x^2*sign(y),x=i)', '2*i*sign(y)'),
+        (f'diff({f},x=pi/4,2)', '0'), (f'diff({f},x,2,x=pi/2)', 'undef'),
+        (f'simplify(subst(diff({f},x),x=1))', '2'),
+        (f'simplify(subst(diff({f},x),x=pi/7))', '2'),
+        ('diff(asin(sin(x))+acos(sin(x)),x=pi/2)', '0'),
+        ('diff(asin(cos(x))+acos(cos(x)),x=0)', '0'),
+        ('diff(asin(sin(x^2+pi/2)),x=0)', '0'), ('diff(acos(cos(x^2)),x=0)', '0'),
+        ('diff(asin(sin(x^2))+acos(cos(x^2)),x=sqrt(pi/2))', 'undef'),
+        ('diff(asin(sin(2*x))+acos(cos(x)),x=pi/2)', '-1'),
+        ('diff(acos(cos(x))^2,x=0)', '0'), ('diff(acos(cos(x))^2,x=pi)', 'undef'),
+        ('diff(acos(cos(x^2))^2,x=sqrt(2*pi))', '0'),
+        ('diff(acos(cos(x^2))^2,x=sqrt(pi))', 'undef'),
+        ('diff(asin(sin(x))^2,x=pi/2)', 'undef'),
+        ('int(acos(sin(x)),x,0,2*pi)', 'pi^2'), ('int(asin(sin(x)),x,0,pi)', '1/4*pi^2'),
+        ('int(acos(cos(x)),x,0,2*pi)', 'pi^2'), ('int(asin(cos(x)),x,0,2*pi)', '0'),
+    ]:
+        yield expr, value
+    for expr in ['cos(x)/sqrt(1-sin(y)^2)', 'cos(x)/sqrt(1-sin(x)^4)',
+                 'sin(x)/sqrt(1-sin(x)^2)', 'cos(x)/abs(cos(y))', q.replace('cos(x)^2', 'cos(y)^2')]:
+        yield f'simplify({expr})', expr
+
+
+def point_modes(directory):
+    # Run state changes and their consumers together in a fresh guest.
+    f = 'asin(sin(x))+acos(cos(x))'
+    cases = [('x:=7', '7'), ('diff(x^3,x=2)', '12'), (f'diff({f},x,x=pi/4)', '2'),
+             ('x', '7'), ('purge(x)', '7'), ('b:=0', '0'),
+             ('diff(x^2,x=(b:=b+1))', '2'), ('b', '1'), ('purge(b)', '1')]
+    for mode, quarter in [(0, 90), (2, 100)]:
+        cases.append((f'angle_radian({mode})', str(mode)))
+        for k, value in enumerate(['2', '0', '-2', '0']):
+            cases.append((f'diff({f},x={k*quarter})', 'undef'))
+            cases.append((f'diff({f},x={(2*k+1)*quarter//2})', value))
+    cases.extend([('angle_radian(1)', '1'), (f'diff({f},x=pi/2)', 'undef')])
+    count = exact_checks(directory, cases)
+    for mode in ['complex_mode', 'complex_variables']:
+        replies = run(directory, TARGET, [f'{mode}(1)', f'diff({f},x)',
+                  'simplify(cos(x)/sqrt(1-sin(x)^2))', f'{mode}(0)', RECOVERY])
+        for r in replies[1:3]:
+            require('sign(' not in r.answer and 'sqrt(' in r.answer, r)
+        require(replies[-1].answer == '223', replies)
+        count += 3
+    return count
+
+
 def floor_cases():
     # Split explicitly at every integer in t = ax+b and integrate the
     # corresponding polynomial separately. No block or prefix formula.
@@ -420,9 +522,9 @@ def main():
         parser.error('jobs must be positive and --baseline needs --corpus')
     d = args.dir
     print('registered names checked', len(registry(d)), flush=True)
-    for case in (rational_cases, derivative_cases, floor_cases, slice_cases):
+    for case in (rational_cases, derivative_cases, periodic_cases, floor_cases, slice_cases):
         print(case.__name__, exact_checks(d, case()), flush=True)
-    for check in (differential_checks, pole_checks, branch_checks, moment_checks,
+    for check in (point_modes, differential_checks, pole_checks, branch_checks, moment_checks,
                   supplemental_checks, recovery_checks):
         print(check.__name__, check(d), flush=True)
     if args.corpus:

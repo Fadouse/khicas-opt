@@ -39,6 +39,7 @@ using namespace std;
 #include "alg_ext.h"
 #include "giacintl.h"
 #include "equation_normalize.h"
+#include "conditional_eval.h"
 
 #ifndef NO_NAMESPACE_GIAC
 namespace giac {
@@ -3959,7 +3960,26 @@ namespace giac {
       return args;
     // A conditional value is a lazy branch boundary. Evaluating or
     // normalizing both branches can enter an undefined Gamma/log branch.
-    if (args.is_symb_of_sommet(at_when) || args.is_symb_of_sommet(at_piecewise))
+    if (args.is_symb_of_sommet(at_when)) {
+      // subst may leave a quoted guard such as when(0=0,undef,...).
+      // Select rational comparisons directly. A closed trig guard may
+      // still contain radicals; let when resolve it for scalar results.
+      const gen & f = args._SYMBptr->feuille;
+      if (f.type == _VECT && f._VECTptr->size() == 3 && f[0].is_symb_of_sommet(at_equal)) {
+        const gen & eq = f._VECTptr->front()._SYMBptr->feuille;
+        if (eq.type == _VECT && eq._VECTptr->size() == 2) {
+          const gen &left = eq._VECTptr->front(), &right = eq._VECTptr->back();
+          if (equation_rational(left) && equation_rational(right))
+            return f[left == right ? 1 : 2];
+          unsigned budget = 32;
+          if (is_exactly_zero(right) && f[1] == undef && equation_rational(f[2]) &&
+              conditional_pure_constant(left, budget, 0))
+            return _when(f, contextptr);
+        }
+      }
+      return args;
+    }
+    if (args.is_symb_of_sommet(at_piecewise))
       return args;
     bool large_power = false;
     if (!simplify_preflight(args, large_power))
@@ -3983,7 +4003,8 @@ namespace giac {
             return symb_when(symb_equal(x, v[i]), zero, minus_one);
         }
       }
-      if (inverse_trig_quotient(args, atan_addition, contextptr) ||
+      if (simplify_wave_ratios(args, atan_addition, contextptr) ||
+          inverse_trig_quotient(args, atan_addition, contextptr) ||
           school_hyperbolic_pair(args, atan_addition, contextptr) ||
           scaled_double_angles(args, atan_addition, contextptr))
         return atan_addition;

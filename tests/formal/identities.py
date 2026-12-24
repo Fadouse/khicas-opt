@@ -108,6 +108,32 @@ def lemmas():
     yield ('minmax_tie', 'Real', 'l r', 'true',
            '(= (= (ite (< l r) l r) (ite (> l r) l r)) (= l r))')
     yield ('absolute_slopes', 'Real', 'a', 'true', '(= (= a (- a)) (= a 0))')
+    # Put s=sin(u), c=cos(u). The two roots in the chain rule are
+    # principal (nonnegative). No quotient is used at a zero of a root.
+    circle = '(= (+ (* s s) (* c c)) 1)'
+    yield ('periodic_root', 'Real', 's c r',
+           f'(and {circle} (>= r 0) (= (* r r) (- 1 (* s s))))',
+           '(and (= r (ite (< c 0) (- c) c)) (= (= r 0) (= c 0)))')
+    yield ('periodic_slope', 'Real', 's c r v',
+           f'(and {circle} (> r 0) (= (* r r) (- 1 (* s s))))',
+           '(= (/ (* v c) r) (* v (ite (> c 0) 1 (- 1))))')
+    # The double-angle formula is an analytic premise. At a zero of
+    # sin(2*u) exactly one summand changes slope. If its two slopes are
+    # v and -v, adding the regular summand cannot mask the corner.
+    yield ('periodic_contact', 'Real', 's c t', f'(and {circle} (= t (* 2 s c)))',
+           '(and (= (= t 0) (or (= s 0) (= c 0))) (not (and (= s 0) (= c 0))))')
+    yield ('periodic_join', 'Real', 'v w', 'true',
+           '(= (= (+ w v) (- w v)) (= v 0))')
+    # For a shared phase, asin(w) and acos(w) have opposite slopes.
+    # Signed sums cancel the corner exactly when the coefficients agree.
+    yield ('periodic_cancel', 'Real', 'a b v', '(distinct v 0)',
+           '(= (= (- (* a v) (* b v)) (- (* b v) (* a v))) (= a b))')
+    # The folded functions are 1-Lipschitz. For a stationary phase,
+    # |du| <= M*h^2 locally, so the sum's difference quotient tends to 0.
+    yield ('periodic_stationary', 'Real', 'm h du a b eps',
+           '''(and (> h 0) (> eps 0) (>= m 0) (< (* 2 m h) eps)
+                   (<= 0 du (* m h h)) (<= (- du) a du) (<= (- du) b du))''',
+           '(< (- (* eps h)) (+ a b) (* eps h))')
     yield ('floor_reflection_integer', 'Int', 'n', 'true', '(= (+ n (- n)) 0)')
     yield ('floor_reflection_fraction', 'Real', 'x n', '(< n x (+ n 1))',
            '(and (< (- (- n) 1) (- x) (- n)) (= (+ n (- (- n) 1)) (- 1)))')

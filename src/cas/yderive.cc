@@ -37,6 +37,7 @@ using namespace std;
 #include "alg_ext.h"
 #include "giacintl.h"
 #include "equation_normalize.h"
+#include "conditional_eval.h"
 #include "logarithmic_span.h"
 
 #ifndef NO_NAMESPACE_GIAC
@@ -92,42 +93,100 @@ namespace giac {
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
 #endif
-  static bool derive_real_composition(const symbolic & s, const identificateur & i, gen & result,
-                                      GIAC_CONTEXT) {
-    if ((s.sommet == at_pow || s.sommet == at_acos) && angle_radian(contextptr) &&
-        !complex_mode(contextptr) && !complex_variables(contextptr)) {
-      gen base(s), power = 1;
-      if (s.sommet == at_pow && s.feuille.type == _VECT && s.feuille._VECTptr->size() == 2) {
-        base = s.feuille[0];
-        power = s.feuille[1];
-      }
-      if (base.is_symb_of_sommet(at_acos) && base._SYMBptr->feuille.is_symb_of_sommet(at_cos) &&
-          power.type == _INT_ && power.val >= 1 && power.val <= 16) {
-        gen wave = base._SYMBptr->feuille, phase = wave._SYMBptr->feuille;
-        unsigned budget = 64;
-        equation_polynomial_budget bound;
-        if (taille(phase, 33) <= 32 && equation_polynomial_bound(phase, budget, 0, bound) &&
-            is_zero(im(phase, contextptr))) {
-          gen slope = derive(phase, i, contextptr);
-          if (is_zero(slope)) {
-            result = 0;
-            return true;
-          }
-          // At cos(phase)=1, the m-th power behaves like |delta phase|^m.
-          // Stationary polynomial phase makes either contact o(h), while
-          // nonstationary odd-pi contacts retain their nonzero-height cusp.
-          gen regular = power * pow(base, power - 1, contextptr) * sin(phase, contextptr) * slope /
-                        sqrt(1 - wave * wave, contextptr);
-          result = symbolic(
-              at_when,
-              makesequence(symb_equal(wave, 1), power.val > 1 ? gen(0) : undef,
-                           symbolic(at_when, makesequence(symb_equal(wave, -1), undef, regular))));
-          if (!equation_rational(slope))
-            result = symbolic(at_when, makesequence(symb_equal(slope, 0), 0, result));
+  static bool
+  derive_periodic(const gen & g, const identificateur & i, gen & result, GIAC_CONTEXT) {
+    const gen *base = &g, *other = 0;
+    int power = 1;
+    if (g.is_symb_of_sommet(at_pow) || g.is_symb_of_sommet(at_plus)) {
+      const gen & f = g._SYMBptr->feuille;
+      if (f.type != _VECT || f._VECTptr->size() != 2)
+        return false;
+      base = &f._VECTptr->front();
+      const gen & b = f._VECTptr->back();
+      if (g.is_symb_of_sommet(at_plus))
+        other = &b;
+      else if (b.type == _INT_ && !b.subtype && b.val > 0 && b.val <= 16)
+        power = b.val;
+      else
+        return false;
+    }
+    bool negative = other && base->is_symb_of_sommet(at_neg);
+    if (negative)
+      base = &base->_SYMBptr->feuille;
+    bool asin_base = base->is_symb_of_sommet(at_asin);
+    if (!asin_base && !base->is_symb_of_sommet(at_acos))
+      return false;
+    const gen & wave = base->_SYMBptr->feuille;
+    bool sine = wave.is_symb_of_sommet(at_sin);
+    // The angle scale cancels between the inverse and the direct function.
+    // Keep the trig nodes in the current unit, including the zero test.
+    if ((!sine && !wave.is_symb_of_sommet(at_cos)) || complex_mode(contextptr) ||
+        complex_variables(contextptr))
+      return false;
+    const gen & phase = wave._SYMBptr->feuille;
+    unsigned budget = 64;
+    equation_polynomial_budget bound;
+    if (taille(phase, 33) > 32 || !equation_polynomial_bound(phase, budget, 0, bound) ||
+        !is_zero(im(phase, contextptr)))
+      return false;
+    // On each open chart the principal root is the absolute value
+    // of the complementary wave. Its zeros are the only possible folds.
+    gen axis = symbolic(sine ? at_cos : at_sin, phase);
+    bool positive = (sine == asin_base) != negative;
+    gen regular = symbolic(at_sign, axis);
+    if (!positive)
+      regular = -regular;
+    gen zero_test = axis;
+    if (other) {
+      bool subtract = other->is_symb_of_sommet(at_neg);
+      if (subtract)
+        other = &other->_SYMBptr->feuille;
+      bool asin_other = other->is_symb_of_sommet(at_asin);
+      if (!asin_other && !other->is_symb_of_sommet(at_acos))
+        return false;
+      const gen & second = other->_SYMBptr->feuille;
+      bool second_positive = (second.is_symb_of_sommet(at_sin) == asin_other) != subtract;
+      if (second == wave) {
+        // asin(w)+acos(w)=pi/2 even where the summands have a corner.
+        if (positive != second_positive) {
+          result = 0;
           return true;
         }
+        regular = 2 * regular;
+      } else {
+        if (second != axis)
+          return false;
+        // sin(u) and cos(u) never vanish together. Exactly one summand
+        // has a corner at a zero of sin(2*u), so cancellation is impossible.
+        gen term = symbolic(at_sign, wave);
+        regular += second_positive ? term : -term;
+        zero_test = symbolic(at_sin, 2 * phase);
       }
+    } else if (power > 1) {
+      // acos(1)^m has a zero-height fold of order m. At that fold
+      // the regular expression already evaluates to zero.
+      regular = power * pow(*base, power - 1, contextptr) * regular;
     }
+    gen slope = derive(phase, i, contextptr);
+    if (is_zero(slope)) {
+      result = 0;
+      return true;
+    }
+    gen contact = !asin_base && power > 1 ? symb_equal(wave, -1) : symb_equal(zero_test, 0);
+    result = symb_when(contact, undef, slope * regular);
+    // A stationary polynomial phase varies by o(h). Both folded
+    // functions are Lipschitz, so the composition then has slope zero.
+    if (!equation_rational(slope))
+      result = symb_when(symb_equal(slope, 0), 0, result);
+    return true;
+  }
+
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((noinline, optimize("Os")))
+#endif
+  static bool
+  derive_real_composition(const symbolic & s, const identificateur & i, gen & result,
+                          GIAC_CONTEXT) {
     // The principal asin chart equals 2*atan(t) on |t|<=1.
     // For t=c*sin/cos(real polynomial), cancel the endpoint 0/0
     // analytically before applying the ordinary chain rule.
@@ -1553,6 +1612,11 @@ namespace giac {
       return derive(s.feuille, i, contextptr);
     vecteur::const_iterator iti = s.feuille._VECTptr->begin(), itend = s.feuille._VECTptr->end();
     int taille = int(itend - iti);
+    if (taille == 2 &&
+        (iti->is_symb_of_sommet(at_asin) || iti->is_symb_of_sommet(at_acos) ||
+         iti->is_symb_of_sommet(at_neg)) &&
+        derive_periodic(g_orig, i, norm_cusp, contextptr))
+      return norm_cusp;
     if (taille == 2)
       return derive_guarded_sum(derive(*iti, i, contextptr), derive(*(iti + 1), i, contextptr));
     gen terms(new_ref_vecteur(0), _SEQ__VECT);
@@ -2121,7 +2185,8 @@ namespace giac {
     if (s.sommet == at_pow || s.sommet == at_acos || s.sommet == at_asin || s.sommet == at_surd ||
         s.sommet == at_NTHROOT) {
       gen result;
-      if (derive_real_composition(s, i, result, contextptr))
+      if (derive_periodic(g_orig, i, result, contextptr) ||
+          derive_real_composition(s, i, result, contextptr))
         return result;
     }
     if (s.sommet == at_pow)
@@ -2344,6 +2409,28 @@ namespace giac {
     return symbolic(at_derive, gen(makevecteur(a, b, c), _SEQ__VECT));
   }
 
+  static gen derive_prepared(const vecteur & v, bool implicit, GIAC_CONTEXT);
+
+  // A decimal factor can turn pi/2.0 into a rounded double before the
+  // fold test. Only use a literal with an identical floating round trip.
+  // Never evaluate a user call or variable binding twice.
+  static gen derivative_point(const gen & binding, const gen & point, GIAC_CONTEXT) {
+    if (!binding.is_symb_of_sommet(at_equal) || binding._SYMBptr->feuille.type != _VECT ||
+        binding._SYMBptr->feuille._VECTptr->size() != 2)
+      return point;
+    const gen & raw = binding._SYMBptr->feuille._VECTptr->back();
+    if (raw.type != _DOUBLE_ && (taille(raw, 17) > 16 || !contains(raw, cst_pi)))
+      return point;
+    gen candidate = exact(raw, contextptr);
+    unsigned budget = 16;
+    if (!conditional_pure_constant(candidate, budget, 0))
+      return point;
+    gen back = evalf_double(candidate, 1, contextptr);
+    if (back.type != _DOUBLE_ || back._DOUBLE_val != point._DOUBLE_val)
+      return point;
+    return eval(candidate, 1, contextptr);
+  }
+
   gen _derive(const gen & args, GIAC_CONTEXT) {
     if (args.type == _STRNG && args.subtype == -1)
       return args;
@@ -2370,11 +2457,55 @@ namespace giac {
       v[1] = eval(v[1], 1, contextptr);
     if (is_undef(v))
       return v;
+    // Both diff(f,x=a) and diff(f,x,x=a) quote x during preprocessing.
+    // Differentiate before substituting, without evaluating f a second time.
+    bool short_point = v.size() >= 2 && v[1].is_symb_of_sommet(at_equal);
+    if (short_point || (v.size() >= 3 && v.back().is_symb_of_sommet(at_equal))) {
+      gen eq = (short_point ? v[1] : v.back())._SYMBptr->feuille;
+      if (eq.type != _VECT || eq._VECTptr->size() != 2)
+        return gensizeerr(contextptr);
+      const gen & x = eq._VECTptr->front();
+      gen point = eq._VECTptr->back();
+      if (short_point) {
+        if (x.type != _IDNT || v.size() > 3 || (v.size() == 3 && v[2].type != _INT_))
+          return gensizeerr(contextptr);
+        v[1] = x;
+      } else
+        v.pop_back();
+      if (v.size() == 3 && v[2].type == _INT_ && v[2].val < 0)
+        return gensizeerr(contextptr);
+      if (is_inf(point) || is_undef(point))
+        return undef;
+      if (x.type == _IDNT && point.type == _VECT)
+        return gendimerr(contextptr);
+      gen d = derive_prepared(v, false, contextptr);
+      // A sign rule for a real variable cannot be continued to a complex point.
+      if (has_i(point) && !complex_mode(contextptr) && !complex_variables(contextptr) &&
+          x.type == _IDNT) {
+        vecteur signs = lop(d, at_sign);
+        for (unsigned j = 0; j < signs.size(); ++j)
+          if (depend(signs[j], *x._IDNTptr))
+            return undef;
+      }
+      if (point.type == _DOUBLE_ && args.type == _VECT && args._VECTptr->size() >= 2 &&
+          has_op(d, *at_when) && (has_op(d, *at_sin) || has_op(d, *at_cos)))
+        point = derivative_point(short_point ? (*args._VECTptr)[1] : args._VECTptr->back(), point,
+                                 contextptr);
+      // Keep the inactive branch unevaluated, even if it has a pole at a.
+      gen value = has_op(d, *at_when) || has_op(d, *at_piecewise)
+                      ? eval(quotesubst(d, x, point, contextptr), 1, contextptr)
+                      : subst(d, x, point, false, contextptr);
+      return is_inf(value) ? undef : value;
+    }
+    return derive_prepared(v, args.type != _VECT, contextptr);
+  }
+
+  static gen derive_prepared(const vecteur & v, bool implicit, GIAC_CONTEXT) {
     if (step_infolevel(contextptr) && v.size() == 2 && v[0].type == _SYMB)
       gprintf(step_derive_header, gettext("===== Derive %gen with respect to %gen ====="),
               makevecteur(v[0], v[1]), contextptr);
     gen var, res;
-    if (args.type != _VECT && is_algebraic_program(v[0], var, res)) {
+    if (implicit && is_algebraic_program(v[0], var, res)) {
       if (var.type == _VECT && var.subtype == _SEQ__VECT && var._VECTptr->size() == 1)
         var = var._VECTptr->front();
       res = derive(res, var, contextptr);
@@ -2403,7 +2534,7 @@ namespace giac {
         }
         return res;
       }
-      if (args.type != _VECT && v[0].type == _VECT && v[0].subtype == _POLY1__VECT)
+      if (implicit && v[0].type == _VECT && v[0].subtype == _POLY1__VECT)
         return gen(derivative(*v[0]._VECTptr), _POLY1__VECT);
       return derive(v[0], v[1], contextptr);
     }
@@ -2411,11 +2542,6 @@ namespace giac {
       return derive(v[0], v[1], v[2], contextptr);
     if (s < 3)
       return gensizeerr(contextptr);
-    if (s >= 3 && v.back().is_symb_of_sommet(at_equal)) {
-      gen v_ = gen(vecteur(v.begin(), v.end() - 1), _SEQ__VECT);
-      v_ = _derive(v_, contextptr);
-      return _subst(makesequence(v_, v.back()), contextptr);
-    }
     const_iterateur it = v.begin() + 1, itend = v.end();
     res = v[0];
     for (; it != itend; ++it)
