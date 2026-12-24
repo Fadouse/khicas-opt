@@ -2727,6 +2727,20 @@ namespace giac {
           gen limsup = subst(res, l3, l5, false, contextptr);
           l5[j] = -1;
           gen liminf = subst(res, l3, l5, false, contextptr);
+          // A single exponential crossing has two real branches. Keep the
+          // actual condition, including decreasing phases. Normalizing both
+          // primitives at their common regular point prevents a spurious
+          // jump or a sign being evaluated as a global constant on re-entry.
+          if (!affine && !warn && i == 1 && m1.empty() && is_exactly_zero(remains_to_integrate)) {
+            gen below = subst(liminf, gen_x, r, false, contextptr);
+            gen above = subst(limsup, gen_x, r, false, contextptr);
+            if (!is_undef(below) && !is_inf(below) && !is_undef(above) && !is_inf(above) &&
+                !contains(below, gen_x) && !contains(above, gen_x)) {
+              gen condition = symbolic(at_inferieur_strict, makesequence(val2, 0));
+              res = symbolic(at_piecewise, makesequence(condition, liminf - below, limsup - above));
+              return true;
+            }
+          }
 #else
         l5[j] = 1;
         bool dolim = l3.size() == 1 && l5.size() == 1 && l3.front().type == _IDNT;
@@ -4533,7 +4547,8 @@ namespace giac {
     int n = 1;
     if (f.is_symb_of_sommet(at_pow) && f._SYMBptr->feuille.type == _VECT) {
       const vecteur & p = *f._SYMBptr->feuille._VECTptr;
-      if (p.size() != 2 || p[1].type != _INT_ || p[1].val < 1 || p[1].val > 31 || p[1].val % 2 == 0)
+      if (p.size() != 2 || p[1].type != _INT_ || p[1].val < 1 || p[1].val > 255 ||
+          p[1].val % 2 == 0)
         return false;
       n = p[1].val;
       f = p[0];
@@ -4549,7 +4564,8 @@ namespace giac {
     if (!halves)
       return false;
     int sign = is_strictly_positive(a, contextptr) ? 1 : -1;
-    res = gen(sign * halves) * cst_pi * comb(n - 1, (n - 1) / 2, contextptr) / pow(gen(2), n);
+    gen coefficient = gen(sign * halves) * comb(n - 1, (n - 1) / 2, contextptr) / pow(gen(2), n);
+    res = school_scale(coefficient, cst_pi);
     return true;
   }
 
@@ -7830,6 +7846,43 @@ namespace giac {
     res = coefficient * pow(a[0], -s, contextptr) * value / pow(k[0], int(logs + 1));
     return true;
   }
+
+  // On the real half-line, twice the product of two sines is the
+  // difference of the two cosines. Use the shared origin cancellation
+  // before evaluating either improper integral.
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((noinline, optimize("Os")))
+#endif
+  static bool
+  integrate_sinc_product(const vecteur & v, const gen & x, int halves, gen & res, GIAC_CONTEXT) {
+    if (v.size() != 2 && v.size() != 3)
+      return false;
+    gen rates[2];
+    unsigned used = 0;
+    bool denominator = false;
+    for (unsigned j = 0; j < v.size(); ++j) {
+      gen base, slope, offset;
+      if (!denominator && integration_power(v[j], base, -2) && base == x) {
+        denominator = true;
+        continue;
+      }
+      bool square = integration_power(v[j], base, 2);
+      const gen & f = square ? base : v[j];
+      if (used + (square ? 2 : 1) > 2 || !f.is_symb_of_sommet(at_sin) ||
+          !is_linear_wrt(f._SYMBptr->feuille, x, slope, offset, contextptr) ||
+          !integration_resource_rational(slope) || !is_exactly_zero(offset))
+        return false;
+      rates[used++] = slope;
+      if (square)
+        rates[used++] = slope;
+    }
+    if (!denominator || used != 2)
+      return false;
+    gen weight = abs(rates[0] + rates[1], contextptr) - abs(rates[0] - rates[1], contextptr);
+    res = school_scale(halves * weight / 4, cst_pi);
+    return true;
+  }
+
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
 #endif
@@ -7847,6 +7900,8 @@ namespace giac {
       factors = *e._SYMBptr->feuille._VECTptr;
     else
       return false;
+    if (integrate_sinc_product(factors, x, halves, res, contextptr))
+      return true;
     if (factors.size() > 6)
       return false;
     gen coefficient = 1, power = 0, numerator;
@@ -7865,7 +7920,7 @@ namespace giac {
       coefficient = coefficient * c;
       power += p;
     }
-    if (!have_numerator || (power != -2 && power != -3) ||
+    if (!have_numerator || (power != -1 && power != -2 && power != -3) ||
         numerator._SYMBptr->feuille.type != _VECT)
       return false;
     const vecteur & terms = *numerator._SYMBptr->feuille._VECTptr;
@@ -7904,7 +7959,14 @@ namespace giac {
         p += q;
       }
       gen magnitude = abs(frequency, contextptr);
-      if (power == -2) {
+      if (power == -1) {
+        // Frullani's cosine difference. A zero frequency would introduce
+        // a nonoscillating 1/x tail, even if the origin cancels.
+        if (!have_trig || sine || !is_zero(p) || is_zero(magnitude))
+          return false;
+        cancellation += c;
+        value -= c * ln(magnitude, contextptr);
+      } else if (power == -2) {
         if (sine || !is_zero(p))
           return false;
         cancellation += c;
@@ -7925,7 +7987,10 @@ namespace giac {
     }
     if (!is_zero(cancellation))
       return false;
-    res = halves * coefficient * cst_pi * value;
+    if (power == -1)
+      res = halves == 2 ? zero : (is_zero(lo) ? coefficient : -coefficient) * value;
+    else
+      res = halves * coefficient * cst_pi * value;
     return true;
   }
 
@@ -8797,6 +8862,23 @@ namespace giac {
       return false;
     if (!denominator.is_symb_of_sommet(at_plus) || denominator._SYMBptr->feuille.type != _VECT)
       return false;
+    // The logistic weights at x and -x sum to one. For a semicircle
+    // on [-R,R] this leaves half of its area, independent of the slope.
+    gen wave, rad;
+    if (integration_resource_rational(hi) && lo == -hi && is_strictly_positive(hi, contextptr) &&
+        integration_square_root(numerator, rad) && integration_one_plus(denominator, wave) &&
+        wave.is_symb_of_sommet(at_exp) && rad.is_symb_of_sommet(at_plus) &&
+        rad._SYMBptr->feuille.type == _VECT && rad._SYMBptr->feuille._VECTptr->size() == 2) {
+      gen a, b, c, n;
+      const vecteur & pair = *rad._SYMBptr->feuille._VECTptr;
+      unsigned i = pair[0] == hi * hi ? 1 : 0;
+      if (pair[1 - i] == hi * hi && integration_monomial(pair[i], x, c, n, contextptr) && c == -1 &&
+          n == 2 && is_linear_wrt(wave._SYMBptr->feuille, x, a, b, contextptr) &&
+          integration_resource_rational(a) && is_exactly_zero(b)) {
+        res = school_scale(hi * hi / 4, cst_pi);
+        return true;
+      }
+    }
     const vecteur & terms = *denominator._SYMBptr->feuille._VECTptr;
     if (terms.size() != 2 || (numerator != terms[0] && numerator != terms[1]))
       return false;
@@ -8942,6 +9024,16 @@ namespace giac {
       return false;
     if (q.type == _FRAC && (q._FRACptr->den.type != _INT_ || q._FRACptr->den.val > 16))
       return false;
+    // u = c*x^q = sin(t). Both endpoint singularities are integrable.
+    if (logarithm && have_rad && !have_den && n == q - 1 && is_strictly_positive(c, contextptr)) {
+      gen other, rc, rn;
+      if (!integration_one_plus(rad, other) ||
+          !integration_monomial(other, x, rc, rn, contextptr) || rn != 2 * q || rc != -c * c ||
+          !is_zero(ratnormal(c * pow(hi, q, contextptr) - 1, contextptr)))
+        return false;
+      res = -w * cst_pi * ln(2, contextptr) / (2 * c * q);
+      return true;
+    }
     if (arc && n == -1 && !have_den) {
       if (have_rad) {
         gen other, rc, rn;
@@ -9062,7 +9154,8 @@ namespace giac {
       root = 1 - q * q;
       mean = 0;
     } else {
-      if (!is_strictly_positive(A - abs(B, contextptr), contextptr))
+      if (!school_strict_bound(A, symb_abs(B), true, contextptr) &&
+          !is_strictly_positive(A - abs(B, contextptr), contextptr))
         return false;
       root = sqrt(A * A - B * B, contextptr);
       q = -B / (A + root);
@@ -9948,6 +10041,98 @@ namespace giac {
   // Complex parameter kernels on a real integration interval. Preserve
   // unproved convergence as an explicit condition, rather than treating
   // analytic continuation as the value of an ordinary improper integral.
+  static bool free_rate(const gen & a, const gen & x, GIAC_CONTEXT);
+
+  // Real parameter families with one convergence boundary. Retain the
+  // divergent branch in the returned expression. Do not split the two
+  // exponentials into separate divergent integrals at the origin.
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((noinline, optimize("Os")))
+#endif
+  static bool
+  integrate_rate_boundary(const gen & e, const gen & x, const gen & lo, const gen & hi, gen & res,
+                          GIAC_CONTEXT) {
+    if (complex_mode(contextptr) || complex_variables(contextptr) || !is_exactly_zero(lo) ||
+        (hi != plus_inf && hi != 1) || !e.is_symb_of_sommet(at_prod) ||
+        e._SYMBptr->feuille.type != _VECT || e._SYMBptr->feuille._VECTptr->size() != 2)
+      return false;
+    const vecteur & v = *e._SYMBptr->feuille._VECTptr;
+    if (hi == plus_inf) {
+      unsigned i = v[0].is_symb_of_sommet(at_plus) ? 0 : 1;
+      gen base;
+      if (!integration_power(v[1 - i], base, -1) || base != x || !v[i].is_symb_of_sommet(at_plus) ||
+          v[i]._SYMBptr->feuille.type != _VECT || v[i]._SYMBptr->feuille._VECTptr->size() != 2)
+        return false;
+      const vecteur & sum = *v[i]._SYMBptr->feuille._VECTptr;
+      gen rate[2], c[2];
+      for (unsigned j = 0; j < 2; ++j) {
+        gen term = sum[j], shift;
+        // A constant is the zero-rate exponential. Its tail determines
+        // the sign of divergence when the other exponential decays.
+        if (school_number(term)) {
+          c[j] = term;
+          rate[j] = 0;
+          continue;
+        }
+        c[j] = integration_coefficient(term, x, contextptr);
+        if (!term.is_symb_of_sommet(at_exp) || !school_number(c[j]) ||
+            !is_linear_wrt(term._SYMBptr->feuille, x, rate[j], shift, contextptr) ||
+            !is_exactly_zero(shift))
+          return false;
+        rate[j] = -rate[j];
+      }
+      if (!is_exactly_zero(c[0] + c[1]) || is_exactly_zero(c[0]))
+        return false;
+      unsigned j = school_number(rate[0]) && is_strictly_positive(rate[0], contextptr) ? 0 : 1;
+      const gen &fixed = rate[j], &other = rate[1 - j];
+      if (!school_number(fixed) || !is_strictly_positive(fixed, contextptr))
+        return false;
+      gen diverges = is_strictly_positive(c[j], contextptr) ? minus_inf : plus_inf;
+      if (school_number(other)) {
+        res = is_strictly_positive(other, contextptr) ? c[j] * ln(other / fixed, contextptr)
+                                                      : diverges;
+        return true;
+      }
+      if (!free_rate(other, x, contextptr))
+        return false;
+      gen answer = c[j] * symb_ln(other / fixed);
+      res = school_strict_bound(other, 0, true, contextptr)
+                ? answer
+                : gen(symbolic(at_when,
+                               makesequence(symb_superieur_strict(other, 0), answer, diverges)));
+      return true;
+    }
+    // x^a ln(x)^n on (0,1). With x=exp(-t), the moment converges
+    // precisely for a+1>0. Only free real exponents need a condition.
+    for (unsigned i = 0; i < 2; ++i) {
+      if (!v[i].is_symb_of_sommet(at_pow) || v[i]._SYMBptr->feuille.type != _VECT)
+        continue;
+      const vecteur & p = *v[i]._SYMBptr->feuille._VECTptr;
+      if (p.size() != 2 || p[0] != x || !free_rate(p[1], x, contextptr))
+        continue;
+      gen f = v[1 - i];
+      int n = 1;
+      if (f.is_symb_of_sommet(at_pow) && f._SYMBptr->feuille.type == _VECT) {
+        const vecteur & t = *f._SYMBptr->feuille._VECTptr;
+        if (t.size() != 2 || t[1].type != _INT_ || t[1].subtype || t[1].val < 1 || t[1].val > 12)
+          return false;
+        n = t[1].val;
+        f = t[0];
+      }
+      if (!f.is_symb_of_sommet(at_ln) || f._SYMBptr->feuille != x)
+        return false;
+      gen answer = factorial(n) / pow(p[1] + 1, n + 1, contextptr);
+      if (n % 2)
+        answer = -answer;
+      res = school_strict_bound(p[1], -1, true, contextptr)
+                ? answer
+                : gen(symbolic(at_when, makesequence(symb_superieur_strict(p[1], -1), answer,
+                                                     n % 2 ? minus_inf : plus_inf)));
+      return true;
+    }
+    return false;
+  }
+
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
 #endif
@@ -10145,7 +10330,8 @@ namespace giac {
     gen e = integration_syntax(input, contextptr);
     if (!reverse && hi == plus_inf && school_decay(e, x, lo, res, false, contextptr))
       return true;
-    if (integrate_parameter_kernel(e, x, lo, hi, res, contextptr)) {
+    if (integrate_rate_boundary(e, x, lo, hi, res, contextptr) ||
+        integrate_parameter_kernel(e, x, lo, hi, res, contextptr)) {
       if (reverse)
         res = -res;
       return true;
@@ -12188,7 +12374,7 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
       swapgen(lo, hi);
     vecteur points = makevecteur(lo, hi), arguments;
     for (unsigned i = 0; i < terms.size(); ++i) {
-      gen arg = terms[i]._SYMBptr->feuille, a, b;
+      gen arg = integration_syntax(terms[i]._SYMBptr->feuille, contextptr), a, b;
       if (!is_linear_wrt(arg, x, a, b, contextptr))
         return false;
       budget = 3;
@@ -12220,6 +12406,8 @@ gen protect_integrate(const gen & args, GIAC_CONTEXT) {
       vecteur replacements;
       for (unsigned j = 0; j < arguments.size(); ++j) {
         gen value = subst(arguments[j], x, mid, false, contextptr);
+        if (!school_number(value))
+          return false;
         replacements.push_back(is_strictly_positive(value, contextptr) ? arguments[j]
                                                                        : -arguments[j]);
       }

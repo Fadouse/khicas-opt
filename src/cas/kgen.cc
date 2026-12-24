@@ -1,13 +1,15 @@
 // -*- mode:C++ ; compile-command: "g++ -I.. -I../include -DHAVE_CONFIG_H -DIN_GIAC -DGIAC_GENERIC_CONSTANTS -fno-strict-aliasing -g -c gen.cc -Wall" -*-
 #include "giacPCH.h"
 #include "hyper.h"
+#include "cas_exact.h"
+
+static inline bool near_stack(const void * p) {
 #ifdef KMALLOC
-// const size_t stackptr=0xffffffff,stack_mask=0x1ffff;
-const size_t stackptr = 0x78000, stack_mask = 0x7ffff;
+  return cas_stack_alias((size_t)p);
 #else
-// os heap 0x881E0000 to 0x881FFFFF.
-const size_t stackptr = 0x18000, stack_mask = 0x1ffff;
+  return ((size_t)p & 0x1ffff) > 0x18000;
 #endif
+}
 
 /*
  *  Copyright (C) 2001,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
@@ -181,15 +183,6 @@ namespace giac {
   static six_int tab24[ALLOC24];
   static four_int tab16[ALLOC16];
 
-  unsigned freeslotpos(unsigned n) {
-    // SH4A has a 32-bit multiply but no count-trailing-zeros instruction.
-    // Map the isolated low bit to its index with a 32-byte de Bruijn table.
-    static const unsigned char bit[32] = {0,  1,  28, 2,  29, 14, 24, 3,  30, 22, 20,
-                                          15, 25, 17, 4,  8,  31, 27, 13, 23, 21, 19,
-                                          16, 7,  26, 12, 18, 6,  11, 5,  10, 9};
-    return n ? bit[((n & (0u - n)) * 0x077cb531u) >> 27] : 31;
-  }
-
   // All groups before this cursor are full. Freeing an earlier slot moves
   // the cursor back, preserving the original lowest-free-slot policy.
   static unsigned first_free16 = 0, first_free24 = 0;
@@ -200,38 +193,28 @@ namespace giac {
   static unsigned first_free48 = 0;
 #endif
 
-  static int take_free_slot(unsigned * slots, unsigned groups, unsigned & first) {
-    while (first < groups && !slots[first])
-      ++first;
-    if (first == groups)
-      return -1;
-    unsigned pos = freeslotpos(slots[first]);
-    slots[first] &= slots[first] - 1;
-    return int(first * 32 + pos);
-  }
-
   static void * allocfast(size_t size) {
     int pos;
     if (size == 24) {
-      pos = take_free_slot(freeslot24, ALLOC24 / 32, first_free24);
+      pos = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
       if (pos >= 0)
         return tab24 + pos;
     }
     if (size == 16) {
-      pos = take_free_slot(freeslot16, ALLOC16 / 32, first_free16);
+      pos = cas_take_slot(freeslot16, ALLOC16 / 32, &first_free16);
       if (pos >= 0)
         return tab16 + pos;
     }
 #ifdef ALLOC32
     if (size == 32) {
-      pos = take_free_slot(freeslot32, ALLOC32 / 32, first_free32);
+      pos = cas_take_slot(freeslot32, ALLOC32 / 32, &first_free32);
       if (pos >= 0)
         return tab32 + pos;
     }
 #endif
 #ifdef ALLOC48
     if (size == 48) {
-      pos = take_free_slot(freeslot48, ALLOC48 / 32, first_free48);
+      pos = cas_take_slot(freeslot48, ALLOC48 / 32, &first_free48);
       if (pos >= 0)
         return tab48 + pos;
     }
@@ -247,42 +230,42 @@ namespace giac {
   }
 
   static void deletefast(void * obj) {
-    if (((size_t)obj >= (size_t)&tab24[0]) && ((size_t)obj < (size_t)&tab24[ALLOC24])) {
-      int pos = ((size_t)obj - ((size_t)&tab24[0])) / sizeof(six_int);
-      freeslot24[pos / 32] |= (1u << (pos % 32));
-      if (unsigned(pos / 32) < first_free24)
-        first_free24 = unsigned(pos / 32);
+    if ((size_t)obj - (size_t)tab24 < sizeof(tab24)) {
+      unsigned offset = (size_t)obj - (size_t)tab24;
+      cas_release_slot(freeslot24, ALLOC24 / 32, &first_free24, offset, 24);
       return;
     }
-    if (((size_t)obj >= (size_t)&tab16[0]) && ((size_t)obj < (size_t)&tab16[ALLOC16])) {
-      *(unsigned *)obj = 0;
-      int pos = ((size_t)obj - ((size_t)&tab16[0])) / sizeof(four_int);
-      freeslot16[pos / 32] |= (1u << (pos % 32));
-      if (unsigned(pos / 32) < first_free16)
-        first_free16 = unsigned(pos / 32);
+    if ((size_t)obj - (size_t)tab16 < sizeof(tab16)) {
+      unsigned offset = (size_t)obj - (size_t)tab16;
+      if (cas_release_slot(freeslot16, ALLOC16 / 32, &first_free16, offset, 16))
+        *(unsigned *)obj = 0;
       return;
     }
 #ifdef ALLOC48
-    if (((size_t)obj >= (size_t)&tab48[0]) && ((size_t)obj < (size_t)&tab48[ALLOC48])) {
-      *(unsigned *)obj = 0;
-      int pos = ((size_t)obj - ((size_t)&tab48[0])) / sizeof(twelve_int);
-      freeslot48[pos / 32] |= (1u << (pos % 32));
-      if (unsigned(pos / 32) < first_free48)
-        first_free48 = unsigned(pos / 32);
+    if ((size_t)obj - (size_t)tab48 < sizeof(tab48)) {
+      unsigned offset = (size_t)obj - (size_t)tab48;
+      if (cas_release_slot(freeslot48, ALLOC48 / 32, &first_free48, offset, 48))
+        *(unsigned *)obj = 0;
       return;
     }
 #endif
 #ifdef ALLOC32
-    if (((size_t)obj >= (size_t)&tab32[0]) && ((size_t)obj < (size_t)&tab32[ALLOC32])) {
-      int pos = ((size_t)obj - ((size_t)&tab32[0])) / sizeof(eight_int);
-      freeslot32[pos / 32] |= (1u << (pos % 32));
-      if (unsigned(pos / 32) < first_free32)
-        first_free32 = unsigned(pos / 32);
+    if ((size_t)obj - (size_t)tab32 < sizeof(tab32)) {
+      unsigned offset = (size_t)obj - (size_t)tab32;
+      cas_release_slot(freeslot32, ALLOC32 / 32, &first_free32, offset, 32);
       return;
     }
 #endif
     free(obj);
   }
+#if defined(ALLOC48) && defined(FXCG) && defined(KMALLOC)
+  static_assert(sizeof(twelve_int) == 48 && alignof(twelve_int) >= alignof(gen),
+                "uSTL buffer slot ABI");
+  extern "C" {
+#include "cas_buffers.inc"
+  }
+#endif
+
   unsigned hamdist(unsigned val) {
     size_t res = 0;
     if (!val)
@@ -723,12 +706,8 @@ void setstabilityerr(GIAC_CONTEXT) {
     return type > _DOUBLE_ && type != _FUNC && type != _FLOAT_;
   }
   static inline __attribute__((always_inline)) void retain_gen(const gen & g) {
-    if (counted(g.type) && g.__ZINTptr) {
-      volatile ref_count_t & count = g.__ZINTptr->ref_count;
-      ref_count_t old = count;
-      if (old != -1)
-        count = old + 1;
-    }
+    if (counted(g.type) && g.__ZINTptr)
+      cas_retain(&g.__ZINTptr->ref_count);
   }
   static inline __attribute__((always_inline)) void copy_gen(gen & dst, const gen & src) {
     typedef ulonglong gen_bits __attribute__((may_alias));
@@ -739,15 +718,8 @@ void setstabilityerr(GIAC_CONTEXT) {
 
   gen::~gen() {
 #if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
-    if (counted(type) && __ZINTptr) {
-      volatile ref_count_t & count = __ZINTptr->ref_count;
-      ref_count_t old = count;
-      if (old != -1) {
-        count = old - 1;
-        if (old == 1)
-          delete_gen();
-      }
-    }
+    if (counted(type) && __ZINTptr && cas_drop(&__ZINTptr->ref_count))
+      delete_gen();
 #else
   if (type > _DOUBLE_ && type != _FLOAT_
 #if !defined SMARTPTR64 // || defined STATIC_BUILTIN_LEXER_FUNCTIONS
@@ -803,7 +775,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
     val = (int)i;
     //    longlong temp=val;
-    if (val == i && val != 1 << 31) {
+    if (val == i && val != INT_MIN) {
 #ifndef SMARTPTR64
       type = _INT_;
       subtype = 0;
@@ -818,10 +790,9 @@ void setstabilityerr(GIAC_CONTEXT) {
       subtype = 0;
       // convert longlong to mpz_t
       bool signe = (i < 0);
-      if (signe)
-        i = -i;
-      unsigned int i1 = sizeof(long) == 4 ? 0 : i >> 32;
-      unsigned int i2 = (unsigned int)i;
+      ulonglong magnitude = signe ? 0 - ulonglong(i) : ulonglong(i);
+      unsigned int i1 = magnitude >> 32;
+      unsigned int i2 = (unsigned int)magnitude;
       mpz_set_ui(*_ZINTptr, i1);
       mpz_mul_2exp(*_ZINTptr, *_ZINTptr, 32);
       mpz_add_ui(*_ZINTptr, *_ZINTptr, i2);
@@ -839,7 +810,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
     val = (int)i;
     //    longlong temp=val;
-    if (val == i && val != 1 << 31) {
+    if (val == i && val != INT_MIN) {
 #ifndef SMARTPTR64
       type = _INT_;
       subtype = 0;
@@ -894,7 +865,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
     val = (int)i;
     //    longlong temp=val;
-    if (val == i && val != 1 << 31) {
+    if (val == i && val != INT_MIN) {
 #ifndef SMARTPTR64
       type = _INT_;
       subtype = 0;
@@ -930,7 +901,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
     val = i;
     //    longlong temp=val;
-    if (val == i && val != 1 << 31) {
+    if (val == i && val != INT_MIN) {
 #ifndef SMARTPTR64
       type = _INT_;
       subtype = 0;
@@ -987,7 +958,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 #else
   __ZINTptr = new ref_mpz_t(m);
 #endif
-    if ((((size_t)_ZINTptr) & stack_mask) > stackptr)
+    if (near_stack(_ZINTptr))
       ctrl_c = interrupted = true;
     type = _ZINT;
     subtype = 0;
@@ -1008,7 +979,7 @@ void setstabilityerr(GIAC_CONTEXT) {
       __ZINTptr = new ref_mpz_t();
       mpz_set(__ZINTptr->z, m.get_mpz_t());
 #endif
-      if ((((size_t)_ZINTptr) & stack_mask) > stackptr)
+      if (near_stack(_ZINTptr))
         ctrl_c = interrupted = true;
       type = _ZINT;
     }
@@ -1030,46 +1001,70 @@ void setstabilityerr(GIAC_CONTEXT) {
   }
 
 #if defined(SMARTPTR64) || !defined(IMMEDIATE_VECTOR) || !defined(ALLOCSMALL)
-  ref_vecteur * new_ref_vecteur(const vecteur & v) {
+  template <class T> static ref_vecteur * allocate_vector(const T & v) {
 #ifdef ALLOCSMALL
     // Reuse the existing fixed slots. The vector data still belongs to uSTL.
     static_assert(sizeof(ref_vecteur) <= sizeof(six_int) &&
                       alignof(ref_vecteur) <= alignof(six_int),
                   "vector slot ABI");
-    int pos = take_free_slot(freeslot24, ALLOC24 / 32, first_free24);
+    int pos = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
     if (pos >= 0)
       return new (tab24 + pos) ref_vecteur(v);
 #endif
     return new ref_vecteur(v);
   }
+  ref_vecteur * new_ref_vecteur(const vecteur & v) {
+    return allocate_vector(v);
+  }
+#if defined(FXCG) && defined(KMALLOC)
+  ref_vecteur * new_ref_vecteur(unsigned size) {
+    return allocate_vector(size);
+  }
+#endif
 #else
-ref_vecteur * new_ref_vecteur(const vecteur & v) {
-  ref_vecteur * ptr = (ref_vecteur *)allocfast(sizeof(ref_vecteur));
-  ptr->ref_count = 1;
-  *(unsigned *)&ptr->v = 0;
-  *((unsigned *)&ptr->v + 1) = 0;
-  *((unsigned *)&ptr->v + 2) = 0;
-  *((unsigned *)&ptr->v + 3) = 0;
-  *((unsigned *)&ptr->v + 4) = 0;
-  *((unsigned *)&ptr->v + 5) = 0;
-  *((unsigned *)&ptr->v + 6) = 0;
-  ptr->v = v;
-  return ptr;
+  ref_vecteur * new_ref_vecteur(const vecteur & v) {
+    ref_vecteur * ptr = (ref_vecteur *)allocfast(sizeof(ref_vecteur));
+    ptr->ref_count = 1;
+    *(unsigned *)&ptr->v = 0;
+    *((unsigned *)&ptr->v + 1) = 0;
+    *((unsigned *)&ptr->v + 2) = 0;
+    *((unsigned *)&ptr->v + 3) = 0;
+    *((unsigned *)&ptr->v + 4) = 0;
+    *((unsigned *)&ptr->v + 5) = 0;
+    *((unsigned *)&ptr->v + 6) = 0;
+    ptr->v = v;
+    return ptr;
 }
 #endif
 
+#if defined(FXCG) && defined(KMALLOC) && defined(USTL)
+  // uSTL can also represent a borrowed span. Copy that case. For an
+  // owning temporary transfer the allocation and its live gen references
+  // together. The old buffer is now empty, even when it held nested rows.
+  ref_vecteur * take_vector(vecteur & v) {
+    if (v.is_linked())
+      return new_ref_vecteur(v);
+    ref_vecteur * result = new_ref_vecteur(0);
+    result->v.swap(v);
+    return result;
+  }
+  gen::gen(const vecteur & v, short int s) : gen(new_ref_vecteur(v), s) {}
+#else
+ref_vecteur * take_vector(vecteur & v) {
+  return new_ref_vecteur(v);
+}
   gen::gen(const vecteur & v, short int s) {
 #ifdef SMARTPTR64
     *((ulonglong *)this) = ulonglong(new ref_vecteur(v)) << 16;
 #else
   __VECTptr = new_ref_vecteur(v);
 #endif
-    if (v.size() > 1 && ((((size_t)_VECTptr) & stack_mask) > stackptr ||
-                         (((size_t)_VECTptr->begin()) & stack_mask) > stackptr))
+    if (v.size() > 1 && (near_stack(_VECTptr) || near_stack(_VECTptr->begin())))
       ctrl_c = interrupted = true;
     type = _VECT;
     subtype = (signed char)s;
   }
+#endif
 
   gen::gen(ref_vecteur * vptr, short int s) {
 #ifdef SMARTPTR64
@@ -1079,8 +1074,7 @@ ref_vecteur * new_ref_vecteur(const vecteur & v) {
 #endif
     type = _VECT;
     subtype = (signed char)s;
-    if (_VECTptr->size() > 1 && ((((size_t)_VECTptr) & stack_mask) > stackptr ||
-                                 (((size_t)_VECTptr->begin()) & stack_mask) > stackptr))
+    if (_VECTptr->size() > 1 && (near_stack(_VECTptr) || near_stack(_VECTptr->begin())))
       ctrl_c = interrupted = true;
   }
 
@@ -1112,8 +1106,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #endif
     type = _SYMB;
     subtype = 0;
-    if (_SYMBptr->sommet != at_restart && _SYMBptr->sommet != at_purge &&
-        (((size_t)_SYMBptr) & stack_mask) > stackptr)
+    if (_SYMBptr->sommet != at_restart && _SYMBptr->sommet != at_purge && near_stack(_SYMBptr))
       ctrl_c = interrupted = true;
   }
 
@@ -1125,8 +1118,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #endif
     type = _SYMB;
     subtype = 0;
-    if (_SYMBptr->sommet != at_restart && _SYMBptr->sommet != at_purge &&
-        (((size_t)_SYMBptr) & stack_mask) > stackptr)
+    if (_SYMBptr->sommet != at_restart && _SYMBptr->sommet != at_purge && near_stack(_SYMBptr))
       ctrl_c = interrupted = true;
   }
 
@@ -1244,11 +1236,20 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
       __POLYptr = new Tref_tensor<gen>(p);
 #endif
-        if ((((size_t)_POLYptr) & stack_mask) > stackptr)
+        if (near_stack(_POLYptr))
           ctrl_c = interrupted = true;
         type = _POLY;
       }
     }
+  }
+
+  static void delete_fraction(ref_fraction * ptr) {
+#if defined(ALLOCSMALL) && !defined(SMARTPTR64)
+    ptr->~ref_fraction();
+    deletefast(ptr);
+#else
+    delete ptr;
+#endif
   }
 
   gen::gen(const fraction & p) {
@@ -1282,7 +1283,14 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #ifdef SMARTPTR64
       *((ulonglong *)this) = ulonglong(new Tref_fraction<gen>(p)) << 16;
 #else
-    __FRACptr = new Tref_fraction<gen>(p);
+#ifdef ALLOCSMALL
+      static_assert(sizeof(ref_fraction) <= sizeof(six_int) &&
+                        alignof(ref_fraction) <= alignof(six_int),
+                    "fraction slot ABI");
+      __FRACptr = new (allocfast(sizeof(six_int))) ref_fraction(p);
+#else
+      __FRACptr = new ref_fraction(p);
+#endif
 #endif
       type = _FRAC;
     }
@@ -1294,7 +1302,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
   __POLYptr = pptr;
 #endif
-    if ((((size_t)_POLYptr) & stack_mask) > stackptr)
+    if (near_stack(_POLYptr))
       ctrl_c = interrupted = true;
     subtype = 0;
     type = _POLY;
@@ -1326,7 +1334,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
     __ZINTptr = mptr;
 #endif
-      if ((((size_t)_ZINTptr) & stack_mask) > stackptr)
+      if (near_stack(_ZINTptr))
         ctrl_c = interrupted = true;
       type = _ZINT;
     }
@@ -1364,7 +1372,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
     g.__ZINTptr = mptr;
 #endif
-      if ((((size_t)g._ZINTptr) & stack_mask) > stackptr)
+      if (near_stack(g._ZINTptr))
         ctrl_c = interrupted = true;
       g.type = _ZINT;
       g.subtype = 0;
@@ -1392,7 +1400,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
     __ZINTptr = new ref_mpz_t(z.ptr);
 #endif
-      if ((((size_t)_ZINTptr) & stack_mask) > stackptr)
+      if (near_stack(_ZINTptr))
         ctrl_c = interrupted = true;
       type = _ZINT;
     }
@@ -1662,7 +1670,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #else
       __SPOL1ptr = new ref_sparse_poly1(p);
 #endif
-        if ((((size_t)_SPOL1ptr) & stack_mask) > stackptr)
+        if (near_stack(_SPOL1ptr))
           ctrl_c = interrupted = true;
         subtype = 0;
         type = _SPOL1;
@@ -1792,8 +1800,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     delete __POLYptr;
     break;
   case _FRAC:
-    _FRACptr->num = _FRACptr->den = 0;
-    delete __FRACptr;
+    delete_fraction(__FRACptr);
     break;
   case _SPOL1:
     delete __SPOL1ptr;
@@ -1836,7 +1843,11 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
 #if 0 // def COMPILE_FOR_STABILITY // commented (D.Alm) The call to delete_ptr() would sometimes get cancelled if ctrl_c was being set, which could cause the "Stopped by user interruption." exception somehow to be fired twice, with the second time not being caught properly by my exception handling code.
     control_c();
 #endif
+#if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
+    if (ptr_save && type_save != _FLOAT_ && cas_drop(&ptr_save->ref_count)) {
+#else
     if (ptr_save && type_save != _FLOAT_ && ptr_save->ref_count != -1 && !--(ptr_save->ref_count)) {
+#endif
       switch (type_save) {
       case _ZINT:
         delete ptr_save;
@@ -1869,7 +1880,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         delete (ref_polynome *)ptr_save;
         break;
       case _FRAC:
-        delete (ref_fraction *)ptr_save;
+        delete_fraction((ref_fraction *)ptr_save);
         break;
       case _SPOL1:
         delete (ref_sparse_poly1 *)ptr_save;
@@ -2071,7 +2082,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         w.push_back(tmp);
     }
     // is_inevalf=save_is_inevalf;
-    return gen(w, subtype);
+    return gen(take_vector(w), subtype);
   }
 
   bool eval_VECT(const gen & g, gen & evaled, int subtype, int level, const context * contextptr) {
@@ -2406,6 +2417,12 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     if (ctrl_c || interrupted) {
       interrupted = true;
       ctrl_c = false;
+#if defined(FXCG) && defined(GINT_MALLOC)
+      if (cas_limit_hit) {
+        evaled = undef;
+        return true;
+      }
+#endif
       *logptr(contextptr) << "Stopped in in_eval" << endl;
       gensizeerr(gettext("Stopped by user interruption."), evaled);
       return true;
@@ -4616,6 +4633,39 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     return gensizeerr(contextptr);
   }
 
+  // At the boundary of the machine kernel, keep Giac's general fraction
+  // semantics for symbolic, tagged, large or non-canonical components.
+  static gen reduced_ratio(cas_ratio value) {
+    cas_ratio r = cas_reduce(value);
+    if (r.den == 1)
+      return r.num;
+    return fraction(r.num, r.den);
+  }
+
+  static bool plain_ratio(const fraction & f, cas_ratio & r) {
+    if (f.num.type != _INT_ || f.den.type != _INT_ || f.num.subtype || f.den.subtype)
+      return false;
+    r.num = f.num.val;
+    r.den = f.den.val;
+    return true;
+  }
+
+  static gen combine_fractions(const fraction & a, const fraction & b, cas_operation op) {
+    cas_ratio left, right, result;
+    if (plain_ratio(a, left) && plain_ratio(b, right) && cas_combine(left, right, op, &result))
+      return reduced_ratio(result);
+    switch (op) {
+    case CAS_ADD:
+      return a + b;
+    case CAS_SUB:
+      return a - b;
+    case CAS_MUL:
+      return a * b;
+    default:
+      return a / b;
+    }
+  }
+
   gen operator_plus(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     static bool warnextend = true;
     // if (!( (++control_c_counter) & control_c_counter_mask))
@@ -4715,7 +4765,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _POLY__POLY:
       return addpoly(a, b);
     case _FRAC__FRAC:
-      return (*a._FRACptr) + (*b._FRACptr);
+      return combine_fractions(*a._FRACptr, *b._FRACptr, CAS_ADD);
     case _INT___FRAC:
     case _ZINT__FRAC:
       return a + (*b._FRACptr);
@@ -5078,7 +5128,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         iterateur it = res.begin(), itend = res.end();
         for (; it != itend; ++it)
           *it = *it + b;
-        return gen(res, a.subtype);
+        return gen(take_vector(res), a.subtype);
       }
       if (a.subtype == _PNT__VECT) {
         res.front() = res.front() + b;
@@ -5090,9 +5140,9 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
           for (int i = 0; i < s; i++) {
             vecteur v = *res[i]._VECTptr;
             v[i] += b;
-            res[i] = gen(v, res[i].subtype);
+            res[i] = gen(take_vector(v), res[i].subtype);
           }
-          return gen(res, _MATRIX__VECT);
+          return gen(take_vector(res), _MATRIX__VECT);
         }
       }
       // polynomial+cst
@@ -5489,7 +5539,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _POLY__POLY:
       return subpoly(a, b);
     case _FRAC__FRAC:
-      return (*a._FRACptr) - (*b._FRACptr);
+      return combine_fractions(*a._FRACptr, *b._FRACptr, CAS_SUB);
     case _SPOL1__SPOL1:
       return spsub(*a._SPOL1ptr, *b._SPOL1ptr, contextptr);
     case _EXT__EXT:
@@ -6175,6 +6225,30 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
                (*bptr) * (*(aptr + 1)) + *(bptr + 1) * (*aptr));
   }
 
+  static gen repeat_string(const gen & value, int n, GIAC_CONTEXT) {
+    if (value.subtype == -1 || value._STRNGptr->empty())
+      return value;
+    if (n <= 0)
+      return string2gen("", false);
+    unsigned size = value._STRNGptr->size();
+    if (!cas_repeat_fits(size, n, 65535))
+      return gendimerr(contextptr);
+#if defined(FXCG) && defined(GINT_MALLOC)
+    // Both the builder and the final string can round their capacities up
+    // to the next power of two. Include both terminators in the budget.
+    if (!cas_require_room(4 * (size * n + 1)))
+      return undef;
+#endif
+    string result;
+    result.reserve(size * n);
+    for (int i = 0; i < n; ++i) {
+      if (ctrl_c || interrupted)
+        return undef;
+      result += *value._STRNGptr;
+    }
+    return string2gen(result, false);
+  }
+
   static gen operator_times(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     static bool warnpy = true;
     // COUT << a << "*" << b << '\n';
@@ -6268,25 +6342,17 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _CPLX__CPLX:
       return adjust_complex_display(mult_cplx(a, b, contextptr), a, b);
 #if 1 //ndef GIAC_GGB
-    case _INT___STRNG: {
-      if (b.subtype == -1)
-        return b;
-      string res;
-      for (int i = 0; i < a.val; ++i)
-        res += *b._STRNGptr;
-      return string2gen(res, false);
-    }
-    case _STRNG__INT_: {
-      if (a.subtype == -1)
-        return a;
-      string res;
-      for (int i = 0; i < b.val; ++i)
-        res += *a._STRNGptr;
-      return string2gen(res, false);
-    }
+    case _INT___STRNG:
+      return repeat_string(b, a.val, contextptr);
+    case _STRNG__INT_:
+      return repeat_string(a, b.val, contextptr);
 #endif
     case _VECT__INT_:
       if (b.val >= 0 && python_compat(contextptr) == 2) {
+        if (a._VECTptr->empty())
+          return a;
+        if (!cas_repeat_fits(a._VECTptr->size(), b.val, LIST_SIZE_LIMIT))
+          return gendimerr(contextptr);
         vecteur res;
         res.reserve(a._VECTptr->size() * b.val);
         const_iterateur it, itend = a._VECTptr->end();
@@ -6295,7 +6361,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
           for (it = a._VECTptr->begin(); it != itend; ++it)
             res.push_back(*it);
         }
-        return gen(res, a.subtype);
+        return gen(take_vector(res), a.subtype);
       }
     case _VECT__ZINT:
     case _VECT__DOUBLE_:
@@ -6476,7 +6542,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _FRAC__FRAC:
       if (a._FRACptr->num.type == _EXT && b._FRACptr->num.type == _EXT)
         return ((*a._FRACptr) * (*b._FRACptr)).normal();
-      return (*a._FRACptr) * (*b._FRACptr);
+      return combine_fractions(*a._FRACptr, *b._FRACptr, CAS_MUL);
     case _SPOL1__SPOL1:
       return spmul(*a._SPOL1ptr, *b._SPOL1ptr, contextptr);
     case _EXT__EXT:
@@ -8000,6 +8066,12 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
       return a * inv(b, contextptr);
     switch ((a.type << _DECALAGE) | b.type) {
     case _INT___INT_:
+      if (b.val && !a.subtype && !b.subtype) {
+        if (a.val == INT_MIN || b.val == INT_MIN)
+          return rdiv(gen(longlong(a.val)), gen(longlong(b.val)), contextptr);
+        return reduced_ratio({a.val, b.val});
+      }
+      // Zero denominators and tagged integers keep the general behavior.
     case _ZINT__INT_:
     case _ZINT__ZINT:
       if (is_exactly_zero(b)) {
@@ -8130,7 +8202,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         return (a._FRACptr->num * (b._FRACptr->den / d)) /
                ((a._FRACptr->den / d) * b._FRACptr->num);
       }
-      return (*a._FRACptr) / (*b._FRACptr);
+      return combine_fractions(*a._FRACptr, *b._FRACptr, CAS_DIV);
     case _SPOL1__SPOL1:
       return spdiv(*a._SPOL1ptr, *b._SPOL1ptr, contextptr);
     case _POLY__DOUBLE_:
@@ -9433,7 +9505,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     if (i < 0)
       i += _VECTptr->size();
     if (unsigned(i) >= _VECTptr->size()) {
-      if (array_start(contextptr)) //(xcas_mode(contextptr)!=0 || abs_calc_mode(contextptr)==38)
+      if (array_start(contextptr) && i < INT_MAX)
         ++i;
       return gendimerr(gettext("Index outside range : ") + print_INT_(i) + ", vector size is " +
                        print_INT_(int(_VECTptr->size()))
@@ -9455,6 +9527,8 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
       return *this;
     if (i.type == _DOUBLE_) {
       double id = i._DOUBLE_val;
+      if (!(id >= INT_MIN && id <= INT_MAX))
+        return gendimerr(contextptr);
       if (int(id) == id)
         return (*this)[int(id)];
     }
@@ -9495,7 +9569,10 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     if (i.type == _DOUBLE_)
       return (*this)[(int)i._DOUBLE_val];
     if (i.type == _REAL) {
-      double id = i.evalf_double(1, contextptr)._DOUBLE_val;
+      gen value = i.evalf_double(1, contextptr);
+      if (value.type != _DOUBLE_ || !(value._DOUBLE_val >= INT_MIN && value._DOUBLE_val <= INT_MAX))
+        return gendimerr(contextptr);
+      double id = value._DOUBLE_val;
       if (int(id) == id)
         return (*this)[int(id)];
     }
@@ -9519,55 +9596,33 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
           }
         }
         gen i2 = _floor(iback, contextptr);
-        if (is_integral(i1) && is_integral(i2)) {
-          int debut = i1.val, fin = i2.val + (ideuxpoints ? (step < 0 ? 1 : -1) : 0);
-          int S = 1;
-          if (type == _STRNG)
-            S = int(_STRNGptr->size());
-          if (type == _VECT)
-            S = int(_VECTptr->size());
-          if (debut >= S)
-            return (type == _STRNG) ? string2gen("", false) : gen(vecteur(0), subtype);
-          if (debut < 0)
-            debut += S;
-          if (fin < 0)
-            fin += S;
-          fin = giacmin(fin, S - 1);
-          debut = giacmin(debut, S - 1);
-          if (debut < 0 || step * double(fin - debut) < 0)
-            return (type == _STRNG) ? string2gen("", false)
-                                    : gen(vecteur(0), subtype); // swap(debut,fin);
-          if (step == 1) {
-            if (type == _STRNG)
-              return string2gen('"' + _STRNGptr->substr(debut, fin - debut + 1) + '"');
-            if (type == _VECT)
-              return gen(vecteur(_VECTptr->begin() + debut, _VECTptr->begin() + fin + 1), subtype);
-          }
+        if ((type == _STRNG || type == _VECT) && is_integral(i1) && is_integral(i2)) {
+          if (i1.type != _INT_ || i2.type != _INT_)
+            return gendimerr(contextptr);
+          int length = type == _STRNG ? int(_STRNGptr->size()) : int(_VECTptr->size());
+          cas_slice slice;
+          if (!cas_slice_init(&slice, length, i1.val, i2.val, step, ideuxpoints))
+            return type == _STRNG ? string2gen("", false) : gen(new_ref_vecteur(0), subtype);
+          unsigned count = 1 + slice.span / cas_magnitude(step);
           if (type == _STRNG) {
             const string & s = *_STRNGptr;
-            string res;
-            if (step < 0) {
-              for (; debut >= fin; debut += step)
-                res += s[debut];
-            } else {
-              for (; debut <= fin; debut += step)
-                res += s[debut];
-            }
-            return string2gen(res, false);
+            if (step == 1)
+              return string2gen(s.substr(slice.pos, count), false);
+            string text;
+            text.reserve(count);
+            do {
+              text += s[slice.pos];
+            } while (cas_slice_next(&slice));
+            return string2gen(text, false);
           }
-          if (type == _VECT) {
-            const vecteur & v = *_VECTptr;
-            vecteur res;
-            res.reserve(absint(fin - debut) / step + 1);
-            if (step < 0) {
-              for (; debut >= fin; debut += step)
-                res.push_back(v[debut]);
-            } else {
-              for (; debut <= fin; debut += step)
-                res.push_back(v[debut]);
-            }
-            return gen(res, subtype);
-          }
+          const vecteur & v = *_VECTptr;
+          gen result(new_ref_vecteur(0), subtype);
+          vecteur & out = *result._VECTptr;
+          out.reserve(count);
+          do {
+            out.push_back(v[slice.pos]);
+          } while (cas_slice_next(&slice));
+          return result;
         }
       }
     }
@@ -9604,33 +9659,21 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
                                   << endl;
             }
           }
-          if (i1.type == _INT_ && iback.type == _INT_) {
-            int debut = i1.val, fin = iback.val + (itdeuxpoints ? (step < 0 ? 1 : -1) : 0);
-            if (res.type == _VECT) {
-              int S = int(res._VECTptr->size());
-              if (debut < 0)
-                debut += S;
-              if (fin < 0)
-                fin += S;
-              fin = giacmin(fin, S - 1);
-              debut = giacmin(debut, S - 1);
-              if (debut < 0 || step * double(fin - debut) < 0)
-                return gendimerr(contextptr);
-              iterateur jt = res._VECTptr->begin() + debut, jtend = _VECTptr->begin() + fin;
-              gen fin_it(vecteur(it + 1, itend), _SEQ__VECT);
-              vecteur v;
-              v.reserve(absint(jtend - jt) / step + 1);
-              if (step < 0) {
-                for (; jt >= jtend; jt += step)
-                  v.push_back((*jt)[fin_it]);
-              } else {
-                for (; jt <= jtend; jt += step)
-                  v.push_back((*jt)[fin_it]);
-              }
-              if (res.subtype == _MATRIX__VECT && !ckmatrix(v))
-                return v;
-              return gen(v, res.subtype);
-            }
+          if (i1.type == _INT_ && iback.type == _INT_ && res.type == _VECT) {
+            const vecteur & rows = *res._VECTptr;
+            cas_slice slice;
+            if (!cas_slice_init(&slice, int(rows.size()), i1.val, iback.val, step, itdeuxpoints))
+              return gendimerr(contextptr);
+            gen rest(vecteur(it + 1, itend), _SEQ__VECT);
+            gen result(new_ref_vecteur(0), res.subtype);
+            vecteur & out = *result._VECTptr;
+            out.reserve(1 + slice.span / cas_magnitude(step));
+            do {
+              out.push_back(rows[slice.pos][rest]);
+            } while (cas_slice_next(&slice));
+            if (result.subtype == _MATRIX__VECT && !ckmatrix(out))
+              result.subtype = 0;
+            return result;
           }
         }
         res = res[*it];
@@ -9850,7 +9893,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
       iterateur it = w.begin(), itend = w.end();
       for (; it != itend; ++it)
         *it = (*it)(i, contextptr);
-      return gen(w, subtype);
+      return gen(take_vector(w), subtype);
     } else {
       if (has_inf_or_undef(i))
         return undef;
@@ -12223,6 +12266,42 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 
   int giac_yyparse(void * scanner);
 
+#if defined(FXCG) && defined(KMALLOC)
+  // Check parser output before rlvarx, flattening or evaluation can recurse.
+  // Walk one path at a time. A wide matrix uses the same space as a 1x1 one.
+  // Only the single-threaded reader uses this scratch space, with no callbacks.
+  static bool input_depth_ok(const gen & root) {
+    struct frame {
+      const gen * node;
+      unsigned next;
+    };
+    static frame path[CAS_MAX_DEPTH];
+    const gen * node = &root;
+    unsigned depth = 0;
+    for (;;) {
+      if (node->type == _SYMB || (node->type == _VECT && !node->_VECTptr->empty())) {
+        if (!cas_push_frame(&depth))
+          return false;
+        frame & f = path[depth - 1];
+        f.node = node;
+        f.next = 1;
+        node = node->type == _SYMB ? &node->_SYMBptr->feuille : &node->_VECTptr->front();
+        continue;
+      }
+      while (depth) {
+        frame & f = path[depth - 1];
+        if (f.node->type == _VECT && f.next < f.node->_VECTptr->size()) {
+          node = &(*f.node->_VECTptr)[f.next++];
+          break;
+        }
+        --depth;
+      }
+      if (!depth)
+        return true;
+    }
+  }
+#endif
+
   static int try_parse(const string & s_orig, GIAC_CONTEXT) {
     string s = s_orig;
     if (1 || abs_calc_mode(contextptr) != 38) {
@@ -12305,6 +12384,10 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
         i_sqrt_minus1(0, contextptr);
       res = giac_yyparse(scanner);
       delete_lexer_string(state, scanner);
+#if defined(FXCG) && defined(KMALLOC)
+      if (res == 2 || (!res && !input_depth_ok(parsed_gen(contextptr))))
+        return 2;
+#endif
       // if xcas_mode(contextptr)<=0 scan for i:=something, if not present replace i by sqrt(-1)
       if (xcas_mode(contextptr) == 0 && try_parse_i(contextptr)) {
         const gen & p = parsed_gen(contextptr);
@@ -12360,6 +12443,10 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
               }
               res = giac_yyparse(scanner2);
               delete_lexer_string(state2, scanner2);
+#if defined(FXCG) && defined(KMALLOC)
+              if (!res && !input_depth_ok(parsed_gen(contextptr)))
+                return 2;
+#endif
             }
           }
         }
@@ -12432,24 +12519,37 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
     return (symbolic(g._SYMBptr->sommet, aplatir_fois_plus(f)));
   }
 
-  static gen aplatir_plus_only(const gen & g) {
+  // Copy only the path to a sum that actually needs flattening. A parser
+  // tree with no such sums needs no second set of vectors or symbolic nodes.
+  static bool flatten_sums(const gen & g, gen & out) {
     if (g.type == _VECT) {
       const vecteur & v = *g._VECTptr;
-      vecteur w(v);
-      const_iterateur it = v.begin(), itend = v.end();
-      iterateur jt = w.begin();
-      for (; it != itend; ++jt, ++it)
-        *jt = aplatir_plus_only(*it);
-      return gen(w, g.subtype);
+      bool changed = false;
+      for (unsigned i = 0; i < v.size(); ++i) {
+        if (v[i].type != _VECT && v[i].type != _SYMB)
+          continue;
+        gen item;
+        if (flatten_sums(v[i], item)) {
+          if (!changed)
+            out = gen(v, g.subtype);
+          (*out._VECTptr)[i] = item;
+          changed = true;
+        }
+      }
+      return changed;
     }
     if (g.type != _SYMB)
-      return g;
+      return false;
     // Quick check for embedded + at the left coming from parser
     if (g.is_symb_of_sommet(at_plus) && g._SYMBptr->feuille.type == _VECT) {
       const_iterateur it = g._SYMBptr->feuille._VECTptr->begin(),
                       itend = g._SYMBptr->feuille._VECTptr->end();
-      if (it == itend)
-        return 0;
+      if (it == itend) {
+        out = 0;
+        return true;
+      }
+      if (!it->is_symb_of_sommet(at_plus) || it->_SYMBptr->feuille.type != _VECT)
+        return false;
       vecteur v;
       v.reserve(itend - it + 1);
       register const gen * f;
@@ -12467,10 +12567,14 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
         it = f->_VECTptr->begin();
       }
       reverse(v.begin(), v.end());
-      return gen((symb_plus(v))).change_subtype(g.subtype);
+      out = gen(symb_plus(v)).change_subtype(g.subtype);
+      return true;
     }
-    return gen((symbolic(g._SYMBptr->sommet, aplatir_plus_only(g._SYMBptr->feuille))))
-        .change_subtype(g.subtype);
+    gen leaf;
+    if (!flatten_sums(g._SYMBptr->feuille, leaf))
+      return false;
+    out = gen(symbolic(g._SYMBptr->sommet, leaf)).change_subtype(g.subtype);
+    return true;
   }
 
   static int protected_giac_yyparse(const string & chaine, gen & parse_result, GIAC_CONTEXT) {
@@ -12486,10 +12590,8 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
     }
     gen g = parsed_gen(contextptr);
     if (g.type <= _FLOAT_) {
-      parse_result = aplatir_plus_only(g);
-      // parse_result=aplatir_fois_plus(g);
-      if (g.type == _SYMB && parse_result.type == _SYMB)
-        parse_result.subtype = g.subtype;
+      if (!flatten_sums(g, parse_result))
+        parse_result = g;
       return res;
     }
     parsed_gen(0, contextptr);
@@ -13968,7 +14070,7 @@ istream & operator>>(istream & is, gen & a) {
   mpf_set(_REALptr->inf, g.inf);
 #endif
 #ifdef KHICAS
-    if ((size_t)_REALptr > stackptr)
+    if (near_stack(_REALptr))
       ctrl_c = interrupted = true;
 #endif
   }
@@ -13980,7 +14082,7 @@ istream & operator>>(istream & is, gen & a) {
   __REALptr = (ref_real_object *)new ref_real_interval;
 #endif
 #ifdef KHICAS
-    if ((size_t)_REALptr > stackptr)
+    if (near_stack(_REALptr))
       ctrl_c = interrupted = true;
 #endif
     type = _REAL;

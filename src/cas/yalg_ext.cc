@@ -1968,7 +1968,16 @@ static void rootof_unlock() {}
     }
     vecteur a;
     // should be replaced by a call that gives info if a boundaries are strict
-    if (!find_range(v0, a, contextptr))
+    // A sampled extremum of a composite phase cannot certify its sign.
+    // For a real atom these enclosing ranges hold for every argument.
+    // Sturm can exclude a root on the enclosure or leave the sign unknown.
+    if (!complex_mode(contextptr) && !complex_variables(contextptr) && !has_i(v0) &&
+        (v0.is_symb_of_sommet(at_sin) || v0.is_symb_of_sommet(at_cos)))
+      a = vecteur(1, gen(makevecteur(minus_one, plus_one), _LINE__VECT));
+    else if (!complex_mode(contextptr) && !complex_variables(contextptr) && !has_i(v0) &&
+             v0.is_symb_of_sommet(at_exp))
+      a = vecteur(1, gen(makevecteur(zero, plus_inf), _LINE__VECT));
+    else if (!find_range(v0, a, contextptr))
       return -2;
     if (a.empty())
       a = vecteur(1, gen(makevecteur(minus_inf, plus_inf), _LINE__VECT));

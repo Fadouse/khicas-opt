@@ -1,5 +1,6 @@
 // -*- mode:C++ ; compile-command: "g++ -I. -I.. -I../include -g -c vecteur.cc -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC" -*-
 #include "giacPCH.h"
+#include "cas_bounds.h"
 #include "determinant_small.h"
 #include "hyper.h"
 /*
@@ -374,111 +375,59 @@ inline int smod(int a, int b, int c, int m) {
     return v;
   }
 
+  // Build the result buffer once. Each argument is retained by the final vector.
   gen makesequence(const gen & a) {
-    return gen(vecteur(1, a), _SEQ__VECT);
+    return gen(makenewvecteur(a), _SEQ__VECT);
   }
 
   gen makesequence(int a) {
-    return gen(vecteur(1, a), _SEQ__VECT);
+    return gen(makenewvecteur(a), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b) {
-    vecteur v(2);
-    v[0] = a;
-    v[1] = b;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b), _SEQ__VECT);
   }
 
   gen makesequence(int a, int b) {
-    vecteur v(2);
-    v[0] = a;
-    v[1] = b;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c) {
-    vecteur v(3);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d) {
-    vecteur v(4);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d, const gen & e) {
-    vecteur v(5);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    v[4] = e;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d, e), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d, const gen & e,
                    const gen & f) {
-    vecteur v(6);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    v[4] = e;
-    v[5] = f;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d, e, f), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d, const gen & e,
                    const gen & f, const gen & g) {
-    vecteur v(7);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    v[4] = e;
-    v[5] = f;
-    v[6] = g;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d, e, f, g), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d, const gen & e,
                    const gen & f, const gen & g, const gen & h) {
-    vecteur v(8);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    v[4] = e;
-    v[5] = f;
-    v[6] = g;
-    v[7] = h;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d, e, f, g, h), _SEQ__VECT);
   }
 
   gen makesequence(const gen & a, const gen & b, const gen & c, const gen & d, const gen & e,
                    const gen & f, const gen & g, const gen & h, const gen & i) {
-    vecteur v(9);
-    v[0] = a;
-    v[1] = b;
-    v[2] = c;
-    v[3] = d;
-    v[4] = e;
-    v[5] = f;
-    v[6] = g;
-    v[7] = h;
-    v[8] = i;
-    return gen(v, _SEQ__VECT);
+    return gen(makenewvecteur(a, b, c, d, e, f, g, h, i), _SEQ__VECT);
   }
 
   ref_vecteur * makenewvecteur(const gen & a) {
-    return new_ref_vecteur(vecteur(1, a));
+    ref_vecteur * vptr = new_ref_vecteur(0);
+    vptr->v.push_back(a);
+    return vptr;
   }
 
   ref_vecteur * makenewvecteur(const gen & a, const gen & b) {
@@ -3527,7 +3476,7 @@ inline int smod(int a, int b, int c, int m) {
       mtran(row, res);
     } else
       return symb_tran(a);
-    return gen(res, _MATRIX__VECT);
+    return gen(take_vector(res), _MATRIX__VECT);
   }
   static const char _tran_s[] = "tran";
   static define_unary_function_eval(__tran, &_tran, _tran_s);
@@ -11325,9 +11274,8 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     }
     res.clear();
     res.reserve(n);
-    vecteur v;
     for (int i = 0; i < n; ++i) {
-      res.push_back(new ref_vecteur(n));
+      res.push_back(new_ref_vecteur(n));
       (*res[i]._VECTptr)[i] = 1;
     }
   }
@@ -11345,7 +11293,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     if (e.type == _INT_)
       midn(e.val, res);
     else {
-      if (e.type == _DOUBLE_)
+      if (e.type == _DOUBLE_ && e._DOUBLE_val >= 1 && e._DOUBLE_val <= LIST_SIZE_LIMIT)
         midn(int(e._DOUBLE_val), res);
       else {
         if ((e.type == _VECT) && is_squarematrix(*e._VECTptr))
@@ -11354,7 +11302,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           return gensizeerr(contextptr);
       }
     }
-    return gen(res, _MATRIX__VECT);
+    return gen(take_vector(res), _MATRIX__VECT);
   }
   static const char _idn_s[] = "idn";
   static define_unary_function_eval(__idn, &_idn, _idn_s);

@@ -2,6 +2,7 @@
 // Reject unproved cases and fall through to Giac, including approximate data,
 // complex parameters, non-linear substitutions and possible interior poles.
 #include "giacPCH.h"
+#include "cas_bounds.h"
 #include "hyper.h"
 
 namespace giac {
@@ -665,6 +666,7 @@ namespace giac {
 #include "school_exp.inc"
 #include "school_sums.inc"
 #include "school_reduction.inc"
+#include "school_sparse.inc"
 
     bool school_mode(const vecteur & v, GIAC_CONTEXT) {
       return (v.size() == 2 || v.size() == 4) && v[1].type == _IDNT && angle_radian(contextptr) &&
@@ -751,7 +753,7 @@ namespace giac {
       r.reserve(v.size());
       for (unsigned i = 0; i < v.size(); ++i)
         r.push_back(integral_name(v[i], from, to));
-      return gen(r, g.subtype);
+      return gen(take_vector(r), g.subtype);
     }
     return g;
   }
@@ -827,7 +829,7 @@ namespace giac {
   namespace {
     struct lesson_shape {
       unsigned nodes;
-      bool circular, hyperbolic, exp, power, other, parameter;
+      bool circular, hyperbolic, exp, power, other, parameter, floor;
 
       bool read(const gen & g, const gen & x, unsigned depth = 0) {
         if (depth > 22 || ctrl_c || interrupted)
@@ -861,6 +863,8 @@ namespace giac {
             hyperbolic = true;
           else if (op == at_exp)
             exp = true;
+          else if (op == at_floor)
+            floor = true;
         }
         return read(g._SYMBptr->feuille, x, depth + 1);
       }
@@ -876,6 +880,9 @@ namespace giac {
         school_decay(s.g, s.x, s.lo(), out, steps, contextptr))
       return true;
     bool matched =
+        (form.floor && floor_area(s, contextptr)) ||
+        (form.parameter && form.exp && linear_exponential(s, contextptr)) ||
+        (form.power && !form.other && unit_moment(s, contextptr)) ||
         (form.hyperbolic && hyper_lesson(s, contextptr)) ||
         (!form.other &&
          (power_lesson(s, contextptr) || (form.parameter && parameter_term(s, contextptr)))) ||
@@ -885,7 +892,9 @@ namespace giac {
         (form.exp && (exponential_sum(s, contextptr) || exponential_wave(s, contextptr))) ||
         sum_lesson(s, contextptr) || (form.power && quadratic_reduction(s, contextptr)) ||
         (form.parameter && periodic_parts(s, contextptr)) ||
-        (form.power && affine_inverse_square(s, contextptr));
+        (form.power && affine_inverse_square(s, contextptr)) ||
+        (form.power && !s.definite && sparse_powers(s, contextptr)) ||
+        (form.circular && wave_sum(s, contextptr));
     if (!matched) {
       // The circular rule certifies the denominator on the whole interval
       // before using endpoints. Preserve the general limit path near poles.
@@ -1130,7 +1139,7 @@ namespace giac {
           for (unsigned j = 0; j < rows.size(); ++j)
             rows[j]._VECTptr->push_back((*component._VECTptr)[j]);
         }
-        return gen(rows, _LIST__VECT);
+        return gen(take_vector(rows), _LIST__VECT);
       }
       gen result;
       if (exact_lesson(v, result, true, contextptr))

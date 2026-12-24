@@ -1,0 +1,64 @@
+# Cas50 计算内核的形式化验证
+
+在仓库根目录运行以下命令。主机需要 Python 3.12、CBMC 和 Z3，证明脚本只调用命令行工具。验证过程中不访问计算器。
+
+```sh
+python3.12 -B tests/formal/verify.py --out .build/proofs.json
+```
+
+[验证入口](verify.py) 为每个函数单独运行 CBMC，采用 32 位大端 ILP32 模型。它检查断言、数组下标、指针、有符号溢出、除数和位移量，开启循环展开断言。求解失败、超时、未知、缺少预期断言或出现反例都会让命令失败。可用 `--jobs 1` 降低主机峰值内存。JSON 中记录工具版本、输入文件摘要、检查编号、代数引理和反向测试结果。不同版本的 CBMC 可能产生不同数量的检查。
+
+## 直接检查的代码
+
+| 代码与验证入口 | 覆盖的性质及前提 |
+| --- | --- |
+| [固定槽](../../src/cas/cas_bounds.h) · [pool.c](pool.c) | 任意空闲位图与合法起始游标。最多 64 个 32 位字。分配选最低空位，耗尽时保持可恢复。释放仅改变对应位，拒绝槽内偏移、越界偏移和重复释放。16、24、48 字节池在当前固件中启用，另测 32 字节配置。 |
+| [小缓冲区](../../src/cas/cas_buffers.inc) · [cache.c](cache.c) | 池满或大请求交回堆。在槽内扩容保持地址，迁移成功复制全部 48 字节再归还。模拟分配失败时旧槽及内容保持不变。前提是传入空指针或仍由调用者持有的有效分配。 |
+| [边界与引用计数](bounds.c) | 检查静态对象的负计数、最后一次释放、持有子引用再释放父对象的计数不变量。还检查栈地址区间、资源阈值、深度计数、查找区间、令牌转换、切片起点及每一步、字符串容量、点积范围与求导预算。 |
+| [小分数](../../src/cas/cas_exact.h) · [exact.c](exact.c) | 两个分子绝对值及正分母均不超过 32767 时，四则运算的交叉乘积和加减不溢出。排除零除数。对任意允许的 32 位输入检查欧几里得单步、符号归一和整除步骤。另对分子和非零分母在 −31 至 31 的输入完整展开约分循环并检查比例与互素性。 |
+| [复制与移动](../../src/runtime/memory.c) · [buffers.c](buffers.c) | 对 24 字节缓冲区内所有合法长度、对齐和偏移检查返回指针、任意观察字节及重叠移动。更长区间另有方向和未读字节的整数引理，以及主机逐字节对照。 |
+| [字形像素](../../src/ui/mathpixels.h) · [pixels.c](pixels.c) | 检查全部 256 种压缩字节的大端像素顺序，验证把覆盖率乘 5 提到两次插值之前的等价性，最终调色板下标介于 0 和 15。 |
+
+观察位或观察字节由求解器自由选取。对每一个这样的选择均成立的结论覆盖整个相应数组。分配与释放的单步证明以之前所有组已满为不变量。它不检查陈旧指针指向已被再次分配的同一槽等所有权错误。
+
+## 数学论证如何连接实现
+
+[identities.py](identities.py) 逐条向 Z3 发送整数或实数公式，先确认假设可满足，再询问假设成立而结论不成立的模型。必须依次得到 `sat`、`unsat` 才接受。程序用代数恒等式验证局部推理，下面的归纳说明这些步骤如何组合。
+
+1. 有理数表达式的叶子表示为整数除以 1。若两个子表达式分别表示为 a/b 和 c/d，且分母为正，四条运算引理给出父节点的值，除法还要求 c 非零。小分数路径会拒绝超出范围的输入。一般 Giac 算术和大整数回退需单独测试。
+2. 欧几里得一步从 (x,y) 变为 (y,x−qy)。正除数在前后两对数上分别有整数见证，两个方向的见证由 `euclid_forward` 和 `euclid_backward` 给出。第二个数严格下降且非负，因此必然到达 (g,0)。此时 g 为最大正公因数，分子分母同时除以 g 保值。若还有公因数 d>1，则 gd 是更大的公因数，矛盾。机器路径在进入这个过程前已将 INT_MIN 提升为大整数。
+3. 矩阵点积的第 k 个部分和绝对值不超过 kAB，其中 A、B 是输入元素的绝对值上界。由零初值和 `dot_step` 得到每一个前缀均在范围内。幂差商的有限展开、乘积求导、商法则和变指数求导分别检查对应的代数步骤。
+4. 取整积分把实数写成 n+f，其中 n 为下取整，0≤f<1。分别检查单段斜率与跨整数点的连续性。对分块余数还检查跨块衔接。换元、指数极点和三角公式均在各自前提下验证。已知函数的导数、极限、三角加法公式和特殊积分的解析结论属于数学前提。
+
+验证脚本在临时目录中引入错误，例如漏清空闲位、错误移动游标、改变负号、提前归还迁移失败的槽。若相应断言无法发现错误，验证失败。源码不会被改动。
+
+## 边界与复验
+
+CBMC 直接读取上表中的生产辅助函数。Z3 验证的是数学模型。两者都没有证明整个 Giac 的模式选择、语法树等价、任意程序的终止性、浮点库精度、分配器实现或实体设备行为。低内存和深度保护属于在现有检查点执行的防护，不能保证所有资源耗尽路径都能恢复。
+
+```sh
+python3.12 -B tools/build.py --vm optimized
+python3.12 -B tools/check-resources.py --report .build/resources.json
+python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv
+python3.12 -B tests/sh4/history_math.py .build/corpus.csv --out .build/history.csv
+python3.12 -B tests/sh4/tests.py
+python3.12 -B tests/sh4/display.py --out .build/screens
+```
+
+历史答案核对需要 mpmath。逐题结果区分文字一致、整理系数与顺序后同形、定积分数值采样、原函数数值求导。后两种使用 55 位十进制工作精度，跳过不在可计算域的点，每题至少取得三个有限样本。采样不证明全域等价或收敛性。48 道挑战题在历史批次中检查返回和恢复，数学对照以独立的专项检查为准。
+
+与基线比较时，基线固件和驱动必须对应。若旧构建没有 `@profile`，可在旧构建目录中用当前版测试驱动重新链接两个 VM 文件。以下命令保留旧 ELF、G3A 和 AC2。环境中需有对应的交叉工具。
+
+```sh
+VM_DIR="$PWD/tests/sh4"
+export PATH="$PWD/toolchain/macos/bin:$PATH"
+gmake -C "$BASE_BUILD" -f Makefile -f "$VM_DIR/Makefile" VM_DIR="$VM_DIR" \
+  CASIOLOCAL="$PWD/toolchain/macos/sh3eb-elf" -o khicasen.elf \
+  vm-khicas50.bin vm-khicas50.os.bin
+python3.12 -B tests/sh4/assurance.py --baseline "$BASE_BUILD" --corpus .build/corpus.csv
+python3.12 -B tests/sh4/compare.py --baseline "$BASE_BUILD" --repetitions 5 --csv .build/general.csv
+python3.12 -B tests/sh4/compare_integrals.py --baseline "$BASE_BUILD" --steps --csv .build/integrals.csv
+python3.12 -B tests/sh4/compare_views.py --baseline "$BASE_BUILD" --out .build/preview.csv
+```
+
+求值计时来自 SH4 虚拟时钟。分配次数只统计通用堆，固定池复用不计作堆分配。栈水位通过对预填充字的读取测得，覆盖解析、求值和打印。它反映本次执行触及的位置，无法给出所有执行的栈上界。

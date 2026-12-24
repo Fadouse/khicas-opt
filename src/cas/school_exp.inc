@@ -40,10 +40,32 @@ bool exponential_ratio(lesson & s, const gen & wave, const gen & a, GIAC_CONTEXT
     return false;
   const gen & Q = f.base[i];
   gen B, A;
-  if (!affine(Q, wave, B, A) || !is_strictly_positive(A, contextptr) ||
-      !is_strictly_positive(B, contextptr))
+  if (!affine(Q, wave, B, A))
     return false;
   bool top = f.count == 2;
+  // B*(exp(a*x)-1) vanishes only at zero. With or without exp(a*x)
+  // above the line, the simple pole has residue k/(a*B). Do not take
+  // a principal value when opposite one-sided infinities meet.
+  if (A == -B && s.definite && school_number(s.lo()) && school_number(s.hi()) && s.lo() != s.hi()) {
+    bool left = is_exactly_zero(s.lo()), right = is_exactly_zero(s.hi());
+    bool crosses =
+        !left && !right &&
+        is_strictly_positive(s.lo(), contextptr) != is_strictly_positive(s.hi(), contextptr);
+    if (!left && !right && !crosses)
+      return false;
+    gen residue = f.k / (a * B);
+    s.answer = crosses ? undef
+                       : (left == is_strictly_positive(residue, contextptr) ? plus_inf : minus_inf);
+    if (s.teaching) {
+      s.F = school_scale(residue, log_abs(Q));
+      if (!top)
+        s.F += school_scale(f.k / A, s.x);
+      s.improper(is_strictly_greater(s.lo(), s.hi(), contextptr), crosses, left, right);
+    }
+    return true;
+  }
+  if (!is_strictly_positive(A, contextptr) || !is_strictly_positive(B, contextptr))
+    return false;
   gen c = top ? f.k / (a * B) : f.k / (a * A), l, h;
   if (s.definite) {
     gen lo, hi;

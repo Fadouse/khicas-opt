@@ -911,7 +911,7 @@ namespace giac {
       res.reserve(itend - it);
       for (; it != itend; ++it)
         res.push_back(subst(*it, v, w, quotesubst, contextptr));
-      return gen(res, e.subtype);
+      return gen(take_vector(res), e.subtype);
     }
     if (e.type != _SYMB)
       return e;
@@ -975,7 +975,7 @@ namespace giac {
       res.reserve(itend - it);
       for (; it != itend; ++it)
         res.push_back(subst(*it, v, w, quotesubst, contextptr, recursive_nonrat));
-      return gen(res, e.subtype);
+      return gen(take_vector(res), e.subtype);
     }
     if (e.type != _SYMB)
       return e;
@@ -1008,7 +1008,7 @@ namespace giac {
       res.reserve(itend - it);
       for (; it != itend; ++it)
         res.push_back(subst(*it, v, w, quotesubst, contextptr));
-      return gen(res, e.subtype);
+      return gen(take_vector(res), e.subtype);
     }
     if (e.type != _SYMB)
       return e;
@@ -2471,6 +2471,7 @@ namespace giac {
     };
     frame pending[33];
     unsigned used = 1, remaining = 2048;
+    bool variable_power = false, logarithm = false;
     pending[0].node = &input;
     pending[0].child = 0;
     pending[0].functions = 0;
@@ -2479,10 +2480,13 @@ namespace giac {
       frame & top = pending[used - 1];
       const gen & g = *top.node;
       if (!top.child) {
-        if (!remaining--)
+        if (!remaining)
           return false;
+        --remaining;
         if (g.type == _SYMB) {
           const unary_function_ptr & op = g._SYMBptr->sommet;
+          if (op == at_ln)
+            logarithm = true;
           if (op != at_plus && op != at_prod && op != at_neg && op != at_inv && op != at_division &&
               op != at_equal) {
             if (++top.functions > 6)
@@ -2490,6 +2494,25 @@ namespace giac {
           }
           if (op == at_pow && g._SYMBptr->feuille.type == _VECT) {
             const vecteur & p = *g._SYMBptr->feuille._VECTptr;
+            if (p.size() == 2 && (p[1].type == _IDNT || p[1].type == _SYMB) &&
+                (p[0].type == _IDNT || p[0].type == _SYMB))
+              variable_power = true;
+            if (input.type == _SYMB && p.size() == 2 && p[1].type == _FRAC &&
+                p[1] == plus_one_half && p[0].is_symb_of_sommet(at_inv))
+              large_power = true;
+            // sqrt(a*b) and sqrt(a)*sqrt(b) can differ by a sign. Never
+            // choose a branch for two symbolic factors from a test point.
+            if (input.type == _SYMB && p.size() == 2 && p[1].type == _FRAC &&
+                p[1] == plus_one_half && p[0].is_symb_of_sommet(at_prod) &&
+                p[0]._SYMBptr->feuille.type == _VECT) {
+              const vecteur & factors = *p[0]._SYMBptr->feuille._VECTptr;
+              unsigned unknown = 0;
+              for (unsigned j = 0; j < factors.size(); ++j)
+                if ((factors[j].type == _IDNT || factors[j].type == _SYMB) && ++unknown > 1) {
+                  large_power = true;
+                  break;
+                }
+            }
             if (p.size() == 2 && p[1].type == _INT_ && (p[1].val >= 64 || p[1].val <= -64) &&
                 p[0].type == _SYMB)
               large_power = true;
@@ -2523,6 +2546,11 @@ namespace giac {
       pending[used].functions = functions;
       ++used;
     }
+    // Keep factored logarithmic products with variable powers. Converting
+    // u^v to exp(v*ln(u)) inside an existing product can duplicate v at
+    // every level and change the domain of a real expression.
+    if (variable_power && logarithm && input.is_symb_of_sommet(at_prod))
+      large_power = true;
     return true;
   }
 
@@ -3899,6 +3927,31 @@ namespace giac {
     return false;
   }
 
+  // On nonzero real t, the two principal roots multiply to sign(t).
+  // Keep t=0 excluded. Never choose either sign for a free complex symbol.
+  static bool principal_pair(const gen & g, gen & result, GIAC_CONTEXT) {
+    if (!g.is_symb_of_sommet(at_prod) || g._SYMBptr->feuille.type != _VECT ||
+        g._SYMBptr->feuille._VECTptr->size() != 2 || complex_variables(contextptr))
+      return false;
+    const vecteur & pair = *g._SYMBptr->feuille._VECTptr;
+    gen x, invx;
+    for (unsigned i = 0; i < 2; ++i) {
+      if (!pair[i].is_symb_of_sommet(at_pow))
+        return false;
+      const gen & f = pair[i]._SYMBptr->feuille;
+      if (f.type != _VECT || f._VECTptr->size() != 2 || f[1] != plus_one_half)
+        return false;
+      if (f[0].is_symb_of_sommet(at_inv))
+        invx = f[0]._SYMBptr->feuille;
+      else
+        x = f[0];
+    }
+    if (x.type != _IDNT || x != invx || !is_assumed_real(x, contextptr) || is_undef(x) || is_inf(x))
+      return false;
+    result = symb_when(symb_equal(x, 0), undef, symbolic(at_sign, x));
+    return true;
+  }
+
   gen _simplify(const gen & args, GIAC_CONTEXT) {
     if (ctrl_c || interrupted)
       return gensizeerr(contextptr);
@@ -3908,12 +3961,28 @@ namespace giac {
     // normalizing both branches can enter an undefined Gamma/log branch.
     if (args.is_symb_of_sommet(at_when) || args.is_symb_of_sommet(at_piecewise))
       return args;
+    bool large_power = false;
+    if (!simplify_preflight(args, large_power))
+      return simplify_shallow_leaf(args, contextptr);
     gen atan_addition;
+    if (large_power)
+      return principal_pair(args, atan_addition, contextptr) ? atan_addition : args;
     if (args.type == _SYMB &&
         (args.is_symb_of_sommet(at_plus) || args.is_symb_of_sommet(at_prod) ||
          args.is_symb_of_sommet(at_pow)) &&
         !complex_mode(contextptr) && !complex_variables(contextptr) && !approx_mode(contextptr) &&
         !step_infolevel(contextptr) && taille(args, 97) <= 96) {
+      if (args.is_symb_of_sommet(at_plus) && args._SYMBptr->feuille.type == _VECT &&
+          args._SYMBptr->feuille._VECTptr->size() == 2) {
+        const vecteur & v = *args._SYMBptr->feuille._VECTptr;
+        if (v[0].is_symb_of_sommet(at_floor) && v[1].is_symb_of_sommet(at_floor)) {
+          unsigned i = v[0]._SYMBptr->feuille.type == _IDNT ? 0 : 1;
+          const gen &x = v[i]._SYMBptr->feuille, &neg = v[1 - i]._SYMBptr->feuille;
+          if (x.type == _IDNT && neg.is_symb_of_sommet(at_neg) && neg._SYMBptr->feuille == x &&
+              !is_undef(x) && !is_inf(x) && is_assumed_real(x, contextptr))
+            return symb_when(symb_equal(x, v[i]), zero, minus_one);
+        }
+      }
       if (inverse_trig_quotient(args, atan_addition, contextptr) ||
           school_hyperbolic_pair(args, atan_addition, contextptr) ||
           scaled_double_angles(args, atan_addition, contextptr))
@@ -3948,11 +4017,6 @@ namespace giac {
     if (taille(args, 129) <= 128 && contains(args, *at_ln) && contains(args, *at_abs) &&
         (has_op(args, *at_surd) || has_op(args, *at_NTHROOT)))
       return ratnormal(args, contextptr);
-    bool large_power = false;
-    if (!simplify_preflight(args, large_power))
-      return simplify_shallow_leaf(args, contextptr);
-    if (large_power)
-      return args;
     gen var, res;
     if (is_algebraic_program(args, var, res))
       return symb_prog3(var, 0, _simplify(res, contextptr));

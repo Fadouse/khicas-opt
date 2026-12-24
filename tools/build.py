@@ -15,7 +15,7 @@ from repository import UPSTREAM, build_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keep speed optimization on hot kernels within the two fixed SH4 regions.
-FAST_OBJECTS = "zlin.o zintgab.o zifactor.o zgauss.o"
+FAST_OBJECTS = "zlin.o zintgab.o zifactor.o"
 DEFAULT_TOOLS = ROOT / "toolchain/macos" if sys.platform == "darwin" else Path.home() / "khicas-toolchain"
 
 
@@ -85,6 +85,8 @@ def prepare(profile, compiler):
         makefile += f"\n{FAST_OBJECTS}: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -finline-functions\n"
         # Avoid duplicating small arithmetic helpers in callers across the CAS.
         makefile += "kgen.o: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -fno-inline-functions -fno-inline-small-functions\n"
+        # SH GCC otherwise duplicates large cold blocks in both code regions.
+        makefile += "kgen.o zintgab.o zifactor.o zlin.o: CXXFLAGS += -fno-guess-branch-probability\n"
         makefile += "libbf.o: CFLAGS := $(filter-out -Os,$(CFLAGS)) -O2\n"
     (directory / "Makefile").write_text(makefile)
     marker.write_text(fingerprint)

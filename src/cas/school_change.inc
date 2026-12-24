@@ -572,6 +572,55 @@ bool circular_density(lesson & s, const factored & f, GIAC_CONTEXT) {
   return true;
 }
 
+// For x != 0, d ln|x| = dx/x on each real component. Keep the absolute
+// value in the answer. A local substitution says nothing about convergence
+// across x=0, so leave definite integrals to the interval-aware dispatcher.
+bool logarithm_change(lesson & s, const factored & f, GIAC_CONTEXT) {
+  if (s.definite || f.root || f.count < 2 || f.count > 3)
+    return false;
+  int degree = 0;
+  gen logarithm, numerator;
+  bool reciprocal = false;
+  for (unsigned i = 0; i < f.count; ++i) {
+    const gen & base = f.base[i];
+    if (base == s.x && f.p[i] == -unit_power)
+      reciprocal = true;
+    else if (base.is_symb_of_sommet(at_plus) && f.p[i] == -unit_power &&
+             base._SYMBptr->feuille.type == _VECT && base._SYMBptr->feuille._VECTptr->size() == 2) {
+      const vecteur & v = *base._SYMBptr->feuille._VECTptr;
+      unsigned j = v[0] == 1 ? 1 : 0;
+      gen exponent;
+      if (degree || v[1 - j] != 1 || !split_power(v[j], logarithm, exponent) ||
+          exponent.type != _INT_ || exponent.subtype || exponent.val < 2 || exponent.val > 60 ||
+          exponent.val % 2)
+        return false;
+      degree = exponent.val / 2;
+    } else if (base.is_symb_of_sommet(at_ln) && f.p[i] > 0)
+      numerator = base;
+    else
+      return false;
+  }
+  if (!reciprocal || !degree || !logarithm.is_symb_of_sommet(at_ln))
+    return false;
+  const gen & argument = logarithm._SYMBptr->feuille;
+  if (!argument.is_symb_of_sommet(at_abs) || argument._SYMBptr->feuille != s.x)
+    return false;
+  if (degree == 1 ? f.count != 2 : numerator != logarithm)
+    return false;
+  for (unsigned i = 0; i < f.count; ++i)
+    if (f.base[i] == logarithm && f.p[i] != (degree - 1) * unit_power)
+      return false;
+  gen t = pow(logarithm, degree, contextptr);
+  s.F = school_scale(f.k / degree, atan(t, contextptr));
+  if (s.teaching) {
+    gen u = s.variable();
+    gen derivative =
+        degree == 1 ? inv(s.x, contextptr) : degree * pow(logarithm, degree - 1, contextptr) / s.x;
+    s.substitution(u, t, derivative, (f.k / degree) / (1 + pow(u, 2, contextptr)), 0, 0);
+  }
+  return true;
+}
+
 bool changes(lesson & s, GIAC_CONTEXT) {
   if (s.g.type != _SYMB || s.g.is_symb_of_sommet(at_plus))
     return false;
@@ -582,7 +631,7 @@ bool changes(lesson & s, GIAC_CONTEXT) {
       (harmonic_lesson(s, f, contextptr) || shifted_wave_lesson(s, f, contextptr) ||
        double_wave_change(s, f, contextptr)))
     return true;
-  if (parts_lesson(s, f, contextptr))
+  if (logarithm_change(s, f, contextptr) || parts_lesson(s, f, contextptr))
     return true;
   if (f.root)
     return false;

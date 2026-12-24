@@ -26,6 +26,7 @@ using namespace std;
 #include <strstream>
 #endif
 #include "global.h"
+#include "cas_bounds.h"
 // #include <time.h>
 #if !defined BESTA_OS && !defined FXCG
 #include <signal.h>
@@ -95,6 +96,9 @@ extern "C" int firvsprintf(char *, const char *, va_list);
 
 #ifdef FXCG
 extern "C" int KeyPressed(void);
+#ifdef GINT_MALLOC
+extern const uint32_t * cas_free_counter();
+#endif
 extern int esc_flag;
 extern "C" {
 size_t bf_global_prec = 96; // global precision for BF
@@ -178,9 +182,33 @@ namespace giac {
 
   static int aborttimer = 0;
   static unsigned abort_depth = 0;
+#ifdef GINT_MALLOC
+  bool cas_limit_hit = false;
+  static unsigned outer_stack;
+  static const uint32_t * free_counter;
+  bool cas_require_room(unsigned bytes) {
+    if (!free_counter || (!cas_limit_hit && cas_room_for(*free_counter, bytes)))
+      return true;
+    cas_limit_hit = true;
+    ctrl_c = interrupted = true;
+    return false;
+  }
+
+  static inline unsigned current_stack() {
+    unsigned sp;
+    __asm__ volatile("mov r15,%0" : "=r"(sp));
+    return sp;
+  }
+#endif
+
   void set_abort() {
     if (abort_depth++)
       return;
+#ifdef GINT_MALLOC
+    cas_limit_hit = false;
+    outer_stack = current_stack();
+    free_counter = cas_free_counter();
+#endif
     aborttimer = Timer_Install(0, (void *)check_execution_abort, 100);
     if (aborttimer > 0)
       Timer_Start(aborttimer);
@@ -189,6 +217,9 @@ namespace giac {
   void clear_abort() {
     if (!abort_depth || --abort_depth)
       return;
+#ifdef GINT_MALLOC
+    free_counter = 0;
+#endif
     int timer = aborttimer;
     aborttimer = 0;
     if (timer > 0) {
@@ -202,6 +233,15 @@ namespace giac {
     volatile const unsigned short *keyboard_register = (void *)0xA44B0000;
     int i=(0 != (keyboard_register[1] & 1<<2));
     // int i=IsKeyDown(32) ; // KeyPressed(); // check for EXIT key pressed?
+#endif
+#ifdef GINT_MALLOC
+    // Reuse existing cancellation points. Once tripped, stay stopped until
+    // the outer evaluation unwinds, even if a temporary releases memory.
+    if (free_counter &&
+        (cas_limit_hit || cas_out_of_space(outer_stack, current_stack(), *free_counter))) {
+      cas_limit_hit = true;
+      ctrl_c = interrupted = true;
+    }
 #endif
     if (esc_flag) {
       ctrl_c = true;
@@ -238,7 +278,7 @@ namespace giac {
 #ifdef __APPLE__
   int PARENTHESIS_NWAIT = 10;
 #else
-int PARENTHESIS_NWAIT = 100;
+  int PARENTHESIS_NWAIT = 100;
 #endif
 
   // FIXME: threads allowed curently disabled
@@ -2683,6 +2723,13 @@ static void newlinestobr(string & s, const string & add) {
   }
 #endif
 
+  const charptr_gen_unary builtin_lexer_functions[] = {
+#include "static_lexer.h"
+  };
+
+  const unsigned builtin_lexer_functions_number =
+      sizeof(builtin_lexer_functions) / sizeof(charptr_gen_unary);
+
   int find_or_make_symbol(const string & s, gen & res, void * scanner, bool check38, GIAC_CONTEXT) {
 #if 0
       if (s.size()==1){
@@ -2712,22 +2759,22 @@ static void newlinestobr(string & s, const string & add) {
     static const builtin_pointer_reference functions[] = {
 #include "static_lexer_.h"
     };
-    unsigned lo = 0, hi = sizeof(functions) / sizeof(*functions);
-    while (lo < hi) {
-      unsigned mid = lo + (hi - lo) / 2;
+    static_assert(sizeof(functions) / sizeof(*functions) == builtin_lexer_functions_number,
+                  "lexer metadata and target counts differ");
+    cas_range range = {0, builtin_lexer_functions_number};
+    while (range.lo < range.hi) {
+      unsigned mid = cas_middle(range);
       const charptr_gen_unary & entry = builtin_lexer_functions[mid];
       int cmp = strcmp(s.c_str(), entry.s);
-      if (cmp < 0)
-        hi = mid;
-      else if (cmp > 0)
-        lo = mid + 1;
+      if (cmp)
+        cas_narrow(&range, mid, cmp);
       else {
         res = gen(functions[mid].pointer);
         if (entry._FUNC_ & 1)
           res._FUNC_ |= 1;
         int token = entry.subtype;
         index_status(contextptr) = (token == T_UNARY_OP - 256);
-        return token + (token < 0 ? 512 : 256);
+        return cas_token(entry.subtype);
       }
     }
     lexer_tab_int_type tst = {s.c_str(), 0, 0, 0, 0};
@@ -2777,13 +2824,6 @@ static void newlinestobr(string & s, const string & add) {
       unlock_syms_mutex();
     }
   }
-
-  const charptr_gen_unary builtin_lexer_functions[] = {
-#include "static_lexer.h"
-  };
-
-  const unsigned builtin_lexer_functions_number =
-      sizeof(builtin_lexer_functions) / sizeof(charptr_gen_unary);
 
 #if 0
   vector<size_t> * builtin_lexer_functions_(){

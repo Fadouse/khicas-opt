@@ -1491,6 +1491,10 @@ extern char sextra, eextra;
 #endif
 
 kmalloc_arena_t static_ram = {0}, ram3M = {0};
+const uint32_t * cas_free_counter() {
+  kmalloc_gint_stats_t * s = kmalloc_get_gint_stats(pythonjs_static_heap ? &ram3M : &static_ram);
+  return s ? &s->free_memory : 0;
+}
 // Snapshot only: retain allocator accounting and its lifetime high-water mark.
 bool get_cas_memory_stats(unsigned * stats) {
   kmalloc_gint_stats_t * s = kmalloc_get_gint_stats(pythonjs_static_heap ? &ram3M : &static_ram);
@@ -2731,7 +2735,12 @@ void do_run(const char * s, gen & g, gen & ge) {
   ge = eval(equaltosto(g, contextptr), 1, contextptr);
   giac::clear_abort();
   execution_in_progress = saved;
-  if (esc_flag || ctrl_c || interrupted || kbd_interrupted) {
+#ifdef GINT_MALLOC
+  if (giac::cas_limit_hit)
+    ge = string2gen("CAS resource limit", false);
+  else
+#endif
+      if (esc_flag || ctrl_c || interrupted || kbd_interrupted) {
     while (confirm("Interrupted", "F1/F6: ok", true) == -1)
       ; // insure ON has been removed from keyboard buffer
     ge = string2gen("Interrupted", false);

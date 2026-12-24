@@ -127,6 +127,17 @@ approx(res1[-1])
 | 分位数 | `normal_icdf(0.25)`、`student_icdf(9,0.9)`、`chisquare_icdf(1,0.95)` | 输入左尾累计概率，注意自由度和尾侧 |
 | 收敛区间 | `intsteps(4*exp(t*x)*exp(-4*x+8),x,2,+infinity)` | 只有 `t<4` 时有限。在第一屏按 F1 查看末页条件 |
 
+## 化简、求导与资源提示
+
+内置化简命令是 `simplify`。例如 `simplify(diff((x+2)^(x+2),x))` 得到 `(x+2)^(x+2)*(ln(x+2)+1)`。实数对数形式要求底数为正。大幂、嵌套变指数和分支不确定的根式会优先保留因式结构。
+
+- `simplify(sqrt(x)*sqrt(1/x))` 对非零实数给出 `sign(x)`，零点未定义。
+- `diff(piecewise(x<0,a*x,sin(x)),x)` 在零点仅当 `a=1` 时有导数。检查代入后的嵌套条件可用 `eval(subst(...))`。
+- `intsteps(ln(abs(x))/(x*(1+ln(abs(x))^4)),x)` 给出换元与原函数 `atan(ln(abs(x))^2)/2`，在零点两侧分开使用。
+- 若结果中仍有 `diff(...)`，说明还有求导步骤未完成。遇到 `Expression too deep or memory full` 或 `CAS resource limit` 时，可拆分长式、减少嵌套或释放无用变量。程序不会把资源限制当作数学结果。
+
+详见[形式化验证与复验命令](tests/formal/README.md)和[SH4 对照结果](docs/tests-set.md)。
+
 ## 构建与检查
 
 需要 Python 3.12+、make、SH4 工具链及 `mkg3a`。主机数学测试另需 C++ 编译器、Giac、GMP、MPFR 和 SymPy。
@@ -148,6 +159,8 @@ bash tools/setup-macos.sh
 python3.12 tools/build.py --vm optimized
 python3.12 -B tests/sh4/run.py 'intsteps(x*exp(x),x,0,1)'
 python3.12 -B tests/sh4/tests.py
+python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv
+python3.12 -B tests/sh4/history_math.py .build/corpus.csv --out .build/history.csv
 python3.12 -B tests/sh4/oxfordaqa.py --out .build/oxford
 python3.12 -B tests/sh4/cambridge.py --csv .build/cambridge.csv
 python3.12 -B tests/sh4/display.py --out .build/screens

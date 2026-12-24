@@ -205,6 +205,11 @@ namespace giac {
   struct ref_vecteur;
   void delete_ref_vecteur(ref_vecteur * ptr);
   ref_vecteur * new_ref_vecteur(const vecteur & v);
+  // Explicit ownership transfer, for completed local results only.
+  ref_vecteur * take_vector(vecteur & v);
+#if defined(FXCG) && defined(KMALLOC)
+  ref_vecteur * new_ref_vecteur(unsigned size);
+#endif
   ref_symbolic * new_ref_symbolic(const symbolic & s);
 
   template <class T> class Tref_fraction; // in fraction.h

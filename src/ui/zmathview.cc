@@ -3,6 +3,7 @@
 #include "giacPCH.h"
 #include "hyper.h"
 #include "mathview.h"
+#include "mathpixels.h"
 #include <fxcg/display.h>
 #include <fxcg/keyboard.h>
 #include "main.h"
@@ -164,7 +165,7 @@ namespace giac {
         int w = g[1], h = g[2];
         int start = larger(0, 8 - x), stop = smaller(dw, screen - 8 - x);
         unsigned char * save = 0;
-        if (capacity > 0 && (w != dw || h != dh)) {
+        if (capacity > 0 && dw <= 255 && dh <= 255) {
           unsigned off = offsets[m.code];
           if (off && cache[off] == dw && cache[off + 1] == dh) {
             for (int j = larger(0, first - y); j < dh && y + j < last; ++j) {
@@ -187,7 +188,8 @@ namespace giac {
         }
         // Expand only this visible glyph. The scratch space is independent
         // of the zoom factor and never holds a scaled screen or formula.
-        unsigned char pixels[4 * glyph_bytes];
+        uint32_t decoded[glyph_bytes];
+        const unsigned char * pixels = (const unsigned char *)decoded;
         int count = (w * h + 3) >> 2;
         if (count > glyph_bytes)
           return;
@@ -196,16 +198,14 @@ namespace giac {
           unsigned mask = *src++;
           int end = smaller(count, i + 8);
           for (; i < end; ++i, mask >>= 1) {
-            unsigned bits = mask & 1 ? *src++ : 0;
-            pixels[4 * i] = bits & 3;
-            pixels[4 * i + 1] = (bits >> 2) & 3;
-            pixels[4 * i + 2] = (bits >> 4) & 3;
-            pixels[4 * i + 3] = bits >> 6;
+            decoded[i] = mask & 1 ? math_pixels(*src++) : 0;
           }
         }
         int dx = w == dw ? 256 : (w << 8) / dw, dy = h == dh ? 256 : (h << 8) / dh;
         unsigned short source_x[glyph_width * max_scale / normal_scale];
-        bool native = dx == 256 && dy == 256;
+        bool native = w == dw && h == dh;
+        if (native && save)
+          memcpy(save, pixels, w * h);
         if (!native) {
           if (w > glyph_width || dw > int(sizeof(source_x) / sizeof(*source_x)))
             return;
@@ -218,7 +218,7 @@ namespace giac {
             for (int i = start; i < stop; ++i, ++p) {
               unsigned a = pixels[j * w + i];
               if (a)
-                *p = palette[a * 5];
+                *p = palette[a];
             }
             continue;
           }
@@ -229,12 +229,12 @@ namespace giac {
           const unsigned char * bottom_row = top_row + (v ? w : 0);
           unsigned short row[glyph_width + 1];
           for (int k = 0; k < w; ++k)
-            row[k] = (top_row[k] << 8) + (bottom_row[k] - top_row[k]) * v;
+            row[k] = math_blend(top_row[k], bottom_row[k], v);
           row[w] = row[w - 1];
           for (int i = start; i < stop; ++i, ++p) {
             int sx = source_x[i], l = sx >> 8;
-            int value = (row[l] << 8) + (row[l + 1] - row[l]) * (sx & 255);
-            unsigned a = (value * 5 + 32768) >> 16;
+            int value = math_blend(row[l], row[l + 1], sx & 255);
+            unsigned a = (value + 32768) >> 16;
             if (save)
               *save++ = a;
             if (a)

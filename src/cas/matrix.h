@@ -9,7 +9,7 @@ static bool int_matrix_bound(const matrice & a, unsigned width, unsigned & maxim
     for (const_iterateur it = v.begin(); it != v.end(); ++it) {
       if (it->type != _INT_ || it->subtype)
         return false;
-      unsigned magnitude = it->val < 0 ? 0u - unsigned(it->val) : unsigned(it->val);
+      unsigned magnitude = cas_magnitude(it->val);
       if (magnitude > maximum)
         maximum = magnitude;
     }
@@ -22,7 +22,7 @@ static bool small_int_product(const matrice & a, const matrice & b, matrice & re
     return false;
   unsigned n = b.size(), cols = b.front()._VECTptr->size(), left, right;
   if (!cols || !int_matrix_bound(a, n, left) || !int_matrix_bound(b, cols, right) ||
-      ulonglong(left) * right > unsigned(INT32_MAX) / n)
+      !cas_dot_fits(n, left, right))
     return false;
 
   // Traverse B in row order, keeping just one result row live. No transpose,

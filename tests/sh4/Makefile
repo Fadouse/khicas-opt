@@ -7,6 +7,12 @@ VM_NAME = vm-$(VM_TARGET)
 vm-start.o: $(VM_DIR)/start.S $(VM_DIR)/Makefile Makefile
 	$(CC) -mb $(FP) -c $< -o $@
 
+# The timing/profile protocol also links against the previous release.
+# Only the new internal probes and resource flag need the new CAS symbols.
+ifeq ($(wildcard cas_bounds.h),)
+vm-driver.o: CXXFLAGS += -DVM_LEGACY
+endif
+
 vm-driver.o: $(VM_DIR)/driver.cc $(VM_DIR)/Makefile Makefile
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 

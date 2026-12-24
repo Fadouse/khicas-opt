@@ -290,6 +290,10 @@ typedef unsigned char Boolean; /* 0 or 1 */
 #endif
 
   extern int execution_in_progress;
+#if defined(FXCG) && defined(GINT_MALLOC)
+  extern bool cas_limit_hit;
+  bool cas_require_room(unsigned bytes);
+#endif
   void set_abort();
   void clear_abort();
 

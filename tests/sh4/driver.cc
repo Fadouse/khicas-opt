@@ -1,5 +1,6 @@
 // Run the packaged add-in at its linked addresses. No Casio ROM needed.
 #include "giacPCH.h"
+#include "input_lexer.h"
 #include "console.h"
 #include <gint/kmalloc.h>
 
@@ -14,6 +15,8 @@ extern "C" {
 void vm_serial(const char *);
 void vm_stop();
 void vm_press_ac();
+void * cas_buffer_resize(void *, size_t);
+void cas_buffer_free(void *);
 int vm_idle();
 char * c_load_script(const char *);
 }
@@ -60,6 +63,68 @@ static bool cancel_test() {
   giac::execution_in_progress = 0;
   return stopped && vm_idle();
 }
+
+#ifndef VM_LEGACY
+// The parser normally represents 1/x as an inverse. Construct a genuine
+// internal _FRAC to test the quotient rule on a nonconstant denominator.
+static bool fraction_test() {
+  giac::gen x(giac::identificateur("x"));
+  giac::gen f(giac::fraction(x + 1, x - 1));
+  giac::gen d = giac::derive(f, x, contextptr);
+  for (int i = -5; i <= 6; ++i) {
+    if (i == 1)
+      continue;
+    giac::gen value = giac::subst(d, x, giac::gen(i), false, contextptr);
+    if (!(value * giac::gen((i - 1) * (i - 1)) == -2))
+      return false;
+  }
+  return f.type == giac::_FRAC;
+}
+
+// Exercise the linked uSTL adapter, including exhaustion, reuse and growth.
+// The first free slot must return to its original state after every round.
+static bool buffer_test() {
+  static unsigned char * slots[576];
+  void * first = cas_buffer_resize(NULL, 8);
+  if (!first)
+    return false;
+  cas_buffer_free(first);
+  for (unsigned round = 0; round < 3; ++round) {
+    for (unsigned i = 0; i < 576; ++i) {
+      slots[i] = (unsigned char *)cas_buffer_resize(NULL, 48);
+      if (!slots[i] || (!i && slots[i] != first))
+        return false;
+      for (unsigned j = 0; j < 48; ++j)
+        slots[i][j] = (i + j) ^ (i >> 8);
+    }
+    for (unsigned i = 0; i < 576; ++i) {
+      void * p = cas_buffer_resize(slots[i], 96);
+      if (!p)
+        return false;
+      for (unsigned j = 0; j < 48; ++j)
+        if (((unsigned char *)p)[j] != (unsigned char)((i + j) ^ (i >> 8)))
+          return false;
+      cas_buffer_free(p);
+    }
+  }
+  // A real vector must use the restored slot, retain every live gen through
+  // growth and leave the moved-from vector empty.
+  giac::vecteur v;
+  v.push_back(giac::gen(7));
+  if (v.begin() != first)
+    return false;
+  for (unsigned i = 1; i < 80; ++i)
+    v.push_back(giac::gen(int(i)) / 7);
+  giac::gen result(giac::take_vector(v));
+  if (!v.empty() || result._VECTptr->size() != 80 || result[0] != 7)
+    return false;
+  for (int i = 1; i < 80; ++i)
+    if (7 * result[i] != i)
+      return false;
+  return true;
+}
+
+#endif
 
 // Cross the 1024-slot pool boundary, free alternate slots, then reuse them.
 static bool pool_test() {
@@ -321,6 +386,45 @@ static void view_test(const char * input, bool draft) {
   vm_serial("\n");
 }
 
+// Resolve every release entry without executing a command or touching a
+// peripheral. The host independently dereferences its expected ELF symbol.
+static void registry_test() {
+  unsigned count = giac::builtin_lexer_functions_end() - giac::builtin_lexer_functions_begin();
+  for (unsigned i = 0; i < count; ++i) {
+    const char * name = giac::builtin_lexer_functions[i].s;
+    giac::gen value;
+    int token = giac::find_or_make_symbol(name, value, NULL, false, contextptr);
+    vm_serial("ENTRY\t");
+    vm_serial(name);
+    vm_serial("\t");
+    field(token);
+    field(value.type);
+    field(value._FUNC_);
+    vm_serial("\n");
+  }
+}
+
+// Stay above the 432 KiB add-in RAM alias ending at 0x8c1cd000.
+// Measure touched words below the current frame. This is a watermark, not
+// an upper bound. Keep both passes outside the timed intervals.
+static const unsigned stack_floor = 0x8c1d0000;
+static unsigned mark_stack() {
+  unsigned sp;
+  __asm__ volatile("mov r15,%0" : "=r"(sp) : : "memory");
+  if (sp < stack_floor || sp > 0x8c200000)
+    vm_stop();
+  for (unsigned p = stack_floor; p < sp; p += 4)
+    *(volatile unsigned *)p = p ^ 0xa59463cbu;
+  return sp;
+}
+
+static unsigned touched_stack(unsigned sp) {
+  unsigned p = stack_floor;
+  while (p < sp && *(volatile unsigned *)p == (p ^ 0xa59463cbu))
+    p += 4;
+  return sp - p;
+}
+
 extern "C" void vm_main() {
   vm_serial("KHICAS-SH4\n");
   if (!rotate_ok()) {
@@ -359,9 +463,40 @@ extern "C" void vm_main() {
   *(volatile unsigned *)0xffd80008 = ~0u;
   tcnt = ~0u;
   tstr = 1;
+  bool profile = false;
+  void * pressure = NULL;
   // Input is a series of NUL-terminated expressions and a final empty one.
   for (const char * s = (const char *)0x8e000040; *s; s += strlen(s) + 1) {
     esc_flag = ctrl_c = interrupted = giac::kbd_interrupted = 0;
+    if (!strcmp(s, "@registry")) {
+      registry_test();
+      continue;
+    }
+    if (!strcmp(s, "@profile")) {
+      profile = true;
+      vm_serial("@profile\tOK\n");
+      continue;
+    }
+    if (!strncmp(s, "@reserve:", 9)) {
+      // Allocate from the same arena the add-in uses. Zero releases it.
+      free(pressure);
+      pressure = NULL;
+      unsigned keep = 0;
+      for (const char * p = s + 9; *p; ++p) {
+        if (*p < '0' || *p > '9' || keep > 200000)
+          vm_stop();
+        keep = keep * 10 + (*p - '0');
+      }
+      if (keep && keep < stats->free_memory) {
+        pressure = malloc(stats->free_memory - keep);
+        if (!pressure)
+          vm_stop();
+      }
+      vm_serial("FREE\t");
+      field(stats->free_memory);
+      vm_serial("\n");
+      continue;
+    }
     if (!strncmp(s, "@view:", 6)) {
       view_test(s + 6, false);
       continue;
@@ -374,6 +509,10 @@ extern "C" void vm_main() {
       unsigned used = stats->used_memory;
       bool menu = !strcmp(s, "@menu") || !strcmp(s, "@menufile");
       bool ok = (menu && menu_test(!strcmp(s, "@menufile"))) ||
+#ifndef VM_LEGACY
+                (!strcmp(s, "@buffers") && buffer_test()) ||
+                (!strcmp(s, "@fractions") && fraction_test()) ||
+#endif
                 (!strcmp(s, "@graphics") && graphics_test()) ||
                 (!strcmp(s, "@script") && script_test()) || (!strcmp(s, "@help") && help_test()) ||
                 (!strcmp(s, "@cancel") && cancel_test()) || (!strcmp(s, "@pool") && pool_test()) ||
@@ -391,6 +530,7 @@ extern "C" void vm_main() {
     vm_serial("BEGIN\t");
     vm_serial(s);
     vm_serial("\n");
+    unsigned sp = profile ? mark_stack() : 0;
     {
       unsigned start = tcnt;
       giac::gen input(s, contextptr);
@@ -406,6 +546,10 @@ extern "C" void vm_main() {
       unsigned elapsed = t - tcnt;
       giac::clear_abort();
       giac::execution_in_progress = 0;
+#ifndef VM_LEGACY
+      if (giac::cas_limit_hit)
+        answer = giac::string2gen("CAS resource limit", false);
+#endif
       if (!vm_idle()) {
         vm_serial("OS_ERROR\n");
         vm_stop();
@@ -424,6 +568,15 @@ extern "C" void vm_main() {
     vm_serial("HEAP\t");
     field(stats->used_memory);
     vm_serial("\n");
+    if (profile) {
+      unsigned touched = touched_stack(sp);
+      vm_serial("PROFILE\t");
+      field(touched);
+      field(stats->free_memory);
+      field(ram3M.stats.total_failures);
+      field(ctrl_c || interrupted);
+      vm_serial("\n");
+    }
   }
   vm_serial("DONE\n");
   vm_stop();

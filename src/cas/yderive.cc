@@ -1,5 +1,6 @@
 /* -*- mode:C++ ; compile-command: "g++-3.4 -DHAVE_CONFIG_H -I. -I..  -DIN_GIAC -g -c derive.cc" -*- */
 #include "giacPCH.h"
+#include "cas_bounds.h"
 #include "hyper.h"
 /*
  *  Copyright (C) 2000,14 B. Parisse, Institut Fourier, 38402 St Martin d'Heres
@@ -316,6 +317,10 @@ namespace giac {
     --budget;
     if (g == x) {
       value = point;
+      return true;
+    }
+    if (g.type == _IDNT && !is_inf(g) && !is_undef(g) && is_assumed_real(g, contextptr)) {
+      value = g;
       return true;
     }
     equation_polynomial_budget bound;
@@ -747,7 +752,13 @@ namespace giac {
         continue;
       gen value_difference = ratnormal(left - right, contextptr),
           slope_difference = ratnormal(dl - dr, contextptr);
-      if (equation_rational(value_difference) && equation_rational(slope_difference)) {
+      if (is_exactly_zero(value_difference) && !equation_rational(slope_difference) &&
+          (selected[2] == selected[0] || selected[2] == selected[1])) {
+        // Both branches are regular here and meet continuously. A free
+        // parameter can still make their one-sided slopes disagree.
+        gen contact = symb_when(symb_equal(dl, dr), dr, undef);
+        result = symb_when(symb_equal(x, points[j]), contact, result);
+      } else if (equation_rational(value_difference) && equation_rational(slope_difference)) {
         if (!is_zero(value_difference) || !is_zero(slope_difference))
           result = symbolic(at_when, makesequence(symb_equal(x, points[j]), undef, result));
         else if (selected[2] != selected[0] && selected[2] != selected[1]) {
@@ -984,6 +995,14 @@ namespace giac {
       return false;
     const gen &base = f[0], &H = f[1];
     gen x(i);
+    if (base.is_symb_of_sommet(at_abs) && base._SYMBptr->feuille == x && H.type == _IDNT &&
+        H != x && H != cst_pi && !is_inf(H) && !is_undef(H) && is_assumed_real(H, contextptr)) {
+      // For |x|^a at zero, the one-sided quotients are +/- |x|^(a-1).
+      gen contact = symb_when(symb_superieur_strict(H, 1), 0, undef);
+      gen regular = H * symbolic(at_sign, x) * pow(base, H - 1, contextptr);
+      result = symb_when(symb_equal(x, 0), contact, regular);
+      return true;
+    }
     if (!contains(H, x))
       return false;
     gen Q;
@@ -1265,8 +1284,16 @@ namespace giac {
     equation_polynomial_budget a, b;
     if (!equation_polynomial_bound(v[0], budget, 0, a) ||
         !equation_polynomial_bound(v[1], budget, 0, b) || a.degree > 8 || b.degree > 8 ||
-        a.terms > 32 || b.terms > 32 || !is_zero(im(v[0], contextptr)) ||
-        !is_zero(im(v[1], contextptr)))
+        a.terms > 32 || b.terms > 32) {
+      // The same contact rule applies to bounded compositions of real
+      // entire functions. Exclude roots, poles and degree-mode derivatives.
+      vecteur atoms;
+      budget = 96;
+      if (!angle_radian(contextptr) || !logarithmic_span_entire(v[0], gen(i), atoms, budget, 0) ||
+          !logarithmic_span_entire(v[1], gen(i), atoms, budget, 0))
+        return false;
+    }
+    if (!is_zero(im(v[0], contextptr)) || !is_zero(im(v[1], contextptr)))
       return false;
     gen da = derive(v[0], i, contextptr), db = derive(v[1], i, contextptr);
     // At equality, max/min of two C1 functions is differentiable exactly
@@ -1528,7 +1555,8 @@ namespace giac {
     int taille = int(itend - iti);
     if (taille == 2)
       return derive_guarded_sum(derive(*iti, i, contextptr), derive(*(iti + 1), i, contextptr));
-    vecteur v;
+    gen terms(new_ref_vecteur(0), _SEQ__VECT);
+    vecteur & v = *terms._VECTptr;
     v.reserve(taille);
     gen e;
     for (; iti != itend; ++iti) {
@@ -1542,7 +1570,7 @@ namespace giac {
       return v.front();
     if (v.empty())
       return zero;
-    gen res = _plus(gen(v, _SEQ__VECT), contextptr); // symbolic(at_plus,v);
+    gen res = _plus(terms, contextptr);
     if (do_step)
       gprintf(gettext("Hence derivative of %gen by linearity is %gen"), makevecteur(g_orig, res),
               contextptr);
@@ -1573,35 +1601,35 @@ namespace giac {
               makevecteur(s), contextptr);
     if (s.feuille.type != _VECT)
       return derive(s.feuille, i, contextptr);
-    vecteur::const_iterator itbegin = s.feuille._VECTptr->begin(), itj, iti,
+    vecteur::const_iterator itbegin = s.feuille._VECTptr->begin(), iti,
                             itend = s.feuille._VECTptr->end();
     int taille = int(itend - itbegin);
     // does not work because of is_linear_wrt e.g. for cos(3*pi/4)
     // if (taille==2) return derive(*itbegin,i,contextptr)*(*(itbegin+1))+(*itbegin)*derive(*(itbegin+1),i,contextptr);
-    vecteur v, w;
+    gen terms(new_ref_vecteur(0), _SEQ__VECT), factors;
+    vecteur & v = *terms._VECTptr;
     v.reserve(taille);
-    w.reserve(taille);
     gen e;
     for (iti = itbegin; iti != itend; ++iti) {
-      w.clear();
       e = derive(*iti, i, contextptr);
       if (is_undef(e))
         return e;
       if (!is_zero(e)) {
-        for (itj = itbegin; itj != iti; ++itj)
-          w.push_back(*itj);
-        w.push_back(e);
-        ++itj;
-        for (; itj != itend; ++itj)
-          w.push_back(*itj);
-        v.push_back(_prod(w, contextptr));
+        // _prod folds the elements in order. Change only one element in a
+        // private copy, leaving the caller's vector and earlier terms intact.
+        if (factors.type != _VECT)
+          factors = gen(*s.feuille._VECTptr);
+        gen & slot = (*factors._VECTptr)[iti - itbegin];
+        slot = e;
+        v.push_back(_prod(factors, contextptr));
+        slot = *iti;
       }
     }
     if (v.size() == 1)
       return v.front();
     if (v.empty())
       return zero;
-    gen res = symbolic(at_plus, gen(v, _SEQ__VECT));
+    gen res = symbolic(at_plus, terms);
     if (do_step)
       gprintf(gettext("Hence derivative of %gen by product rule is %gen"), makevecteur(g_orig, res),
               contextptr);
@@ -1614,7 +1642,7 @@ namespace giac {
     const symbolic & s = *g_orig._SYMBptr;
     if (s.feuille.type != _VECT || s.feuille._VECTptr->size() != 2)
       return gensizeerr(contextptr);
-    gen base = s.feuille._VECTptr->front(), exponent = s.feuille._VECTptr->back();
+    const gen &base = s.feuille._VECTptr->front(), &exponent = s.feuille._VECTptr->back();
     if (step_infolevel(contextptr) > 1) {
       if (is_constant_wrt(exponent, i, contextptr))
         gprintf(gettext("Derivative of a power: (%gen)'=(%gen)*(%gen)'*%gen"),
@@ -1629,10 +1657,34 @@ namespace giac {
     gen dbase = derive(base, i, contextptr), dexponent = derive(exponent, i, contextptr);
     // diff(base^exponent)=diff(exp(exponent*ln(base)))
     // =base^exponent*diff(exponent)*ln(base)+base^(exponent-1)*exponent*diff(base)
-    gen expm1 = exponent + gen(-1);
-    if (is_zero(dexponent))
-      return exponent * dbase * pow(base, expm1, contextptr);
-    return dexponent * ln(base, contextptr) * s + exponent * dbase * pow(base, expm1, contextptr);
+    if (is_undef(dbase) || is_undef(dexponent))
+      return undef;
+    if (is_exactly_zero(dexponent))
+      return exponent * dbase * pow(base, exponent - 1, contextptr);
+    gen slope = dexponent * ln(base, contextptr);
+    if (is_exactly_zero(dbase))
+      return slope * g_orig;
+    // On the log branch already required by the variable exponent, factor
+    // out u^(v-1) without introducing division by u.
+    if ((base.type == _IDNT || base.type == _SYMB) &&
+        (exponent.type == _IDNT || exponent.type == _SYMB) && dbase.type != _VECT &&
+        dexponent.type != _VECT && !step_infolevel(contextptr)) {
+      if (base == exponent && !has_num_coeff(base) && !has_num_coeff(exponent))
+        return g_orig * (slope + dbase);
+      gen reduced = exponent - 1;
+      if (exponent.is_symb_of_sommet(at_plus) && exponent._SYMBptr->feuille.type == _VECT) {
+        const vecteur & terms = *exponent._SYMBptr->feuille._VECTptr;
+        if (terms.size() == 2) {
+          if (terms[0].type == _INT_ && terms[0].val == 1)
+            reduced = terms[1];
+          else if (terms[1].type == _INT_ && terms[1].val == 1)
+            reduced = terms[0];
+        }
+      }
+      return pow(base, reduced, contextptr) * (base * slope + exponent * dbase);
+    }
+    gen power = pow(base, exponent - 1, contextptr);
+    return slope * g_orig + exponent * dbase * power;
   }
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
@@ -2093,10 +2145,15 @@ namespace giac {
         return tmp;
       w.push_back(tmp);
     }
-    return w;
+    return gen(take_vector(w));
   }
 
   gen derive(const gen & e, const identificateur & i, GIAC_CONTEXT) {
+#ifdef TIMEOUT
+    control_c();
+    if (ctrl_c || interrupted)
+      return undef;
+#endif
     if (abs_calc_mode(contextptr) == 38 && i.id_name[0] >= 'A' && i.id_name[0] <= 'Z') {
       identificateur tmp("xdiff");
       gen ee = subst(e, i, tmp, true, contextptr);
@@ -2131,10 +2188,17 @@ namespace giac {
         res.subtype = e.subtype;
       return res;
     }
-    case _FRAC:
-      return fraction(derive(e._FRACptr->num, i, contextptr) * e._FRACptr->den -
-                          (e._FRACptr->num) * derive(e._FRACptr->den, i, contextptr),
-                      e._FRACptr->den);
+    case _FRAC: {
+      const fraction & f = *e._FRACptr;
+      if (is_exactly_zero(f.den))
+        return undef;
+      if (f.num.is_integer() && f.den.is_integer())
+        return zero;
+      gen du = derive(f.num, i, contextptr), dv = derive(f.den, i, contextptr);
+      if (is_exactly_zero(dv))
+        return rdiv(du, f.den, contextptr);
+      return rdiv(du * f.den - f.num * dv, f.den * f.den, contextptr);
+    }
     case _EXT:
       if (is_zero(derive(*(e._EXTptr + 1), i, contextptr)))
         return algebraic_EXTension(derive(*e._EXTptr, i, contextptr), *(e._EXTptr + 1));
@@ -2185,25 +2249,70 @@ namespace giac {
     return 0;
   }
 
+  static bool zero_derivative(const gen & g) {
+    if (g.type != _VECT)
+      return is_exactly_zero(g);
+    for (const_iterateur it = g._VECTptr->begin(); it != g._VECTptr->end(); ++it)
+      if (!zero_derivative(*it))
+        return false;
+    return true;
+  }
+
   gen derive(const gen & e, const gen & vars, const gen & nderiv, GIAC_CONTEXT) {
     if (is_equal(e))
       return symb_equal(derive(e._SYMBptr->feuille[0], vars, nderiv, contextptr),
                         derive(e._SYMBptr->feuille[1], vars, nderiv, contextptr));
     if (nderiv.type == _INT_) {
       int n = nderiv.val;
-      gen ecopie(e), eprime(e);
-      int j = 1;
-      for (; j <= n; ++j) {
-        eprime = ratnormal(derive(ecopie, vars, contextptr), contextptr);
+      if (n > 0 && vars.type == _IDNT && e.type == _SYMB && e._SYMBptr->feuille == vars) {
+        if (e.is_symb_of_sommet(at_exp))
+          return e;
+        if (angle_radian(contextptr) &&
+            (e.is_symb_of_sommet(at_sin) || e.is_symb_of_sommet(at_cos)))
+          n %= 4;
+      }
+      // On a literal monomial there are no poles or variable coefficients.
+      // Differentiate its coefficient and degree without normalizing a new
+      // expression tree for every intermediate order.
+      if (n > 1 && vars.type == _IDNT && e.is_symb_of_sommet(at_pow) &&
+          e._SYMBptr->feuille.type == _VECT && !step_infolevel(contextptr)) {
+        const vecteur & p = *e._SYMBptr->feuille._VECTptr;
+        if (p.size() == 2 && p[0] == vars && p[1].type == _INT_ && !p[1].subtype && p[1].val > 0) {
+          const int degree = p[1].val;
+          if (n > degree)
+            return zero;
+          if (n <= 256) {
+            gen coefficient = degree;
+            for (int j = 1; j < n; ++j) {
+              if (ctrl_c || interrupted)
+                return undef;
+              coefficient = coefficient * gen(degree - j);
+            }
+            return degree == n ? coefficient : coefficient * pow(vars, degree - n, contextptr);
+          }
+        }
+      }
+      gen ecopie(e);
+      int remaining = n;
+      while (cas_derivative_step(n, remaining)) {
+        if (ctrl_c || interrupted)
+          return undef;
+        if (remaining != n && taille(ecopie, 2049) > 2048)
+          break;
+        gen eprime = derive(ecopie, vars, contextptr);
+        if (vars.type == _IDNT && zero_derivative(eprime))
+          return eprime;
+        eprime = ratnormal(eprime, contextptr);
         if (is_undef(eprime))
           return eprime;
         if ((eprime.type == _SYMB) && (eprime._SYMBptr->sommet == at_derive))
           break;
         ecopie = eprime;
+        --remaining;
       }
-      if (j == n + 1)
-        return eprime;
-      return symbolic(at_derive, gen(makevecteur(ecopie, vars, n + 1 - j), _SEQ__VECT));
+      if (!remaining)
+        return ecopie;
+      return symbolic(at_derive, makesequence(ecopie, vars, remaining));
     }
     // multi-index derivation
     if (nderiv.type != _VECT || vars.type != _VECT)

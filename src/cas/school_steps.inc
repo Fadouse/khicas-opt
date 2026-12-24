@@ -113,6 +113,6 @@ struct lesson {
     vecteur steps = makevecteur(is_exactly_zero(first) ? held(g) : first, F);
     if (definite)
       steps.push_back(answer);
-    return gen(steps, _LIST__VECT);
+    return gen(take_vector(steps), _LIST__VECT);
   }
 };

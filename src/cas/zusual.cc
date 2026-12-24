@@ -1403,8 +1403,14 @@ static define_unary_function_eval_taylor2_index(16, __exp, &exp, D_at_exp, &tayl
       return sqrt(e._FRACptr->num * e._FRACptr->den, contextptr) / abs(e._FRACptr->den, contextptr);
     if (is_algebraic_program(e, a, b))
       return symb_prog3(a, 0, sqrt(b, contextptr));
-    if (e.is_symb_of_sommet(at_inv))
-      return inv(sqrt(e._SYMBptr->feuille, contextptr), contextptr);
+    if (e.is_symb_of_sommet(at_inv)) {
+      // A negative real denominator lies on the principal branch cut:
+      // sqrt(1/(-4)) is i/2, while 1/sqrt(-4) is -i/2.
+      const gen & d = e._SYMBptr->feuille;
+      if (!school_strict_bound(d, 0, true, contextptr))
+        return symb_pow(e, plus_one_half);
+      return inv(sqrt(d, contextptr), contextptr);
+    }
     if (e.type == _SYMB) {
       // sqrt(H^(4n+3)) cannot extract H^(2n+1): for negative real
       // H that changes the sign of the principal square root. Keep the
@@ -6552,6 +6558,8 @@ static const char _xor_s[] = " xor ";
     }
 #endif
     if (indice.type == _DOUBLE_) {
+      if (!(indice._DOUBLE_val >= INT_MIN && indice._DOUBLE_val <= INT_MAX))
+        return false;
       gen tmp = int(indice._DOUBLE_val);
       if (is_zero(tmp - indice)) {
         indice = tmp;
