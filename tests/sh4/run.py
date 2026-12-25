@@ -34,7 +34,7 @@ def build_dir():
 
 
 def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
-          filename=None, read_error=0):
+          filename=None, read_error=0, emulator=None):
     """Run one fresh VM. The companion file is loaded by the real chk_ram2M."""
     directory = Path(directory)
     expressions = list(expressions)
@@ -50,7 +50,7 @@ def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
     data += ('\0'.join(expressions) + '\0\0').encode()
     if len(data) > 0x1000000:
         raise ValueError('input too large for VM')
-    cmd = [QEMU, '-M', 'r2d', '-cpu', 'sh7785', '-display', 'none', '-serial', 'null',
+    cmd = [*(emulator or [QEMU]), '-M', 'r2d', '-cpu', 'sh7785', '-display', 'none', '-serial', 'null',
            '-serial', 'stdio', '-monitor', 'none', '-nic', 'none', '-no-reboot',
            '-icount', 'shift=0,sleep=off']
     with tempfile.TemporaryDirectory(prefix='khicas-sh4-') as tmp:

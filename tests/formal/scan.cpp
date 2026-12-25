@@ -187,3 +187,38 @@ void scan_cycle() {
   cycle.feuille._SYMBptr = &cycle;
   assert(simplify_data_held(&cycle.feuille));
 }
+
+#include "../../src/cas/solve_bounds.h"
+enum { at_equal2 = at_equal + 1, at_same };
+#include "../../src/cas/solve_shape.inc"
+
+void solve_shape_head() {
+  gen input, child[3];
+  sym head;
+  vecteur args;
+  args.data = &child[0];
+  args.length = nondet_uint();
+  __CPROVER_assume(args.length <= 3);
+  unsigned op = head.sommet.id = nondet_uint();
+  bool list = nondet_bool();
+  if (list) {
+    head.feuille.type = _VECT;
+    head.feuille._VECTptr = &args;
+  }
+  input.type = _SYMB;
+  input._SYMBptr = &head;
+  bool binary = (op >= at_pow && op <= at_binary_minus) || (op >= at_equal && op <= at_same);
+  bool ok = solve_shape(input);
+  assert(ok == (op && (!binary || (list && args.length == 2))));
+}
+
+void solve_shape_cycle() {
+  gen arg;
+  sym head;
+  head.sommet.id = at_neg;
+  head.feuille.type = _SYMB;
+  head.feuille._SYMBptr = &head;
+  arg.type = _SYMB;
+  arg._SYMBptr = &head;
+  assert(!solve_shape(arg));
+}

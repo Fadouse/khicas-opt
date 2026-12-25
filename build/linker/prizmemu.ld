@@ -169,13 +169,28 @@ SECTIONS
         /* Code, in ROM */
         .text : {
 		*(.pretext)
+                *(.solve_rules)
                 *(.mathpaint)
                 *(.text)
+                /* Group gen lifetimes with fixed-slot and uSTL allocation. */
+                . = ALIGN(32);
+                _cas_hot_begin = .;
+                kgen.o(.text.*13destroy_owner*)
+                kgen.o(.text._ZN4giac3genC2ERKS0_ .text._ZN4giac3genD2Ev)
+                kgen.o(.text._ZN4giac3genaSERKS0_ .text._ZN4giac3genaSEi)
+                kgen.o(.text.cas_owner_* .text.cas_number_resize)
+                kgen.o(.text.cas_*buffer* .text.cas_resize_owned)
+                cas-memblock.o(.text.*)
+                _cas_hot_end = .;
                 *(.text.*)
         } > rom
 
         /* Read-only data, in ROM */
         .rodata : {
+                . = ALIGN(32);
+                /* One line for common type tags, one for the bit-index table. */
+                kgen.o(.rodata.*11cas_counted*)
+                kgen.o(.rodata.*11cas_low_bit*)
                 *(.mathfont)
                 *(.rodata)
                 *(.rodata.*)

@@ -65,11 +65,14 @@ cas-memblock.o: /home/parisse/casiolocal/lib/libustl.a Makefile
 	mv $@.tmp $@
 	$(RM) -f $@.input
 
-kgen.o: cas_bounds.h cas_exact.h cas_buffers.inc
+kgen.o: cas_assign.inc cas_bounds.h cas_exact.h cas_buffers.inc cas_owners.inc cas_pools.inc cas_owners.h
+ksubst.o: cas_tree.inc simplify_bounds.h $(wildcard simplify_*.inc)
+zsolve.o: cas_bounds.h cas_tree.inc solve_bounds.h $(wildcard solve_*.inc)
+zvecteur.o: cas_bounds.h solve_bounds.h solve_augmented.inc
 
 # SH4 GCC 7.3 duplicates branches in the teaching rules even at -Os.
 zschool.o: CXXFLAGS += -fno-tree-dominator-opts
-zschool.o: zschool.cc $(wildcard school_*.inc)
+zschool.o: zschool.cc solve_bounds.h $(wildcard school_*.inc)
 memory.o: CFLAGS += -O2 -ffreestanding -fno-tree-loop-distribute-patterns
 
 %.o: %.c

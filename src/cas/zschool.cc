@@ -3,6 +3,7 @@
 // complex parameters, non-linear substitutions and possible interior poles.
 #include "giacPCH.h"
 #include "cas_bounds.h"
+#include "solve_bounds.h"
 #include "hyper.h"
 
 namespace giac {

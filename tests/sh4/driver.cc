@@ -99,10 +99,14 @@ static bool buffer_test() {
   if (!first)
     return false;
   cas_buffer_free(first);
+  void * first48 = cas_buffer_resize(NULL, 48);
+  if (!first48)
+    return false;
+  cas_buffer_free(first48);
   for (unsigned round = 0; round < 3; ++round) {
     for (unsigned i = 0; i < 576; ++i) {
       slots[i] = (unsigned char *)cas_buffer_resize(NULL, 48);
-      if (!slots[i] || (!i && slots[i] != first))
+      if (!slots[i] || (!i && slots[i] != first48))
         return false;
       for (unsigned j = 0; j < 48; ++j)
         slots[i][j] = (i + j) ^ (i >> 8);
@@ -136,7 +140,7 @@ static bool buffer_test() {
 
 #endif
 
-// Cross the 1024-slot pool boundary, free alternate slots, then reuse them.
+// Fill the header pool and cross its boundary, free alternate slots, then reuse them.
 static bool pool_test() {
   giac::vecteur v;
   v.reserve(1152);
@@ -540,8 +544,8 @@ extern "C" void vm_main() {
 #endif
     if (!strcmp(s, "@owner-refusal")) {
       unsigned used = stats->used_memory;
-      if (!owner_refusal(48) || !owner_refusal(160) || !vm_idle() ||
-          used != stats->used_memory || ram3M.stats.total_failures != 2) {
+      if (!owner_refusal(16) || !owner_refusal(32) || !owner_refusal(48) || !owner_refusal(160) ||
+          !vm_idle() || used != stats->used_memory || ram3M.stats.total_failures != 4) {
         vm_serial("OWNER_REFUSAL_FAILED\t");
         field(ram3M.stats.total_failures);
         field(stats->used_memory - used);

@@ -52,6 +52,89 @@ matrix_helpers = re.findall(
     r"zvecteur\.o\(\.text\.\*(\w+)\*\)", (d / "prizm.ld").read_text()
 )
 symbols = (d / "khicasen.elf.symbols").read_text()
+
+
+def cas_layout():
+    """Check actual linked addresses, padding and the target's hot code group."""
+    source = d / "cas_pools.inc"
+    if not source.exists():
+        return {}
+    pools = {}
+    for words, width, label in re.findall(
+        r"^static CAS_POOL\((\d+),\s*(\d+)\) (pool\d+);", source.read_text(), re.M
+    ):
+        rows = re.findall(
+            r"^([0-9a-f]+)\s+\w+\s+O\s+\.bss\s+([0-9a-f]+) giac::" + label + "$",
+            symbols, re.M,
+        )
+        assert len(rows) == 1, f"Missing unique zero-initialized pool {label}"
+        address, size = (int(s, 16) for s in rows[0])
+        count, stride = int(words) * 32, int(width)
+        offset = ((int(words) + 1) * 4 + 31) & ~31
+        assert not (address & 31) and not (stride & 3) and 0 < int(words) <= 64
+        assert size == offset + stride * count
+        assert sections[".bss"][0] <= address < address + size <= sum(sections[".bss"])
+        pools[label] = dict(address=hex(address), payload=hex(address + offset),
+                            bytes=size, slots=count, stride=stride, header_bytes=offset)
+    assert set(pools) == {"pool16", "pool20", "pool32", "pool48", "pool160"}
+    ordered = sorted(pools, key=lambda k: int(pools[k]["address"], 16))
+    assert ordered == ["pool32", "pool48", "pool16", "pool160", "pool20"], (
+        "Pool order changed. Recheck the cache profiles."
+    )
+    for a, b in zip(ordered, ordered[1:]):
+        assert int(pools[a]["address"], 16) + pools[a]["bytes"] == int(pools[b]["address"], 16)
+    lookups = {}
+    for name, expected in (("cas_counted(unsigned char)::immediate", 256),
+                           ("cas_low_bit(unsigned int)::bit", 32)):
+        rows = re.findall(
+            r"^([0-9a-f]+)\s+\w+\s+O\s+\.rodata\s+([0-9a-f]+) " + re.escape(name) + "$",
+            symbols, re.M,
+        )
+        assert len(rows) == 1, name
+        address, size = (int(v, 16) for v in rows[0])
+        assert address % 32 == 0 and size == expected, name
+        lookups[name] = dict(address=hex(address), bytes=size)
+    bounds = {}
+    for marker in ("cas_hot_begin", "cas_hot_end"):
+        hit = re.findall(r"^([0-9a-f]+)\s+.*?\.text\s+0+ " + marker + "$", symbols, re.M)
+        assert len(hit) == 1, f"Missing CAS text marker {marker}"
+        bounds[marker] = int(hit[0], 16)
+    lo, hi = bounds["cas_hot_begin"], bounds["cas_hot_end"]
+    assert lo % 32 == 0 and regions["rom"][0] <= lo < hi <= sum(regions["rom"])
+    for name in ("cas_owner_alloc", "cas_owner_free", "cas_buffer_resize", "cas_buffer_free",
+                 "giac::gen::~gen()", "giac::gen::gen(giac::gen const&)",
+                 "ustl::memblock::reserve(unsigned int, bool)"):
+        hit = re.findall(r"^([0-9a-f]+)\s+.*?\bF\s+\.text\s+([0-9a-f]+) " + re.escape(name)
+                         + "$", symbols, re.M)
+        assert hit and all(lo <= int(a, 16) and int(a, 16) + int(s, 16) <= hi for a, s in hit), name
+    return dict(pools=pools, pool_order=ordered, pool_bytes=sum(x["bytes"] for x in pools.values()),
+                lookup_tables=lookups, hot_code_start=hex(lo), hot_code_bytes=hi - lo)
+
+
+def solver_layout():
+    if not (d / "solve_bounds.h").exists():
+        return {}
+    state = re.findall(
+        r"^([0-9a-f]+)\s+\w+\s+O\s+\.bss\s+([0-9a-f]+) giac::solve_run$", symbols, re.M
+    )
+    assert len(state) == 1 and int(state[0][1], 16) == 12
+    entries = {}
+    for section, names in [
+        (".text", ("school_affine_power", "solve_shape", "solve_inverse_size", "solve_tree",
+                   "solve_rhs", "solve_combination", "solve_linear")),
+        (".rominram", ("solve_stopped", "solve_row_at", "_solve", "_fsolve", "_linsolve", "gsolve")),
+    ]:
+        for name in names:
+            hits = re.findall(
+                r"^([0-9a-f]+)\s+.*?\bF\s+(\S+)\s+([0-9a-f]+) giac::" + name + r"\(",
+                symbols, re.M,
+            )
+            assert len(hits) == 1 and hits[0][1] == section, name
+            address, _, size = hits[0]
+            entries[name] = dict(address=address, section=section, code_bytes=int(size, 16))
+    return dict(state_address=state[0][0], state_bytes=int(state[0][1], 16), entries=entries)
+
+
 moved = {}
 conversion_names = (
     [
@@ -229,6 +312,9 @@ def formula_section(name):
 
 
 report = {
+    "cas_layout": cas_layout(),
+    "solver_layout": solver_layout(),
+    "solver_frames": [r for r in frames if r["function"].startswith(("zsolve.cc:", "solve_"))],
     "formula_bitmap": formula_section("mathfont"),
     "formula_paint": formula_section("mathpaint"),
     "scope": "SH4 linker/binary capacity and single compiler stack frames; no CG50 runtime measurements",
@@ -385,8 +471,12 @@ report = {
             "zdisplay.cc",
             "input_parser.cc",
             "kgen.cc",
+            *sorted(path.name for path in d.glob("cas_*.inc")),
+            *sorted(path.name for path in d.glob("cas_*.h")),
+            *sorted(path.name for path in d.glob("solve_*.inc")),
+            "solve_bounds.h",
             "gen.h",
-            "kglobal.cc",
+            "fraction.h",
             "ysym2poly.cc",
             "zlin.cc",
             "zschool.cc",

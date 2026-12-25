@@ -46,6 +46,7 @@ using namespace std;
 #include "csturm.h"
 #include "sparse.h"
 #include "giacintl.h"
+#include "solve_bounds.h"
 #ifdef HAVE_LIBGSL
 #include <gsl/gsl_roots.h>
 #include <gsl/gsl_multiroots.h>
@@ -56,6 +57,10 @@ using namespace std;
 #ifndef NO_NAMESPACE_GIAC
 namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
+
+  static_assert(sizeof(deg_t) == sizeof(short), "solver polynomial exponent width");
+#include "solve_control.inc"
+#include "solve_scan.inc"
 
   // FIXME intvar_counter should be contextized
   int intvar_counter = 0;
@@ -634,6 +639,9 @@ namespace giac {
   // inner solver
   void in_solve(const gen & e, const identificateur & x, vecteur & v, int isolate_mode,
                 GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return void(v = vecteur(1, undef));
     if (has_op(e, *at_equal) || has_op(e, *at_equal2)) {
       v = vecteur(1, gensizeerr(gettext("Bad equal in") + e.print(contextptr)));
       return;
@@ -977,7 +985,7 @@ namespace giac {
     }
     // if degree(w)=0, 1 or 2 solve it, otherwise error (should return ext)
     int d = int(w.size()) - 1;
-    if (!d)
+    if (d <= 0)
       return;
     if (d == 1) {
       gen tmp =
@@ -1233,6 +1241,9 @@ namespace giac {
 
   // v assumed to represent an irreducible dense 1-d poly
   vecteur solve(const vecteur & v, bool complexmode, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur(1, undef);
     vecteur res;
     int d = int(v.size()) - 1;
     if (d < 1)
@@ -1669,6 +1680,9 @@ namespace giac {
   }
 
   static void clean(gen & e, const identificateur & x, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return;
     if (e.type != _SYMB)
       return;
 #if 1
@@ -1687,6 +1701,8 @@ namespace giac {
         }
       }
       es = rationalize(e, x, contextptr);
+      if (solve_stopped())
+        return;
       if (lvarx(es, x).size() == 1) {
         e = es;
         return;
@@ -1720,25 +1736,6 @@ namespace giac {
         return;
       vecteur v = *ef._VECTptr;
       int vs = int(v.size());
-#if 0
-      // find num and den, check if gcd is 1, otherwise simplify
-      gen num(1),den(1);
-      for (int i=0;i<vs;++i){
-	if (v[i].is_symb_of_sommet(at_inv))
-	  den = den*v[i]._SYMBptr->feuille;
-	else {
-	  if (v[i].is_symb_of_sommet(at_pow) && v[i]._SYMBptr->feuille[1].type==_INT_ && v[i]._SYMBptr->feuille[1].val<0)
-	    den=den*inv(v[i],contextptr);
-	  else
-	    num= num*v[i];
-	}
-      }
-      gen g=gcd(num,den,contextptr);
-      if (!is_constant_wrt(g,x,contextptr)){
-	v=makevecteur(num,inv(den,contextptr));
-	vs=2;
-      }
-#endif
       for (int i = 0; i < vs; ++i)
         clean(v[i], x, contextptr);
       ef = gen(v, ef.subtype);
@@ -1748,6 +1745,9 @@ namespace giac {
 
   // detect product and powers
   void solve(const gen & e, const identificateur & x, vecteur & v, int isolate_mode, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return void(v = vecteur(1, undef));
     if (is_zero(e, contextptr)) {
       v.push_back(x);
       return;
@@ -1770,6 +1770,11 @@ namespace giac {
         // make copies of the answer (xcas_mode(contextptr)==1 compatibility)
         if (xcas_mode(contextptr) == 1 && e._SYMBptr->feuille._VECTptr->back().type == _INT_)
           ncopy = e._SYMBptr->feuille._VECTptr->back().val;
+        if (v.size() > CAS_SOLVE_CELLS ||
+            !cas_solve_fits(0, tmpv.size(), ncopy, CAS_SOLVE_CELLS - v.size())) {
+          solve_limit();
+          return void(v = vecteur(1, undef));
+        }
         const_iterateur it = tmpv.begin(), itend = tmpv.end();
         for (; it != itend; ++it) {
           for (int i = 0; i < ncopy; ++i)
@@ -1820,13 +1825,19 @@ namespace giac {
 
   // find the arguments of fractional power inside expression e
   vecteur lvarfracpow(const gen & e) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur();
     vecteur l0 = lvar(e), l;
     iterateur it = l0.begin(), itend = l0.end();
     for (; it != itend; ++it) {
+      if (it->type != _SYMB || it->_SYMBptr->feuille.type != _VECT ||
+          it->_SYMBptr->feuille._VECTptr->size() != 2)
+        continue;
       if (it->_SYMBptr->sommet == at_surd) {
         vecteur & arg = *it->_SYMBptr->feuille._VECTptr;
-        if (arg.size() == 2 && arg.back().type == _INT_ &&
-            absint(arg.back().val) <= MAX_ALG_EXT_ORDER_SIZE) {
+        if (arg.back().type == _INT_ && arg.back().val >= -MAX_ALG_EXT_ORDER_SIZE &&
+            arg.back().val <= MAX_ALG_EXT_ORDER_SIZE) {
           l.push_back(arg[0]);
           l.push_back(arg[1]);
           l.push_back(*it);
@@ -1835,8 +1846,8 @@ namespace giac {
       }
       if (it->_SYMBptr->sommet == at_NTHROOT) {
         vecteur & arg = *it->_SYMBptr->feuille._VECTptr;
-        if (arg.size() == 2 && arg.front().type == _INT_ &&
-            absint(arg.front().val) <= MAX_ALG_EXT_ORDER_SIZE) {
+        if (arg.front().type == _INT_ && arg.front().val >= -MAX_ALG_EXT_ORDER_SIZE &&
+            arg.front().val <= MAX_ALG_EXT_ORDER_SIZE) {
           l.push_back(arg[1]);
           l.push_back(arg[0]);
           l.push_back(*it);
@@ -1846,23 +1857,20 @@ namespace giac {
       if (it->_SYMBptr->sommet != at_pow)
         continue;
       vecteur & arg = *it->_SYMBptr->feuille._VECTptr;
-      gen g = arg[1], expnum, expden;
-      if (g.type == _FRAC) {
-        expnum = g._FRACptr->num;
+      const gen & g = arg[1];
+      gen expden;
+      if (g.type == _FRAC)
         expden = g._FRACptr->den;
-      } else {
-        if ((g.type != _SYMB) || (g._SYMBptr->sommet != at_prod))
+      else {
+        if (!g.is_symb_of_sommet(at_prod) || g._SYMBptr->feuille.type != _VECT)
           continue;
-        gen & arg1 = g._SYMBptr->feuille;
-        if (arg1.type != _VECT)
+        const vecteur & v = *g._SYMBptr->feuille._VECTptr;
+        if (v.size() != 2 || !v[1].is_symb_of_sommet(at_inv))
           continue;
-        vecteur & v = *arg1._VECTptr;
-        if ((v.size() != 2) || (v[1].type != _SYMB) || (v[1]._SYMBptr->sommet == at_inv))
-          continue;
-        expnum = v[0];
         expden = v[1]._SYMBptr->feuille;
       }
-      if (expden.type != _INT_ || absint(expden.val) > MAX_ALG_EXT_ORDER_SIZE)
+      if (expden.type != _INT_ || expden.val < -MAX_ALG_EXT_ORDER_SIZE ||
+          expden.val > MAX_ALG_EXT_ORDER_SIZE)
         continue;
       l.push_back(arg[0]);
       l.push_back(expden.val);
@@ -1893,6 +1901,9 @@ namespace giac {
   static void solve_fracpow(const gen & e, const identificateur & x, const vecteur & eq,
                             const vecteur & listvars, vecteur & fullres, int isolate_mode,
                             GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return void(fullres = vecteur(1, undef));
     vecteur equations(eq);
     if (e.type == _IDNT) {
       if (*e._IDNTptr == x && !equalposcomp(find_excluded(x, contextptr), zero)) {
@@ -1990,6 +2001,13 @@ namespace giac {
     // solve(sin(3x)=cos(x))
     if (is_rewritable_as_trigprod(expr, contextptr))
       return expr;
+    if (solve_run.depth && !solve_combination(lv)) {
+      // A product can still be solved one factor at a time.
+      if (expr.is_symb_of_sommet(at_prod))
+        return expr;
+      solve_limit();
+      return undef;
+    }
     gen tmp;
     if (lv.size() == 2 && lv[0].type == _SYMB && lv[1].type == _SYMB &&
         lv[0]._SYMBptr->feuille == lv[1]._SYMBptr->feuille)
@@ -2126,6 +2144,9 @@ namespace giac {
 
   static vecteur solve_cleaned(const gen & e, const gen & e_check, const identificateur & x,
                                int isolate_mode, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur(1, undef);
     if (e.is_symb_of_sommet(at_exp))
       return vecteur(0);
     gen expr(e), a, b;
@@ -2296,13 +2317,21 @@ namespace giac {
       return res;
     }
     expr = rationalize(expr, x, contextptr);
+    if (solve_stopped())
+      return vecteur(1, undef);
     // Checking for fractional power
     //vecteur surd1,surd2; // ggb 4089
     //surd2pow(expr,surd1,surd2,contextptr);
     //if (!surd1.empty()) expr=subst(expr,surd1,surd2,false,contextptr);
     // Remark: algebraic extension could also be solved using resultant
     vecteur ls(lvarfracpow(expr, x, contextptr));
+    if (solve_stopped())
+      return vecteur(1, undef);
     if (!ls.empty()) { // Use auxiliary variables
+      if (!solve_radicals(ls, &expr)) {
+        solve_limit();
+        return vecteur(1, undef);
+      }
       int s = int(ls.size()) / 3;
       vecteur substin, substout, equations, listvars(lvarx(expr, x, true));
       // remove ls from listvars, add aux var instead
@@ -2347,10 +2376,16 @@ namespace giac {
       }
       gen expr1 = subst(expr, substin, substout, false, contextptr);
       expr1 = factor(expr1, false, contextptr);
-      if (is_undef(expr1))
+      if (is_undef(expr1)) {
+        purgenoassume(assumedvars, contextptr);
         return vecteur(1, expr1);
+      }
       vecteur fullres;
       solve_fracpow(expr1, x, equations, listvars, fullres, isolate_mode, contextptr);
+      if (solve_stopped()) {
+        purgenoassume(assumedvars, contextptr);
+        return vecteur(1, undef);
+      }
       // Check that e_check at x=fullres is 0
       // Only if expr1 does not depend on other variables than x
       vecteur othervar(1, x), res;
@@ -2434,6 +2469,7 @@ namespace giac {
     }
     // -> exp/ln
     expr = pow2expln(expr, x, contextptr);
+    solve_mode_guard restore(complex_mode(contextptr));
     bool setcplx = complexmode && complex_mode(contextptr) == false;
     if (setcplx)
       complex_mode(true, contextptr);
@@ -2449,6 +2485,12 @@ namespace giac {
         int n = p.lexsorted_degree();
         int n0 = p.valuation(0);
         n -= n0;
+        // Complex enumeration emits n roots. The real binomial shortcut
+        // below needs at most two regardless of the exponent.
+        if (complexmode && n > CAS_SOLVE_DEGREE) {
+          solve_limit();
+          return vecteur(1, undef);
+        }
         if (n > 3) {
           std::vector<monomial<gen>>::const_iterator it = p.coord.begin(), itend = p.coord.end();
           polynome p1 = Tnextcoeff<gen>(it, itend);
@@ -2515,6 +2557,14 @@ namespace giac {
               return solve_subst(res, x, lvarxexpr.front(), isolate_mode, contextptr);
             }
           }
+          if (n > CAS_SOLVE_DEGREE) {
+            solve_limit();
+            return vecteur(1, undef);
+          }
+#ifdef KHICAS_OWNER_SLOTS
+          if (!cas_require_room(cas_solve_coefficients(n)))
+            return vecteur(1, undef);
+#endif
         }
       }
     }
@@ -2612,6 +2662,9 @@ namespace giac {
   }
 
   vecteur solve(const gen & e, const identificateur & x, int isolate_mode, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur(1, undef);
     ck_isolate_mode(isolate_mode, x, contextptr);
     if (is_undef(e))
       return vecteur(0);
@@ -2650,7 +2703,16 @@ namespace giac {
     if (!v.empty())
       return vecteur(1, gensizeerr("Invalid function " + v.front().print(contextptr) +
                                    " perhaps a missing * for multiplication"));
+    if (expr.is_symb_of_sommet(at_exp))
+      return vecteur(0);
+    unsigned left = CAS_SOLVE_NODES;
+    if (!solve_tree(expr, left, 0, 0, true)) {
+      solve_limit();
+      return vecteur(1, undef);
+    }
     clean(expr, x, contextptr);
+    if (solve_stopped())
+      return vecteur(1, undef);
     vecteur res = solve_cleaned(expr, e, x, isolate_mode, contextptr);
     if (has_op(expr, *at_unit)) {
       gen tmp = eval(res, 1, contextptr);
@@ -2683,6 +2745,9 @@ namespace giac {
   }
 
   vecteur solve(const gen & e, const gen & x, int isolate_mode, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur(1, undef);
     bool complexmode = isolate_mode & 1;
     vecteur res;
     if (x.type != _IDNT) {
@@ -2909,7 +2974,9 @@ namespace giac {
       return _solve(subst(args, v, w, false, contextptr), contextptr);
     }
     vecteur v(solvepreprocess(args, complex_mode(contextptr), contextptr));
-    if (v.size() > 1 && v[1].is_symb_of_sommet(at_unquote))
+    if (v.size() < 2)
+      return v.empty() ? gensizeerr(contextptr) : gen(v);
+    if (v[1].is_symb_of_sommet(at_unquote))
       v[1] = eval(v[1], 1, contextptr);
     int s = int(v.size());
     if (s && ckmatrix(v[0])) {
@@ -3079,6 +3146,10 @@ namespace giac {
           a1 = a1._SYMBptr->feuille;
           a2 = -a2;
         }
+        if (!solve_inverse_size(a1, a2) || !solve_inverse_size(a2, a1)) {
+          solve_limit();
+          return undef;
+        }
         // solve(simplify(surd((5/10),570)^(x))=(8/10))
         if (a2.type != _VECT && !is_zero(a2) &&
             (!lvarx(a1, v.back()).empty() || !lvarx(a2, v.back()).empty())) {
@@ -3193,6 +3264,13 @@ namespace giac {
     return vres;
   }
   gen _solve(const gen & args, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return undef;
+    if (!solve_shape(args)) {
+      solve_limit();
+      return undef;
+    }
     if (args.type == _STRNG && args.subtype == -1)
       return args;
     if (is_equal(args) && args._SYMBptr->feuille[1] == 0 &&
@@ -3205,6 +3283,8 @@ namespace giac {
       }
     }
     gen res = _solve_uncompressed(args, contextptr);
+    if (solve_stopped())
+      return undef;
     if (res.type == _VECT) {
       vecteur v = *res._VECTptr;
       comprim(v);
@@ -3958,6 +4038,13 @@ namespace giac {
 
   // fsolve(expr,var[,interval/guess,method])
   gen _fsolve(const gen & args, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return undef;
+    if (!solve_shape(args)) {
+      solve_limit();
+      return undef;
+    }
     if (args.type == _STRNG && args.subtype == -1)
       return args;
     if (calc_mode(contextptr) == 1 && args.type != _VECT)
@@ -3965,6 +4052,8 @@ namespace giac {
     vecteur v(plotpreprocess(args, contextptr));
     gen res = undef;
     res = in_fsolve(v, contextptr);
+    if (solve_stopped())
+      return undef;
     if (calc_mode(contextptr) != 1)
       return res;
     // ggb always in a list
@@ -4005,6 +4094,9 @@ namespace giac {
   }
 
   gen in_fsolve(vecteur & v, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return undef;
     if (is_undef(v))
       return v;
     bool interv = false;
@@ -4444,34 +4536,38 @@ namespace giac {
   static define_unary_function_eval_quoted(__cfsolve, &_cfsolve, _cfsolve_s);
   define_unary_function_ptr5(at_cfsolve, alias_at_cfsolve, &__cfsolve, _QUOTE_ARGUMENTS, true);
 
-  vecteur sxa(const vecteur & sl_orig, const vecteur & x, GIAC_CONTEXT) {
-    vecteur sl(sl_orig);
-    int d;
-    d = int(x.size());
-    int de;
-    de = int(sl.size());
-    for (int i = 0; i < de; i++) {
-      //gen e:
-      //e=sl[i];
-      if ((sl[i].type == _SYMB) &&
-          ((*sl[i]._SYMBptr).sommet == at_equal || (*sl[i]._SYMBptr).sommet == at_equal2 ||
-           (*sl[i]._SYMBptr).sommet == at_same)) {
-        sl[i] = (*sl[i]._SYMBptr).feuille[0] - (*sl[i]._SYMBptr).feuille[1];
-      }
-    }
+  vecteur sxa(const vecteur & equations, const vecteur & x, GIAC_CONTEXT) {
+    const unsigned d = x.size();
     vecteur A;
-    for (int i = 0; i < de; i++) {
-      vecteur li(d + 1);
-      gen lo = sl[i];
-      for (int j = 0; j < d; j++) {
-        lo = subst(lo, x[j], 0, false, contextptr);
-        li[j] = derive(sl[i], x[j], contextptr);
+#ifdef KHICAS_OWNER_SLOTS
+    static_assert(sizeof(gen) == 8 && sizeof(ref_vecteur) == 20, "sxa storage contract");
+    unsigned bytes = cas_solve_storage(equations.size(), d);
+    if (!equations.empty() && (!bytes || !cas_require_room(bytes)))
+      return vecteur(1, gensizeerr(contextptr));
+#endif
+    A.reserve(equations.size());
+    for (unsigned i = 0; i < equations.size(); ++i) {
+      gen e = equal2diff(equations[i]), lo(e);
+#ifdef KHICAS_OWNER_SLOTS
+      ref_vecteur * storage = try_simplify_vector(d + 1);
+      if (!storage)
+        return vecteur(1, gensizeerr(contextptr));
+      A.push_back(gen(storage));
+#else
+    A.push_back(gen(vecteur(d + 1)));
+#endif
+      vecteur & row = *A.back()._VECTptr;
+      for (unsigned j = 0; j < d; ++j) {
+        if (lo.type != _INT_ || x[j].type != _IDNT)
+          lo = subst(lo, x[j], 0, false, contextptr);
+        row[j] = derive(e, x[j], contextptr);
       }
-      li[d] = lo;
-      A.push_back(li);
+      row[d] = lo;
     }
-    return (A);
+    return A;
   }
+
+#include "solve_rows.inc"
 
   vecteur linsolve(const vecteur & sl, const vecteur & x, GIAC_CONTEXT) {
     if (sl.empty())
@@ -4479,7 +4575,13 @@ namespace giac {
     vecteur A;
     if (ckmatrix(sl)) {
       unsigned int n = unsigned(sl.size());
-      if (n >= GIAC_PADIC && n == x.size() && is_integer_matrice(sl) && is_integer_vecteur(x)) {
+      if (n >= GIAC_PADIC && n == x.size() && n == sl.front()._VECTptr->size() &&
+          is_integer_matrice(sl) && is_integer_vecteur(x)) {
+#ifdef KHICAS_OWNER_SLOTS
+        unsigned bytes = cas_solve_workspace(n, n);
+        if (!bytes || !cas_require_room(bytes))
+          return vecteur(1, undef);
+#endif
         gen p, det_mod_p, h2;
         int res = padic_linsolve(sl, x, A, p, det_mod_p, h2);
         if (res == 1)
@@ -4505,12 +4607,14 @@ namespace giac {
         A.push_back(-x);
       }
       A = mtran(A);
-      //int c=int(A.front()._VECTptr->size());
       vecteur B = -mker(A, contextptr);
       if (is_undef(B) || B.empty())
         return B;
       // The last element of B must have a non-zero last component
-      vecteur Bend = *B.back()._VECTptr;
+      const vecteur * basis = solve_row_at(B, B.size(), sl.front()._VECTptr->size(), B.size() - 1);
+      if (!basis)
+        return vecteur(1, gendimerr(contextptr));
+      const vecteur & Bend = *basis;
       gen last = Bend.back();
       if (is_zero(last, contextptr))
         return vecteur(0);
@@ -4519,11 +4623,15 @@ namespace giac {
       int s = int(B.size());
       for (int k = 0; k < s - 1; k++)
         R = R + gen("C_" + print_INT_(k), contextptr) * B[k];
+      if (R.type != _VECT || R._VECTptr->empty())
+        return vecteur(1, gendimerr(contextptr));
       vecteur res = *R._VECTptr;
       res.pop_back();
       return res;
     }
     A = sxa(sl, x, contextptr);
+    if (is_undef(A))
+      return A;
     vecteur B, R(x);
     gen rep;
     if (A.size() == 2 && x.size() == 2) {
@@ -4545,31 +4653,24 @@ namespace giac {
       }
     } else
       B = mrref(A, contextptr);
-    //COUT<<B<<'\n';
-    int d = int(x.size());
-    int de = int(sl.size());
-    for (int i = 0; i < de; i++) {
-      vecteur li(d + 1);
-      for (int k = 0; k < d + 1; k++) {
-        li[k] = B[i][k];
+    const unsigned d = x.size(), de = sl.size();
+    for (unsigned i = 0; i < de; ++i) {
+      const vecteur * row = solve_row_at(B, de, d, i);
+      if (!row)
+        return vecteur(1, gendimerr(contextptr));
+      const vecteur & li = *row;
+      unsigned j = i < d ? i : d;
+      while (j < d && li[j] == 0)
+        ++j;
+      if (j == d) {
+        if (!is_zero(li[d], contextptr))
+          return vecteur(0);
+        continue;
       }
-      int j;
-      j = i;
-      while (j < d && li[j] == 0) {
-        j = j + 1;
-      }
-      if (j == d && !is_zero(li[d], contextptr)) {
-        return vecteur(0);
-      } else {
-        if (j < d) {
-          rep = -li[d];
-          for (int k = j + 1; k < d; k++) {
-            rep = rep - li[k] * x[k];
-          }
-          rep = rdiv(rep, li[j], contextptr);
-          R[j] = rep;
-        }
-      }
+      rep = -li[d];
+      for (unsigned k = j + 1; k < d; ++k)
+        rep = rep - li[k] * x[k];
+      R[j] = rdiv(rep, li[j], contextptr);
     }
     return R;
   }
@@ -4656,34 +4757,20 @@ namespace giac {
       if (!is_permu(*P._VECTptr, p, contextptr))
         return gensizeerr(contextptr);
       matrice b;
-      int n = int(B._VECTptr->size());
-      bool mat = ckmatrix(B);
-      if (!mat) {
-        b = vecteur(1, B);
-        if (!ckmatrix(b))
-          return gensizeerr(contextptr);
-      } else
-        b = mtran(*B._VECTptr);
-      bool map = L.type == _MAP && U.type == _MAP;
-      if (!map && (!ckmatrix(L) || !ckmatrix(U)))
-        return gensizeerr(contextptr);
-      if (n != int(p.size()) ||
-          (!map && (n != int(L._VECTptr->size()) || n != int(U._VECTptr->size()))))
+      unsigned n = p.size();
+      bool mat;
+      if (!is_squarematrix(L) || !is_squarematrix(U) || n != L._VECTptr->size() ||
+          n != U._VECTptr->size() || !solve_rhs(B, n, b, mat))
         return gendimerr(contextptr);
       vecteur res;
       res.reserve(b.size());
       for (unsigned i = 0; i < b.size(); ++i) {
         const vecteur & Bv = *b[i]._VECTptr;
         vecteur c(n), y(n), x(n);
-        for (int i = 0; i < n; ++i)
-          c[i] = Bv[p[i]];
-        // now solve L*(U*X)=c
-        if (map) {
-          return gensizeerr(contextptr);
-        } else {
-          linsolve_l(*L._VECTptr, c, y);
-          linsolve_u(*U._VECTptr, y, x);
-        }
+        for (unsigned j = 0; j < n; ++j)
+          c[j] = Bv[p[j]];
+        linsolve_l(*L._VECTptr, c, y);
+        linsolve_u(*U._VECTptr, y, x);
         if (!mat)
           return x;
         res.push_back(x);
@@ -4696,14 +4783,10 @@ namespace giac {
       // maybe it's a triangular system
       matrice & m = *v[0]._VECTptr;
       int n = int(m.size());
-      bool mat = ckmatrix(v[1]);
+      bool mat;
       vecteur b, res;
-      if (!mat) {
-        b = vecteur(1, v[1]);
-        if (!ckmatrix(b))
-          return gensizeerr(contextptr);
-      } else
-        b = mtran(*v[1]._VECTptr);
+      if (!solve_rhs(v[1], n, b, mat))
+        return gendimerr(contextptr);
       if (n >= 2) {
         if (is_zero(m[0][1], contextptr)) {
           // lower triangular?
@@ -4747,7 +4830,7 @@ namespace giac {
     }
     if (v[1].type == _IDNT)
       v[1] = eval(v[1], eval_level(contextptr), contextptr);
-    gen syst = apply(v[0], equal2diff), vars = v[1];
+    gen syst = apply(v[0], equal2diff);
     gen res = linsolve(syst, v[1], contextptr);
     if (eq)
       res = _list2exp(makesequence(res, v[1]), contextptr);
@@ -4762,91 +4845,6 @@ namespace giac {
                                            _resoudre_systeme_lineaire_s);
   define_unary_function_ptr5(at_resoudre_systeme_lineaire, alias_at_resoudre_systeme_lineaire,
                              &__resoudre_systeme_lineaire, _QUOTE_ARGUMENTS, true);
-
-  /*
-  gen iter(const gen & f, const gen & x,const gen & arg,int maxiter,double eps, int & b){
-    gen a=arg;
-    complex<double> olda;
-    complex<double> ad;
-    b=0;
-    ad=gen2complex_d(a);
-    //COUT<<"a"<<a<<'\n';
-    //COUT<<"ad"<<ad<<'\n';
-    for (int j=1;j<=maxiter;j++){
-      olda=ad;
-      // COUT << f << " " << x << " " << a << '\n';
-      a=subst(f,x,a).evalf();
-      // COUT<<"a"<<a<<'\n';
-      //a=a.evalf();
-      //ad=a._DOUBLE_val;
-      ad=gen2complex_d(a);
-      // COUT<<"a"<<a<<'\n';
-      // COUT<<"ad"<<ad<<'\n';
-      // COUT<<"j"<<j<<"abs"<<abs(ad-olda)<<'\n';
-      if (eps>abs(ad-olda)) {
-	b=1; return(a);
-      }
-    }
-    return(a);
-  }
-
-  gen newtona(const gen & f, const gen & x, const gen & arg,int niter1, int niter2, double eps1,double eps2,double prefact1,double prefact2, int & b){
-    if (x.type!=_IDNT)
-      settypeerr(gettext("2nd arg must be an identifier"));
-    //COUT<<a<<'\n';
-    gen a=arg;
-    gen g1;
-    gen g;
-    g1=x-gen(prefact1)*rdiv(f,derive(f,x));
-    // sym_sub(x,sym_mult(rdiv(9,10),rdiv(f,derive(f,x))));
-    try {
-      a= iter(g1,x,a,niter1,eps1,b);
-      g=x-gen(prefact2)*rdiv(f,derive(f,x));
-      a= iter(g,x,a,niter2,eps2,b);
-    }
-    catch (std::runtime_error & err){
-      last_evaled_argptr(contextptr)=NULL;
-      b=0;
-    }
-    return a;
-  }
-
-  gen newton(const gen & f, const gen & x,const gen & guess,int niter1,int niter2,double eps1,double eps2,double prefact1,double prefact2){
-    bool guess_first=is_undef(guess);
-    for (int j=1;j<5;j++,niter2 *=2, niter1 *=2){
-      gen a;
-      int b;
-      //on prend un départ au hasard (a=x0=un _DOUBLE_)
-      // a=gen(2.0);
-      if (guess_first)
-	a=j*4*(rand()/(RAND_MAX+1.0)-0.5);
-      else {
-	a=guess;
-	guess_first=true;
-      }
-      // COUT<<j<<"j"<<a<<'\n';
-      gen e;
-      e=newtona(f, x, a,niter1,niter2,eps1,eps2,prefact1,prefact2,b);
-      if (b==1) return e;
-      gen c;
-      c=j*4*(rand()/(RAND_MAX+1.0)-0.5);
-      // COUT<<j<<"j"<<c<<'\n';
-      // g=x-gen(0.5)*rdiv(f,derive(f,x));
-      gen ao(gen(0.0),c);
-      // COUT<<"ao"<<ao<<'\n';
-      gen e0= newtona(f, x, ao,niter1,niter2,eps1,eps2,prefact1,prefact2,b);
-      if (b==1)
-	return(e0);
-      gen a1(a,c);
-      // COUT<<j<<"j,a1"<<a1<<'\n';
-      e0= newtona(f, x, a1,niter1,niter2,eps1,eps2,prefact1,prefact2,b);
-      if (b==1)
-	return(e0);
-    }
-    setsizeerr(gettext("nontrouve"));
-    return(0);
-  }
-  */
 
   static gen newton_rand(int j, bool real, double xmin, double xmax, GIAC_CONTEXT) {
     gen a = gen(giac_rand(contextptr));
@@ -4957,7 +4955,6 @@ namespace giac {
           }
           // of << d << " " << '\n';
           // of << k << " " << invdf << " " << " " << f << " " << x << " " << a << " " << fa << " " << d << " " << epsg1 << '\n';
-          // CERR << k << " " << invdf << " " << " " << f << " " << x << " " << a << " " << fa << " " << d << " " << epsg1 << '\n';
           b = a + lambda * d;
           if (xmin < xmax) {
             if (!is_zero(im(b, contextptr), contextptr) || is_greater(xmin, b, contextptr) ||
@@ -5301,15 +5298,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
           }
           (*quo)[it - it0].coord.push_back(monomial<gen>(a, pt->index - it->coord.front().index));
         }
-#if 0
-	polynome temp=it->shift(pt->index-it->coord.front().index,a);
-	if (is_one(b))
-	  rem = rem-temp;
-	else {
-	  rem = b*rem - temp;
-	  inplace_ppz(rem);
-	}
-#else
         TMP1.coord.clear();
         TMP2.coord.clear();
         Shift(it->coord, pt->index - it->coord.front().index, a, TMP1.coord);
@@ -5317,7 +5305,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
           rem *= b;
         rem.TSub(TMP1, TMP2);
         swap(rem.coord, TMP2.coord);
-#endif
       }
     }
     if (quo && (!env || !env->moduloon)) {
@@ -5411,17 +5398,10 @@ gen inplace_ppz(polynome & p, bool divide = true) {
   // Will work for a few order only
   // add total degree for faster comparisons
   struct heap_index {
-#if 0
-    unsigned short order:4;
-    unsigned short resi:22; // position in res[G[i]], up to 2^22 monomials allowed
-    unsigned short qi:22; // same for quotients[i]
-    unsigned short tdeg; // total degree of the product of monomial
-#else
     unsigned short resi;
     unsigned short qi;
     unsigned short order;
     unsigned short tdeg; // total degree of the product of monomial
-#endif
     unsigned short i; // position in G
     index_m lm;       // records the leading monomial
     heap_index() : resi(0), qi(0), order(0), tdeg(0), i(0) {}
@@ -5709,16 +5689,12 @@ gen inplace_ppz(polynome & p, bool divide = true) {
         }
         TMP1.coord.clear();
         TMP2.coord.clear();
-#if 0
-	linear_combination(rem,b,res[G[i]],-a,pt->index-res[G[i]].coord.front().index,TMP2);
-#else
         Shift(res[G[i]].coord, pt->index - res[G[i]].coord.front().index, a, TMP1.coord);
         if (!is_one(b)) {
           rem *= -b;
           rem.TAdd(TMP1, TMP2);
         } else
           rem.TSub(TMP1, TMP2);
-#endif
         swap(rem.coord, TMP2.coord);
         // zint_ppz(rem);
       }
@@ -5815,23 +5791,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
     // Update G by removing elements with leading monomial >= leading monomial of h
     C.clear();
     C.reserve(G.size());
-#if 0 // sort G by leading monomial increasing order
-    bool pospushed=false;
-    for (unsigned i=0;i<G.size();++i){
-      if (!res[G[i]].coord.empty() && !(res[G[i]].coord.front().index>=h0)){
-	// reduce res[G[i]] with respect to h
-	reduce(res[G[i]],&h,&h+1,res[G[i]],env);
-	if (!pospushed && res[G[i]].is_strictly_greater(res[G[i]].coord.front().index,h0)){
-	  pospushed=true;
-	  C.push_back(pos);
-	}
-	C.push_back(G[i]);
-      }
-      // NB: removing all pairs containing i in it does not work
-    }
-    if (!pospushed)
-      C.push_back(pos);
-#else // without sorting G
     for (unsigned i = 0; i < G.size(); ++i) {
       if (!res[G[i]].coord.empty() && !(res[G[i]].coord.front().index >= h0)) {
         // reduce res[G[i]] with respect to h
@@ -5842,7 +5801,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
       // NB: removing all pairs containing i in it does not work
     }
     C.push_back(pos);
-#endif
     swap(C, G);
   }
 
@@ -6106,32 +6064,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
         ++li;
         ++c;
       }
-#if 0 // creates 0 in column c==lmax-1
-      if (li==lmax-1 && c==li && !is_zero(piv=(*mat[li]._VECTptr)[c],contextptr)){
-	if (c)
-	  bareiss=(*mat[c-1]._VECTptr)[c-1];
-	else
-	  bareiss=1;
-	for (li=0;li<lmax-1;++li){
-	  vecteur & w=*mat[li]._VECTptr;
-	  coeff=w[c];
-	  vecteur & v =*mat[lmax-1]._VECTptr;
-	  if (is_zero(coeff,contextptr)){
-	    gen x=piv/bareiss,num,den;
-	    if (!is_one(x) && !is_minus_one(x)){
-	      fxnd(x,num,den);
-	      inplace_multvecteur(num,w,c+1);
-	      if (!is_one(den))
-		inplace_divvecteur(w,den,c+1);
-	    }
-	  }
-	  else {
-	    w[c]=0;
-	    inplace_linear_combination(-coeff,v,piv,w,bareiss,c+1,TMP1,TMP2);
-	  }
-	}
-      }
-#endif
       const vecteur & l = *mat.back()._VECTptr;
       if (li == lmax - 1 && c < cmax) {
         // search in current line for first non-zero pivot
@@ -6213,216 +6145,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
     }
     return true;
   }
-
-#if 0
-  // try to convert a basis G to a lex basis Glex
-  bool fglm1_lex(const vectpoly & G,vectpoly & Glex,unsigned maxpow,environment * env,GIAC_CONTEXT){
-    Glex.clear();
-    if (G.empty())
-      return true;
-    const polynome & G0=G.front();
-    unsigned dim=G0.dim;
-    vector<index_m> monomials,rmonomials;
-    // monomials contains the list of indexes of input monomials
-    vectpoly reduced;
-    // reduced[i] is the reduction wrt G of monomials[i]
-    // rmonomials is the list of monomials of all reduced[i]
-    // they are sorted in increasing lex order
-    index_m idxm(dim);
-    index_t idxt(dim);
-    polynome M(G0.dim,G0),R(G0.dim,G0);
-    M.coord.push_back(monomial<gen>(1,idxm));
-    gen m;
-    reduce(M,&G.front(),&G.back()+1,R,m,env);
-    if (R.coord.empty()){
-      Glex.push_back(M);
-      return true;
-    }
-    monomials.push_back(idxm);
-    rmonomials.push_back(idxm);
-    reduced.push_back(R);
-    matrice lignes,syst,syst0;
-    idxt[dim-1]=1;
-    for (;;){
-      if (sum_degree(idxt)>maxpow)
-	return false;
-      bool found=false;
-      // reduce monomial w.r.t. G (G order)
-      idxm=index_t(idxt);
-      M.coord.front().index=idxm;
-      gen m;
-      if (debug_infolevel>0)
-	CERR << CLOCK() << " reduce begin " << '\n';
-      reduce(M,&G.front(),&G.back()+1,R,m,env);
-      if (debug_infolevel>0)
-	CERR << CLOCK() << " reduce end " << '\n';
-      if (R.coord.empty()){
-	Glex.push_back(M);
-	break;
-      }
-      R /= m;
-      // can we express the reduction as a linear combination of the preceding ones?
-      // 1st check by updating rmonomial, if we need to add a monomial there answer is no
-      int pos;
-      bool inserted=false;
-      for (unsigned i=0;i<R.coord.size();++i){
-	// CERR << rmonomials << " " << R.coord[i].index << '\n';
-	pos=find(rmonomials,R.coord[i].index);
-	if (pos<0){
-	  rmonomials.insert(rmonomials.begin()-pos,R.coord[i].index);
-	  inserted=true;
-	}
-      }
-      // if i==R.coord.size(), solve linear system to find linear. comb.
-      if (!inserted){
-	if (debug_infolevel>0){
-	  if (R==M)
-	    CERR << "R=M " ;
-	  CERR << CLOCK() << " fill matrix " << '\n';
-	}
-	lignes.clear();
-	lignes.reserve(reduced.size()+1);
-	for (unsigned k=0;k<reduced.size();k++){
-	  lignes.push_back(coeffs(reduced[k],rmonomials,env));
-	}
-	lignes.push_back(coeffs(R,rmonomials,env));
-	int nunknown=lignes.size();
-	vecteur B;
-	mtran(lignes,syst);
-	int neq=syst.size();
-	bool checked=false;
-#if 0
-	// scan lines of syst to simplify the system
-	// if a line contains only 1 non-zero coeff (except last col)
-	// we can determine the unknown of that column
-	vecteur sol(nunknown,undef);
-	vecteur syst1(syst);
-	unsigned totalfound=0;
-	for (;;){
-	  unsigned found=0;
-	  for (unsigned i=0;i<syst1.size();++i){
-	    unsigned pos=-1;
-	    const vecteur & current=*syst1[i]._VECTptr;
-	    gen somme;
-	    for (unsigned j=0;j<nunknown-1;j++){
-	      if (is_zero(current[j],contextptr))
-		continue;
-	      if (sol[j]==undef){
-		if (pos==-1)
-		  pos=j;
-		else {
-		  pos=-1;
-		  break;
-		}
-	      }
-	      else
-		somme += current[j]*sol[j];
-	    }
-	    if (pos!=-1){
-	      sol[pos]=(current[nunknown-1]-somme)/current[pos];
-	      syst1.erase(syst1.begin()+i);
-	      --i;
-	      ++found;
-	      ++totalfound;
-	      if (totalfound==nunknown-1)
-		break;
-	    }
-	  }
-	  if (found==0 || totalfound==nunknown-1)
-	    break;
-	}
-	if (totalfound==nunknown-1){
-	  sol[nunknown-1]=1;
-	  checked=true;
-	  if (is_zero(multmatvecteur(syst,sol),contextptr))
-	    B=vecteur(1,sol);
-	}
-	// lignes.size()== number of unknowns, syst.size()=numbers of equations
-	// first try to solve with number of equations=number of unknowns -1 ?
-	// if the ker is dim 1 we can check that full_syst*ker[0]=0
-	if (neq>nunknown){
-	  syst0=vecteur(syst.begin(),syst.begin()+nunknown-1);
-	  mker(syst0,B,contextptr);
-	  if (B.size()!=1)
-	    B.clear();
-	  else {
-	    checked=true;
-	    if (!is_zero(multmatvecteur(syst,B),contextptr))
-	      B.clear();
-	  }
-	}
-#endif
-	if (!checked){
-	  gen m;
-	  for (unsigned i=0;i<syst.size();++i){
-	    lcmdeno(*syst[i]._VECTptr,m,context0);
-	  }
-	  if (debug_infolevel>0)
-	    CERR << CLOCK() << " ker begin " << neq << "*" << nunknown << '\n';
-	  mker(syst,B,contextptr);
-	  if (debug_infolevel>0)
-	    CERR << CLOCK() << " ker end " << '\n';
-	}
-	if (is_undef(B) || B.empty())
-	  ;
-	else {
-	  // The last element of B must have a non-zero last component
-	  vecteur Bend=*B.back()._VECTptr;
-	  gen last=Bend.back();
-	  if (!is_zero(last,contextptr)){
-	    // solution found!
-	    // make scalar product of Bend with reduced
-	    polynome res(dim);
-	    res.coord.push_back(monomial<gen>(last,idxm));
-	    for (unsigned k=0;k<reduced.size();++k){
-	      if (!is_zero(Bend[k],contextptr))
-		res.coord.push_back(monomial<gen>(Bend[k],monomials[k]));
-	    }
-	    res.tsort();
-	    m=1;
-	    lcmdeno(res,m);
-	    res *= m;
-	    Glex.push_back(res);
-	    if (debug_infolevel>0)
-	      CERR << "Found element beginning with [x1,x2,...]^" << idxt << '\n';
-	    // check if we are finished
-	    index_t tmp=res.coord.front().index.iref();
-	    index_t tmp1(dim);
-	    tmp1[0]=tmp[0];
-	    if (tmp==tmp1)
-	      return true;
-	    found=true;
-	  }
-	}
-      }
-      // if monomial not found
-      // add idxm to the list of monomials and R to the list of reduced
-      if (!found){
-	monomials.push_back(idxm);
-	reduced.push_back(R);
-	change_monomial_order(reduced.back(),_PLEX_ORDER);
-      }
-      // compute next monomial using lex ordering
-      pos=dim-1;
-      for (;pos>=0;--pos){
-	++idxt[pos];
-	idxm=idxt;
-	// compare to Glex leading monomial, if >= to one of them -> change var
-	unsigned j=0;
-	for (;j<Glex.size();++j){
-	  if (idxm>=Glex[j].coord.front().index)
-	    break;
-	}
-	if (j==Glex.size())
-	  break;
-	idxt[pos]=0;
-      }
-      if (pos<0) // should not happen
-	return true;
-    }
-    return true;
-  }
-#endif
 
   bool is_zero_dim(vectpoly & G) {
     if (G.empty())
@@ -6526,30 +6248,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
       return true;
     }
 #endif
-#if 0 // def BESTA_OS
-    bool notfound=true;
-    for (;notfound && !interrupted;){
-      if (debug_infolevel>6)
-	res.dbgprint();
-      notfound=false;
-      vectpoly::const_iterator it=res.begin(),itend=res.end(),jt;
-      vectpoly newres(res);
-      for (;it!=itend && !interrupted;++it){
-	for (jt=it+1;jt!=itend && !interrupted;++jt){
-	  if (disjoint(it->coord.front().index,jt->coord.front().index))
-	    continue;
-	  polynome toadd(spoly(*it,*jt,env));
-	  toadd=reduce(toadd,newres,env);
-	  if (!toadd.coord.empty()){
-	    newres.push_back(toadd); // should be at the right place
-	    notfound=true;
-	  }
-	}
-      }
-      reduce(newres,env);
-      swap(res,newres);
-    }
-#else
     // BP: What's wrong for besta here?
     vector<unsigned> G;
     vector<pair<unsigned, unsigned>> B;
@@ -6611,7 +6309,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
     reduce(res, env);
     if (!env || !env->moduloon)
       ppz(res);
-#endif
     sort_vectpoly(res.begin(), res.end());
     if (increasing_power(contextptr))
       reverse(res.begin(), res.end());
@@ -6691,12 +6388,21 @@ gen inplace_ppz(polynome & p, bool divide = true) {
 
   vecteur gsolve(const vecteur & eq_orig, const vecteur & var_orig, bool complexmode,
                  int evalf_after, GIAC_CONTEXT) {
+    solve_scope guard;
+    if (!guard.owner)
+      return vecteur(1, undef);
     // replace variables in var_orig by true identificators
     vecteur var(var_orig);
     if (!lop(eq_orig, *at_unit).empty())
       *logptr(contextptr) << "Units are not supported" << '\n';
-    // check if the whole system is linear
-    if (is_zero(derive(derive(eq_orig, var, contextptr), var, contextptr), contextptr)) {
+    if (!cas_solve_fits(0, eq_orig.size(), var.size(), CAS_SOLVE_MATRIX)) {
+      solve_limit();
+      return vecteur(1, undef);
+    }
+    bool linear = solve_linear(eq_orig, var, contextptr);
+    if (solve_stopped())
+      return vecteur(1, undef);
+    if (linear) {
       gen sol = _linsolve(makesequence(eq_orig, var), contextptr);
       if (sol.type == _VECT && sol._VECTptr->empty())
         return *sol._VECTptr;
@@ -6713,18 +6419,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
       }
       return v;
     }
-#if 0
-    if (s>int(eq_orig.size())){
-      *logptr(contextptr) << gettext("Warning: solving by reducing number of unknowns to number of equations: ") << var_orig << " -> " << vecteur(it,it+eq_orig.size()) << '\n';
-      vecteur remvars=vecteur(it+eq_orig.size(),itend);
-      vecteur res=gsolve(eq_orig,vecteur(it,it+eq_orig.size()),complexmode,evalf_after,contextptr);
-      for (unsigned i=0;i<res.size();++i){
-	if (res[i].type==_VECT)
-	  res[i]=mergevecteur(*res[i]._VECTptr,remvars);
-      }
-      return res;
-    }
-#endif
     bool need_subst = false;
     vector<identificateur> tab_idnt(s);
     for (int i = 0; it != itend; ++it, ++i) {
@@ -6820,7 +6514,13 @@ gen inplace_ppz(polynome & p, bool divide = true) {
       }
 #endif
       vecteur ls = lvarfracpow(eq);
+      if (solve_stopped())
+        return vecteur(1, undef);
       if (((evalf_after & 4) == 0) && !ls.empty()) {
+        if (!solve_radicals(ls)) {
+          solve_limit();
+          return vecteur(1, undef);
+        }
         // add equations and variables
         int s = int(ls.size()) / 3;
         vecteur substin, substout, equations, listvars;
@@ -6870,10 +6570,16 @@ gen inplace_ppz(polynome & p, bool divide = true) {
           if (curvvar.type == _VECT && curvvar._VECTptr->size() == 1) {
             gen curvar = curvvar._VECTptr->front();
             int varn = equalposcomp(var, curvar);
+            if (varn < 1 || unsigned(varn) > var.size())
+              return vecteur(1, gendimerr(contextptr));
             var.erase(var.begin() + varn - 1);
             vecteur sol = solve(eq[i], curvar, complexmode, contextptr);
             vecteur res;
-            if (!is_undef(res)) {
+            if (solve_stopped())
+              return vecteur(1, undef);
+            if (is_undef(sol))
+              return sol;
+            {
               eq.erase(eq.begin() + i);
               for (unsigned j = 0; j < sol.size(); ++j) {
                 gen eq1 = subst(eq, curvar, sol[j], false, contextptr), tmp;
@@ -6884,7 +6590,13 @@ gen inplace_ppz(polynome & p, bool divide = true) {
                     tmp = solve(eq1, var.front(), complexmode, contextptr);
                 } else
                   tmp = solve(eq1, var, complexmode, contextptr);
+                if (solve_stopped())
+                  return vecteur(1, undef);
                 if (tmp.type == _VECT) {
+                  if (!solve_result_fits(res.size(), tmp._VECTptr->size(), var_orig.size())) {
+                    solve_limit();
+                    return vecteur(1, undef);
+                  }
                   for (unsigned k = 0; k < tmp._VECTptr->size(); ++k) {
                     vecteur solv = gen2vecteur((*tmp._VECTptr)[k]);
                     if (int(solv.size()) < varn - 1)
@@ -6895,7 +6607,7 @@ gen inplace_ppz(polynome & p, bool divide = true) {
                 }
               } // for j (solutions in the single variable)
               return res;
-            } // end if !is_undef(res)
+            }
           } // end curvar size==1
         } // end for on all equations
       } // end if evalf_after | 4 == 0
@@ -7048,7 +6760,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
             }
             tmp = complexroot(makesequence(pol, eps), false, contextptr); // realroots
           }
-          // CERR << tmp << '\n';
           if (tmp.type == _VECT)
             S = *tmp._VECTptr;
         }
@@ -7172,126 +6883,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
           res.push_back(Hs);
         }
         return res;
-      }
-    }
-#endif
-#if 0
-    // Trying with a partial elimination
-    // Add a variable t linear combination of x1,...,xn with random small integers coeffs
-    // eliminate all variables except t (and params) with revlex/revlex ordering
-    // This returns a polynomial f in t in the Groebner basis
-    // and in generic situations, it will return a basis of size n+1
-    // where f is first basis element, and all other are degree 1 in xn...x1
-    // therefore can be used to express xn...x1 in terms of t a root of f
-    /* Example solve [24*u*z-u^2-z^2-u^2*z^2-13,24*y*z-y^2-z^2-y^2*z^2-13,24*u*y-u^2-y^2-u^2*y^2-13] for [u,y,z]:
-       I:=[24*u*z-u^2-z^2-u^2*z^2-13,24*y*z-y^2-z^2-y^2*z^2-13,24*u*y-u^2-y^2-u^2*y^2-13,t-u-2y+z];
-       G:=gbasis(I,[u,y,z]); // eliminates t
-       H:=greduce([u,y,z],G,[u,y,z]); // u,y,z in terms of t
-       rem(subst(I[0],[u,y,z],H),G[0],t); // check that rem is indeed 0
-       S:=solve(G[0],t);
-       sol:=map(S,s->normal(map(H,h->horner(h,s,t))));
-       size(sol);
-       normal(subst(I[0..2],[u,y,z],sol[0])); // check a solution
-    */
-    // Should be improved using global revlex ordering and
-    // partial FGLM i.e. find min poly on t, then express f'(T)*each variable
-    // in term of powers of T up to degree(f)-1
-    // first try, with the variables
-    if (varsize<=11 && varsize==eq.size()){
-      vecteur H,res; gen G,caspart;
-      // retry with a random linear combination of the variables
-      gen vart=identificateur("gsolve_t");
-      for (unsigned k=0;k<varsize;++k){
-	gen T=vart-var[k];
-	vecteur eqv=gen2vecteur(eq);
-	eqv.push_back(T);
-	G=_gbasis(makesequence(eqv,var),contextptr);
-	if (G.type==_VECT && G._VECTptr->size()>=varsize+1){
-	  H = vecteur(G._VECTptr->begin()+1,G._VECTptr->begin()+varsize+1);
-	  // check whether we have a linear system
-	  gen M=derive(H,var,contextptr);
-	  if (!is_zero(derive(M,var,contextptr),contextptr))
-	    H.clear();
-	  else {
-	    // additional cases if det(M)==0
-	    M=_det(M,contextptr);
-	    M=ratnormal(M/gcd(M,derive(M,*vart._IDNTptr,contextptr)),contextptr);
-	    if (_degree(makesequence(M,vart),contextptr)>2)
-	      H.clear();
-	    else {
-	      caspart=_solve(makesequence(M,vart),contextptr);
-	      if (caspart.type!=_VECT)
-		H.clear();
-	      else {
-		vecteur casv=*caspart._VECTptr;
-		for (unsigned j=0;j<casv.size();++j){
-		  // solve with var[k]=casv[j]
-		  gen eqpart=subst(eq,var[k],casv[j],false,contextptr);
-		  vecteur varpart(var);
-		  varpart.erase(varpart.begin()+k);
-		  vecteur solpart=solve(eqpart,varpart,complexmode,contextptr);
-		  for (unsigned l=0;l<solpart.size();++l){
-		    gen solpartl=solpart[l];
-		    if (solpartl.type==_VECT)
-		      solpartl._VECTptr->insert(solpartl._VECTptr->begin()+k,casv[j]);
-		  }
-		  res=mergevecteur(res,solpart);
-		}
-	      }
-	    }
-	  }
-	}
-	if (H.size()==varsize)
-	  break;
-      }
-      if (H.size()!=varsize){
-	caspart=vecteur(0);
-	for (unsigned essai=0;essai<10;++essai){
-	  H.clear();
-	  gen hasard;
-	  if (essai==0){
-	    vecteur v;
-	    for (unsigned j=0;j<varsize;++j){
-	      v.push_back(int(j)%3-1);
-	    }
-	    hasard=v;
-	  }
-	  else {
-	    hasard=_ranm(int(var.size()),contextptr);
-	    hasard=_iquo(makesequence(hasard,int(100/(essai+1))),contextptr);
-	  }
-	  gen T=vart-dotvecteur(hasard,var);
-	  vecteur eqv=gen2vecteur(eq);
-	  eqv.push_back(T);
-	  *logptr(contextptr) << "Trying " << eqv << '\n';
-	  G=_gbasis(makesequence(eqv,var),contextptr);
-	  if (G.type==_VECT && G._VECTptr->size()>=varsize+1){ // bingo (probably)
-	    H = vecteur(G._VECTptr->begin()+1,G._VECTptr->begin()+varsize+1);
-	    gen M=derive(H,var,contextptr);
-	    vecteur var1(var);
-	    var1.push_back(vart);
-	    if (!is_zero(derive(M,var1,contextptr),contextptr))
-	      H.clear();
-	  }
-	  if (H.size()==varsize)
-	    break;
-	}
-      }
-      if (H.size()==varsize){
-	H=linsolve(H,var,contextptr);
-	*logptr(contextptr) << "map(proot(" <<subst(G[0],vart,vx_var,false,contextptr) << "),r->map(" << subst(H ,vart,vx_var,false,contextptr) << ",h->horner(h,r,"<<vx_var<<"))" << '\n';
-	vecteur S=solve(G[0],vart,complexmode,contextptr);
-	for (unsigned i=0;i<S.size();++i){
-	  gen s=S[i];
-	  if (caspart.type==_VECT && equalposcomp(*caspart._VECTptr,s))
-	    continue;
-	  vecteur Hs;
-	  for (unsigned j=0;j<H.size();++j){
-	    Hs.push_back(recursive_normal(_horner(makesequence(H[j],s,vart),contextptr),contextptr));
-	  }
-	  res.push_back(Hs);
-	}
-	return res;
       }
     }
 #endif
@@ -8385,24 +7976,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
     }
     if (returngb)
       return makevecteur(res, gb);
-#if 0 // def GIAC_ELIMINATE1
-    vecteur othervars=lidnt_with_at(res),addres;
-    gen gres=_gbasis(makesequence(res,othervars),contextptr);
-    if (gres.type==_VECT){
-      res=*gres._VECTptr;
-      for (unsigned i=0;i<gb.size();++i){
-	vecteur v=lidnt_with_at(gb[i]);
-	if (!is_zero(derive(v,elim,contextptr),contextptr)){
-	  gen c=_content(makesequence(gb[i],elim),contextptr);
-	  c=_greduce(makesequence(c,res,othervars),contextptr);
-	  if (!lidnt_with_at(c).empty()){
-	    addres.push_back(c);
-	  }
-	}
-      }
-    }
-    return mergevecteur(res,addres);
-#endif
     //return _gbasis(makesequence(res,lidnt_with_at(res)),contextptr);
     return res;
   }
@@ -8464,53 +8037,6 @@ gen inplace_ppz(polynome & p, bool divide = true) {
       return v;
     }
     return is_zero(res);
-#if 0
-    if (args.type!=_VECT)
-      return gensizeerr(contextptr);
-    vecteur & v = *args._VECTptr;
-    int s=int(v.size());
-    if (s<3)
-      return gentoofewargs("in_ideal");
-    if ( v[1].type!=_VECT || v[2].type!=_VECT )
-      return gensizeerr(contextptr);
-    vecteur atester=gen2vecteur(v[0]);
-    vecteur l=vecteur(1,v[2]);
-    alg_lvar(v[1],l);
-    alg_lvar(v[0],l);
-    gen order=_PLEX_ORDER; // _REVLEX_ORDER;
-    bool with_f5=false,with_cocoa=false;
-    gbasis_param_t gbasis_param={false,-1,-1,-1};
-    int modular=1;
-    read_gbargs(v,3,s,order,with_cocoa,with_f5,modular,gbasis_param);
-    // convert eq to polynomial
-    vecteur eq_in(*e2r(v[1],l,contextptr)._VECTptr);
-    vecteur r(*e2r(atester,l,contextptr)._VECTptr);
-    vectpoly eqp,eqr;
-    if (!vecteur2vector_polynome(eq_in,l,eqp) || !vecteur2vector_polynome(r,l,eqr))
-      return gensizeerr(contextptr);
-    gen coeff;
-    environment env ;
-    if (!eqp.empty() && coefftype(eqp.front(),coeff)==_MOD){
-      with_cocoa = false;
-      env.moduloon = true;
-      env.modulo = *(coeff._MODptr+1);
-      env.pn=env.modulo;
-      vectpoly::iterator it=eqp.begin(),itend=eqp.end();
-      for (;it!=itend;++it)
-	*it=unmodularize(*it);
-    }
-    else
-      env.moduloon = false;
-    if (!with_cocoa){
-      change_monomial_order(eqp,order);
-      change_monomial_order(eqr,order);
-    }
-    // is r in ideal eqp?
-    gen res=in_ideal(eqr,l,eqp,order,with_cocoa,with_f5,&env);
-    if (res.type==_VECT && res._VECTptr->size()==1 && v[0].type!=_VECT)
-      return res._VECTptr->front();
-    return res;
-#endif
   }
   static const char _in_ideal_s[] = "in_ideal";
   static define_unary_function_eval(__in_ideal, &_in_ideal, _in_ideal_s);

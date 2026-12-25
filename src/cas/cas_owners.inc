@@ -1,19 +1,16 @@
-// Small fixed-size reference objects never migrate. Keep their 20/24-byte
-// headers separate from the variable-size buffers of the vectors they own.
+// Vector, fraction and index headers use the 20-byte slots. Only fixed
+// owners can use this pool. Resizable buffers use the other size classes.
 void * cas_owner_alloc(size_t n) {
-  if (n && n <= sizeof(tab24[0])) {
-    int slot = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
-    if (slot >= 0)
-      return tab24 + slot;
-    return malloc(n);
+  if (n > CAS_STRIDE(pool16) && n <= CAS_STRIDE(pool20)) {
+    void * p = CAS_TAKE(pool20);
+    return p ? p : malloc(n);
   }
   return cas_buffer_resize(0, n);
 }
 
 void cas_owner_free(void * p) {
-  uintptr_t offset = (uintptr_t)p - (uintptr_t)tab24;
-  if (offset < sizeof(tab24))
-    cas_release_slot(freeslot24, ALLOC24 / 32, &first_free24, offset, sizeof(tab24[0]));
+  if (CAS_CONTAINS(pool20, p))
+    CAS_RELEASE(pool20, p);
   else
     cas_buffer_free(p);
 }

@@ -25,6 +25,7 @@
 #ifndef _GIAC_FRACTION_H_
 #define _GIAC_FRACTION_H_
 #include "first.h"
+#include "cas_owners.h"
 #include "iostream"
 
 #ifndef NO_NAMESPACE_GIAC
@@ -44,6 +45,7 @@ namespace giac {
 
   template <class T> class Tref_fraction {
   public:
+    KHICAS_POOLED_OWNER
     ref_count_t ref_count;
     Tfraction<T> f;
     Tref_fraction(const Tfraction<T> & F) : ref_count(1), f(F) {}

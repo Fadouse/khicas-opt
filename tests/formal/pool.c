@@ -1,4 +1,4 @@
-// Every free word, cursor and watched bit in the SH4 fixed-slot allocator.
+// Every occupancy word, cursor and watched bit in the SH4 fixed-slot allocator.
 // No assumed allocation pattern. The watched bit is arbitrary, so the
 // per-bit assertions together describe the entire bitmap transition.
 #include "../../src/cas/cas_bounds.h"
@@ -27,19 +27,19 @@ void take(void) {
   __CPROVER_assume(first <= groups && watch < 32 * groups);
   unsigned word = watch / 32, bit = 1u << (watch % 32);
   unsigned before = slots[word], start = first;
-  __CPROVER_assume(word >= first || before == 0);
+  __CPROVER_assume(word >= first || before == UINT_MAX);
   int slot = cas_take_slot(slots, groups, &first);
   assert(start <= first && first <= groups);
-  assert(word >= first || slots[word] == 0);
+  assert(word >= first || slots[word] == UINT_MAX);
   if (slot < 0) {
     assert(slot == -1 && first == groups);
-    assert(!before && slots[word] == before);
+    assert(before == UINT_MAX && slots[word] == before);
   } else {
     assert((unsigned)slot / 32 == first && first < groups);
     if (watch < (unsigned)slot)
-      assert(!(before & bit));
-    if (watch == (unsigned)slot) {
       assert(before & bit);
+    if (watch == (unsigned)slot) {
+      assert(!(before & bit));
       assert(slots[word] == (before ^ bit));
     } else {
       assert((slots[word] & bit) == (before & bit));
@@ -56,17 +56,17 @@ void release(void) {
   unsigned first = nondet_uint(), watched = nondet_uint(), offset = nondet_uint();
   __CPROVER_assume(first <= GROUPS && watched < GROUPS);
   unsigned before = slots[watched], start = first;
-  __CPROVER_assume(watched >= first || !before);
+  __CPROVER_assume(watched >= first || before == UINT_MAX);
   int ok = cas_release_slot(slots, GROUPS, &first, offset, SLOT_BYTES);
-  assert(first <= start && (watched >= first || !slots[watched]));
+  assert(first <= start && (watched >= first || slots[watched] == UINT_MAX));
   if (offset >= SLOT_BYTES * 32 * GROUPS || offset % SLOT_BYTES) {
     assert(!ok);
   } else {
     unsigned i = offset / SLOT_BYTES;
     if (watched == i / 32) {
       unsigned bit = 1u << (i % 32);
-      assert(ok == !(before & bit));
-      assert(slots[watched] == (before | bit));
+      assert(ok == ((before & bit) != 0));
+      assert(slots[watched] == (before & ~bit));
     } else {
       assert(slots[watched] == before);
     }

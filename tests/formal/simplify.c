@@ -6,21 +6,23 @@ extern int nondet_int(void);
 extern _Bool nondet_bool(void);
 
 void scan_step(void) {
+  unsigned depth = nondet_uint();
+  __CPROVER_assume(1 <= depth && depth <= 64);
   cas_scan s = {nondet_uint(), nondet_uint()}, before = s;
   unsigned i = nondet_uint(), first = i, width = nondet_uint();
-  __CPROVER_assume(1 <= s.used && s.used <= CAS_SCAN_DEPTH && s.left < CAS_SCAN_NODES);
+  __CPROVER_assume(1 <= s.used && s.used <= depth && s.left < CAS_SCAN_NODES);
   __CPROVER_assume(i <= width);
   unsigned rank = 2 * s.left + s.used;
-  int action = cas_scan_step(&s, &i, width);
-  assert(s.used <= CAS_SCAN_DEPTH && s.left < CAS_SCAN_NODES && i <= width);
+  int action = cas_scan_step(&s, &i, width, depth);
+  assert(s.used <= depth && s.left < CAS_SCAN_NODES && i <= width);
   if (action == CAS_STOP) {
-    assert(first < width && (!before.left || before.used == CAS_SCAN_DEPTH));
+    assert(first < width && (!before.left || before.used == depth));
     assert(i == first && s.used == before.used && s.left == before.left);
     return;
   }
   assert(2 * s.left + s.used < rank);
   if (action == CAS_PUSH) {
-    assert(s.used >= 2 && s.used - 1 < CAS_SCAN_DEPTH);
+    assert(s.used >= 2 && s.used - 1 < depth);
     assert(s.used == before.used + 1 && s.left + 1 == before.left);
     assert(first < width && i == first + 1);
     // Exactly the valid indices for each of the non-vector payloads.

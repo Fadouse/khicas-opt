@@ -3,6 +3,10 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dest="${TOOLS_DIR:-$root/toolchain/macos}"
+plugins=--disable-plugins
+if [[ "${QEMU_PLUGINS:-0}" == 1 ]]; then
+    plugins=--enable-plugins
+fi
 [[ "$dest" == /* ]] || dest="$PWD/$dest"
 if [[ -n "${ARCHIVES:-}" ]]; then
     ARCHIVES="$(cd "$ARCHIVES" && pwd)"
@@ -12,6 +16,10 @@ if [[ "$(uname -s)" != Darwin ]]; then
     exit 1
 fi
 if [[ -x "$dest/bin/sh3eb-elf-g++" && -x "$dest/bin/mkg3a" && -x "$dest/bin/qemu-system-sh4eb" ]]; then
+    if [[ "$plugins" == --enable-plugins && ! -f "$dest/include/qemu-plugin.h" ]]; then
+        echo "For cache profiling, choose an empty TOOLS_DIR to build a plugin-enabled QEMU." >&2
+        exit 1
+    fi
     echo "Ready: $dest"
     exit 0
 fi
@@ -120,9 +128,13 @@ cd "$tmp/qemu"
     --target-list=sh4eb-softmmu --disable-download --without-default-features \
     --enable-tcg --enable-pixman --enable-fdt=system --extra-cflags="-I$fdt/include" \
     --extra-ldflags="-L$fdt/lib" --disable-werror --disable-docs --disable-tools \
-    --disable-guest-agent --disable-plugins --disable-debug-info --disable-pvg
+    --disable-guest-agent "$plugins" --disable-debug-info --disable-pvg
 ninja -j"$jobs" qemu-system-sh4eb
 cp qemu-system-sh4eb "$prefix/bin/"
+if [[ "$plugins" == --enable-plugins ]]; then
+    mkdir -p "$prefix/include"
+    cp ../src/qemu-11.1.3/include/plugins/qemu-plugin.h "$prefix/include/"
+fi
 mkdir -p "$(dirname "$dest")"
 mv "$prefix" "$dest"
 "$dest/bin/sh3eb-elf-g++" --version

@@ -514,6 +514,41 @@ bool school_polynomial(const gen & e, gen & out, GIAC_CONTEXT) {
   return !is_undef(out) && taille(out, 96) <= taille(e, 96);
 }
 
+// In real exact mode isolate a bounded rational affine base before
+// a large positive power can trigger dense polynomial expansion.
+static KHICAS_SOLVE_ROM bool school_affine_power(const gen & power, const gen & rhs, const gen & x,
+                                                 gen & out, GIAC_CONTEXT) {
+  if (rhs.type != _INT_ || rhs.subtype || rhs.val == INT_MIN || !power.is_symb_of_sommet(at_pow) ||
+      power._SYMBptr->feuille.type != _VECT)
+    return false;
+  const vecteur & args = *power._SYMBptr->feuille._VECTptr;
+  if (args.size() != 2 || args[1].type != _INT_ || args[1].subtype ||
+      args[1].val <= CAS_SOLVE_DEGREE)
+    return false;
+  int budget = 36;
+  gen a, b;
+  if (!small_algebra(args.front(), x, budget, false) || !affine(args.front(), x, a, b) ||
+      !school_number(a) || !school_number(b))
+    return false;
+  unsigned signs = cas_solve_signs(args[1].val, rhs.val);
+  vecteur roots;
+  if (signs) {
+    gen r(rhs.val < 0 ? -rhs.val : rhs.val);
+    if (r.val > 1)
+      r = symb_pow(r, gen(1) / args[1]);
+    if (signs == (SOLVE_NEGATIVE | SOLVE_POSITIVE)) {
+      if (is_strictly_positive(a, contextptr))
+        r = -r;
+      roots.push_back((r - b) / a);
+      r = -r;
+    } else if (signs == SOLVE_NEGATIVE)
+      r = -r;
+    roots.push_back((r - b) / a);
+  }
+  out = gen(roots, _LIST__VECT);
+  return true;
+}
+
 bool school_roots(const gen & e, const gen & x, gen & out, GIAC_CONTEXT) {
   bool complex = complex_mode(contextptr);
   if (e.type != _SYMB || !school_scalar(x, contextptr, complex) || !unbound_symbol(x, contextptr))
@@ -529,6 +564,10 @@ bool school_roots(const gen & e, const gen & x, gen & out, GIAC_CONTEXT) {
     left = &f._VECTptr->front();
     right = &f._VECTptr->back();
   }
+  if (right && !complex && !complex_variables(contextptr) &&
+      (school_affine_power(*left, *right, x, out, contextptr) ||
+       school_affine_power(*right, *left, x, out, contextptr)))
+    return true;
   polynomial p, q;
   gen scale = 1;
   if (small_algebra(*left, x, budget, false) &&

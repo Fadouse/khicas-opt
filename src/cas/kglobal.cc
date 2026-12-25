@@ -149,17 +149,6 @@ namespace giac {
   double min_proba_time = 10; // in seconds
 
 #ifdef FXCG
-#if 0
-  static int IsKeyDown(int basic_keycode){
-    volatile const unsigned short *keyboard_register = (void *)0xA44B0000;
-    int row, col, word, bit;
-    row = basic_keycode%10; // 2
-    col = basic_keycode/10-1; // 2
-    word = row>>1; // 1
-    bit = col + 8*(row&1); // 2
-    return (0 != (keyboard_register[word] & 1<<bit));
-  }
-#endif
 
   static int PRGM_GetKey_() {
     unsigned char buffer[12] = {0};
@@ -229,11 +218,6 @@ namespace giac {
   }
 
   void control_c() {
-#if 0
-    volatile const unsigned short *keyboard_register = (void *)0xA44B0000;
-    int i=(0 != (keyboard_register[1] & 1<<2));
-    // int i=IsKeyDown(32) ; // KeyPressed(); // check for EXIT key pressed?
-#endif
 #ifdef GINT_MALLOC
     // Reuse existing cancellation points. Once tripped, stay stopped until
     // the outer evaluation unwinds, even if a temporary releases memory.
@@ -1198,12 +1182,6 @@ static double _epsilon_ = 1e-12;
     return ans;
   }
 
-#if 0
-  static thread_param & context0_thread_param(){
-    return *context0_thread_param_ptr();
-  }
-#endif
-
   thread_param * thread_param_ptr(const context * contextptr) {
     return (contextptr && contextptr->globalptr) ? contextptr->globalptr->_thread_param_ptr
                                                  : context0_thread_param_ptr();
@@ -2077,7 +2055,6 @@ pid_t parent_id = 0;
     return *ans;
   }
   context::context() {
-    // CERR << "new context " << this << endl;
     parent = 0;
     tabptr = new sym_tab;
     globalcontextptr = this;
@@ -2211,7 +2188,6 @@ pid_t parent_id = 0;
   }
 
   context::~context() {
-    // CERR << "delete context " << this << endl;
     if (!previous) {
       if (history_in_ptr)
         delete history_in_ptr;
@@ -2716,13 +2692,6 @@ static void newlinestobr(string & s, const string & add) {
     return false;
   }
 
-#if 0
-  bool cas_builtin(const char * s){
-    ustl::pair<charptr_gen *,charptr_gen *> p=ustl::equal_range(builtin_lexer_functions_begin(),builtin_lexer_functions_end(),std::pair<const char *,gen>(s,0),tri);
-    return p.first!=p.second && p.first!=builtin_lexer_functions_end();
-  }
-#endif
-
   const charptr_gen_unary builtin_lexer_functions[] = {
 #include "static_lexer.h"
   };
@@ -2731,27 +2700,6 @@ static void newlinestobr(string & s, const string & add) {
       sizeof(builtin_lexer_functions) / sizeof(charptr_gen_unary);
 
   int find_or_make_symbol(const string & s, gen & res, void * scanner, bool check38, GIAC_CONTEXT) {
-#if 0
-      if (s.size()==1){
-	switch (s[0]){
-	case '+':
-	  res=at_plus;
-	  return T_UNARY_OP;
-	case '-':
-	  res=at_neg;
-	  return T_UNARY_OP;
-	case '*':
-	  res=at_prod;
-	  return T_UNARY_OP;
-	case '/':
-	  res=at_division;
-	  return T_UNARY_OP;
-	case '^':
-	  res=at_pow;
-	  return T_UNARY_OP;
-	}
-      }
-#endif
     // Bind references at link time. Only touch the matching entry during lookup.
     struct builtin_pointer_reference {
       const unary_function_ptr * const & pointer;
@@ -2797,7 +2745,6 @@ static void newlinestobr(string & s, const string & add) {
       unlock_syms_mutex();
       const char * S = s.c_str();
       res = identificateur(s);
-      // printf("ident %s %s\n",S,res._IDNTptr->id_name);
       lock_syms_mutex();
       syms()[s] = res;
       unlock_syms_mutex();
@@ -2824,17 +2771,6 @@ static void newlinestobr(string & s, const string & add) {
       unlock_syms_mutex();
     }
   }
-
-#if 0
-  vector<size_t> * builtin_lexer_functions_(){
-    static vector<size_t> * res=0;
-    if (res) return res;
-    res = new vector<size_t>;
-    res->reserve(builtin_lexer_functions_number+1);
-#include "static_lexer_at.h"
-    return res;
-  }
-#endif
 
   charptr_gen * builtin_lexer_functions_begin() {
     return (charptr_gen *)builtin_lexer_functions;
@@ -3243,7 +3179,6 @@ static void newlinestobr(string & s, const string & add) {
       if (first == endl)
         break;
     }
-    //cout << "python-like\n";
     // probably Python-like
     string res;
     res.reserve(1.2 * s_orig.size());
@@ -3265,7 +3200,6 @@ static void newlinestobr(string & s, const string & add) {
       bool cherche = true;
       for (; cherche;) {
         pos = res.find('\n', pos + 1); // FIXME USTL?
-        // cout << "newline " << pos << '\n';
         if (pos < 0 || pos >= int(res.size()))
           break;
         cherche = false;
@@ -3431,12 +3365,10 @@ static void newlinestobr(string & s, const string & add) {
                 (posmath < 0 || posmath >= cs) && (posnumpy < 0 || posnumpy >= cs) &&
                 (posmatplotlib < 0 || posmatplotlib >= cs)) {
               string filename = cur.substr(pos + 5, posi - pos - 5) + ".py";
-              // CERR << "import " << filename << endl;
               const char * ptr = read_file(filename.c_str());
               if (ptr)
                 s += python2xcas(ptr, contextptr); // recursive call
               cur = "";
-              // CERR << s << endl;
               continue;
             } else
 #endif
@@ -3869,7 +3801,6 @@ static void newlinestobr(string & s, const string & add) {
     }
     res.clear();
     cur.clear();
-    // CERR << s << endl;
     return string(s.begin(), s.end());
   }
   /* END PYTHON */

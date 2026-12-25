@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,7 @@ from pathlib import Path
 from identities import prove
 from proof_tools import instrument, lean_proofs, require_induction
 import simplify_contracts as simp
+import solve_contracts as solve
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -24,7 +26,9 @@ PIXELS = HERE / 'pixels.c'
 KERNEL = HEADER.with_name('cas_exact.h')
 DISPATCH = HEADER.with_name('cas_fraction_dispatch.inc')
 ADAPTER = HEADER.with_name('cas_buffers.inc')
+POOLS = HEADER.with_name('cas_pools.inc')
 OWNERS = HEADER.with_name('cas_owners.inc')
+ASSIGN = HEADER.with_name('cas_assign.inc')
 INDEX_ASSIGN = HEADER.with_name('cas_index_assign.inc')
 EQUAL = HEADER.with_name('cas_equal.inc')
 VISIT = HEADER.with_name('cas_visit.inc')
@@ -32,10 +36,15 @@ ROW = HEADER.with_name('cas_row.inc')
 TERMS = HEADER.with_name('cas_row_terms.inc')
 MEMORY = ROOT / 'src/runtime/memory.c'
 RASTER = ROOT / 'src/ui/mathpixels.h'
-MUTATION_INPUTS = [HEADER, ADAPTER, OWNERS, INDEX_ASSIGN, EQUAL, VISIT, DISPATCH, ROW, TERMS, MEMORY,
-                   KERNEL, RASTER, *simp.HEADERS]
+MUTATION_INPUTS = [HEADER, POOLS, ADAPTER, OWNERS, ASSIGN, INDEX_ASSIGN, EQUAL, VISIT, DISPATCH, ROW, TERMS, MEMORY,
+                   KERNEL, RASTER, *simp.HEADERS, *solve.HEADERS]
 LOOPS = {**simp.LOOPS, 'full_reduce': 1, 'full_row': 2, 'full_terms': 1}
+ENTRY_UNWIND = {**simp.ENTRY_UNWIND, **solve.ENTRY_UNWIND}
 UNWIND = {**simp.UNWIND, 'exact_loop.c': 6, 'buffers.c': 26, 'row_span.c': 6, 'row_terms.c': 6}
+POOLS_LEAN = HERE / 'Pools.lean'
+POOLS_REQUIRED = {'empty_valid', 'reserve_valid', 'release_valid', 'exclusive', 'copy_live',
+                  'failed_unchanged', 'grow_valid', 'neighbour', 'history_valid', 'never_reused',
+                  'separated'}
 MATRIX_LEAN = HERE / 'Matrix.lean'
 MATRIX_REQUIRED = {'drive_exact', 'term_bound', 'dot_bound', 'partial_bound',
                    'prefix_exact', 'single_safe', 'pair_safe', 'skip_inert'}
@@ -47,9 +56,17 @@ EXACT_REQUIRED = {
     'expression_value', 'expression_normal_form', 'mixed_order',
 }
 
+SLOT_GROUPS = [(16, 64), (20, 34), (32, 9), (48, 3), (160, 1)]
+if sorted((int(width), int(groups)) for groups, width in
+        re.findall(r'^static CAS_POOL\((\d+),\s*(\d+)\) pool\2;', POOLS.read_text(), re.M)) != SLOT_GROUPS:
+    raise AssertionError('Review the full set of stride, cursor and capacity contracts')
 LIFETIME = [
+    (HERE / 'gen_owner.cpp', 'gen_owner', ()),
     (BOUNDS, 'counted_tag', ()), (HERE / 'index_owner.cpp', 'index_owner', ()),
-    *((CACHE, name, ()) for name in ('acquire', 'migrate', 'medium_migrate', 'owner', 'delegated')),
+    *((CACHE, name, ()) for name in ('acquire', 'owner', 'delegated')),
+    *((CACHE, 'slot_address', (f'-DSELECTED=pool{size}',)) for size, _ in SLOT_GROUPS),
+    *((CACHE, f'migrate{size}', (f'-DSOURCE=pool{size}', f'-DMIGRATION=migrate{size}'))
+      for size, _ in SLOT_GROUPS if size != 20),
     (BUFFERS, 'copy_slot', ()),
 ]
 ARITHMETIC = [
@@ -72,8 +89,8 @@ MATRIX = [
 # no path is cut off at the bound. Each active pool has a separate release check.
 CHECKS = [
     (POOL, 'low_bit', ()), (POOL, 'take', ()),
-    *((POOL, 'release', (f'-DSLOT_BYTES={size}', f'-DGROUPS={groups}'))
-      for size, groups in [(16, 64), (24, 32), (48, 16), (160, 1), (32, 28)]),
+    *((POOL, f'release{size}', (f'-Drelease=release{size}', f'-DSLOT_BYTES={size}', f'-DGROUPS={groups}'))
+      for size, groups in SLOT_GROUPS),
     (BOUNDS, 'lookup', ()), (BOUNDS, 'resources', ()),
     (BOUNDS, 'arithmetic', ('--z3',)), (BOUNDS, 'degrees', ('--z3',)),
     (BOUNDS, 'slice_start', ()), (BOUNDS, 'slice_step', ()),
@@ -85,12 +102,13 @@ CHECKS = [
     (PIXELS, 'unpack', ()), (PIXELS, 'blend', ('--z3',)),
     (BUFFERS, 'fill_bytes', ()), (BUFFERS, 'copy_bytes', ()), (BUFFERS, 'move_bytes', ()),
     *simp.CHECKS,
+    *solve.CHECKS,
 ]
 
 
 def run_cbmc(source, function, flags=(), *, negative=False):
     unwind = UNWIND.get(source.name, 66)
-    unwind = simp.ENTRY_UNWIND.get(function, unwind)
+    unwind = ENTRY_UNWIND.get(function, unwind)
     command = [
         'cbmc', '--ILP32', '--big-endian', '--unwind', str(unwind),
         '--unwinding-assertions', '--bounds-check', '--pointer-check',
@@ -129,8 +147,11 @@ def mutations(only=None):
     # and distinguish correct and incorrect implementations.
     edits = [
         ('low_bit', HEADER, '>> 27', '>> 28'),
-        ('take', HEADER, 'word & (word - 1)', 'word'),
-        ('release', HEADER, 'if (i < *first)', 'if (i > *first)'),
+        ('take', HEADER, 'word | (word + 1)', 'word'),
+        ('release16', HEADER, 'if (i < *first)', 'if (i > *first)'),
+        ('release20', HEADER, '0xcccccccdu', '0xccccccceu'),
+        ('release48', HEADER, '0xaaaaaaabu', '0xaaaaaaaau'),
+        ('release160', HEADER, 'stride == 48 ? 4 : 5', 'stride == 48 ? 4 : 4'),
         ('lookup', HEADER, 'range->lo = mid + 1', 'range->lo = mid'),
         ('resources', HEADER, 'available < CAS_HEAP_RESERVE', 'available <= CAS_HEAP_RESERVE'),
         ('arithmetic', HEADER, 'order - remaining < 256', 'order - remaining <= 256'),
@@ -138,13 +159,17 @@ def mutations(only=None):
         ('slice_start', HEADER, 'end = length - 1', 'end = length'),
         ('slice_step', HEADER, 'step > s->span', 'step >= s->span'),
         ('repetition', HEADER, '(uint64_t)size * count <= limit', 'size * count <= limit'),
-        ('migrate', ADAPTER, 'if (larger) {', 'if (!larger) cas_buffer_free(p); else {'),
+        ('migrate16', ADAPTER, 'if (larger) {', 'if (!larger) cas_buffer_free(p); else {'),
+        ('migrate32', ADAPTER, 'capacity = CAS_STRIDE(pool32)', 'capacity = CAS_STRIDE(pool16)'),
+        ('migrate48', ADAPTER, 'capacity = CAS_STRIDE(pool48)', 'capacity = CAS_STRIDE(pool32)'),
         ('ownership', HEADER, 'return n == 1;', 'return n == 2;'),
         ('storage', HEADER, 'bytes <= available - CAS_HEAP_RESERVE', 'bytes <= available'),
-        ('acquire', ADAPTER, 'if (slot >= 0)', 'if (slot > 0)'),
-        ('medium_migrate', ADAPTER, 'memcpy(larger, p, capacity);', 'memcpy(larger, p, 48);'),
+        ('slot_address', POOLS, 'slot < 0', 'slot <= 0'),
+        ('acquire', ADAPTER, 'size <= CAS_STRIDE(pool16)', 'size < CAS_STRIDE(pool16)'),
+        ('migrate160', ADAPTER, 'memcpy(larger, p, capacity);', 'memcpy(larger, p, 48);'),
         ('delegated', ADAPTER, 'return realloc(p, size);', 'return malloc(size);'),
-        ('owner', OWNERS, 'n <= sizeof(tab24[0])', 'n < sizeof(tab24[0])'),
+        ('owner', OWNERS, 'n <= CAS_STRIDE(pool20)', 'n < CAS_STRIDE(pool20)'),
+        ('gen_owner', ASSIGN, 'retain_gen(src);', ''),
         ('index_owner', INDEX_ASSIGN, 'return --old->ref_count ?', 'return --old->ref_count > 1 ?'),
         ('counted_tag', HEADER, '!immediate[type]', '!immediate[type & 254]'),
         ('copy_slot', MEMORY, '((const word_t *)s)[3]', '((const word_t *)s)[2]'),
@@ -168,6 +193,7 @@ def mutations(only=None):
         ('unpack', RASTER, '0x0500', '0x0400'),
         ('blend', RASTER, 'a << 8', 'a << 7'),
         *simp.EDITS,
+        *solve.EDITS,
     ]
     results = {}
     with tempfile.TemporaryDirectory(prefix='khicas-contract-') as tmp:
@@ -205,10 +231,10 @@ def main():
     inputs = [*MUTATION_INPUTS, HEADER.with_name('cas_owners.h'), HEADER.with_name('index.h'),
               HEADER.with_name('bf2gmp.h'), HEADER.with_name('poly.h'), HEADER.with_name('dispatch.h'),
               HERE / 'index_owner.cpp', HERE / 'equality.cpp', HERE / 'proof_tools.py',
-              EXACT_LEAN, MATRIX_LEAN, HEADER.with_name('matrix.h'),
+              EXACT_LEAN, MATRIX_LEAN, POOLS_LEAN, HEADER.with_name('matrix.h'), HEADER.with_name('fraction.h'),
               *[HEADER.with_name(f) for f in ('zvecteur.cc', 'zprog.cc', 'ysym2poly.cc', 'zsolve.cc')],
               *[source for source, _, _ in CHECKS],
-              HERE / 'verify.py', HERE / 'identities.py', *simp.INPUTS]
+              HERE / 'verify.py', HERE / 'identities.py', *simp.INPUTS, *solve.INPUTS]
     report = {'inputs': {str(f.relative_to(ROOT)): hashlib.sha256(f.read_bytes()).hexdigest()
                          for f in inputs},
               'versions': {s: subprocess.check_output([s, '--version'], text=True).strip()
@@ -216,12 +242,13 @@ def main():
     if args.lean:
         report['versions']['lean'] = subprocess.check_output([args.lean, '--version'], text=True).strip()
         report['lean'] = lean_proofs(args.lean, simp.LEAN, simp.REQUIRED)
-        for module, required in [(EXACT_LEAN, EXACT_REQUIRED), (MATRIX_LEAN, MATRIX_REQUIRED)]:
+        for module, required in [(EXACT_LEAN, EXACT_REQUIRED), (MATRIX_LEAN, MATRIX_REQUIRED),
+                                 (solve.LEAN, solve.REQUIRED), (POOLS_LEAN, POOLS_REQUIRED)]:
             checked = lean_proofs(args.lean, module, required)
             report['lean'].update({module.stem + '.' + k: v for k, v in checked.items()})
     else:
         print('Lean proofs omitted. Pass --lean to require them.', flush=True)
-    report['unwind'] = {fn: simp.ENTRY_UNWIND.get(fn, UNWIND.get(src.name, 66))
+    report['unwind'] = {fn: ENTRY_UNWIND.get(fn, UNWIND.get(src.name, 66))
                         for src, fn, flags in CHECKS}
     report['inductive_loops'] = LOOPS
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -230,7 +257,7 @@ def main():
         report['negative_controls'] = mutations()
         report['cbmc'] = dict(job.result() for job in checks)
     for label, cases in [('lifetime', LIFETIME), ('exact', ARITHMETIC),
-                         ('matrix', MATRIX), ('simplification', simp.CHECKS)]:
+                         ('matrix', MATRIX), ('simplification', simp.CHECKS), ('solve', solve.CHECKS)]:
         names = {fn for _, fn, _ in cases}
         report[label] = {
             'target': 'ILP32 big-endian',
@@ -240,13 +267,17 @@ def main():
     lean = report.get('lean', {})
     report['exact']['lean_theorems'] = sum(k.startswith('Exact.') for k in lean)
     report['matrix']['lean_theorems'] = sum(k.startswith('Matrix.') for k in lean)
+    report['lifetime']['lean_theorems'] = sum(k.startswith('Pools.') for k in lean)
+    report['solve']['algebraic_lemmas'] = sum(k.startswith('solve_') for k in report['identities'])
+    report['solve']['lean_theorems'] = sum(k.startswith('Solve.') for k in lean)
     report['simplification'].update(
         algebraic_lemmas=sum(k.startswith('simp_') for k in report['identities']),
-        lean_theorems=sum(not k.startswith(('Exact.', 'Matrix.')) for k in lean))
+        lean_theorems=sum(not k.startswith(('Exact.', 'Matrix.', 'Solve.', 'Pools.')) for k in lean))
     if any(hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest
            for name, digest in report['inputs'].items()):
         raise AssertionError('Verification inputs changed during the run')
     print(report['simplification'], flush=True)
+    print(report['solve'], flush=True)
     print(f"{sum(map(len, report['cbmc'].values()))} CBMC checks, "
           f"{len(report['identities'])} algebraic lemmas, "
           f"{len(report['negative_controls'])} mutants rejected")

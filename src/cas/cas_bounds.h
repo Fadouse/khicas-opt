@@ -18,31 +18,54 @@ static inline unsigned cas_low_bit(unsigned n) {
   return n ? bit[((n & (0u - n)) * 0x077cb531u) >> 27] : 31;
 }
 
-// Bits set denote free slots. Words before *first are full. Groups is at
-// most 64, and exhaustion keeps a cursor from which release can recover.
+// A set bit denotes an occupied slot, so empty pools need no ROM image.
+// Words before *first are full. Release can recover an exhausted cursor.
 static inline int cas_take_slot(unsigned * slots, unsigned groups, unsigned * first) {
   unsigned i = *first;
-  while (i < groups && !slots[i])
-    ++i;
-  *first = i;
   if (i >= groups)
     return -1;
+  // The common path fills the current word without a cursor write.
   unsigned word = slots[i];
-  slots[i] = word & (word - 1);
-  return (int)(i * 32 + cas_low_bit(word));
+  if (word == UINT_MAX) {
+    do {
+      if (++i == groups) {
+        *first = groups;
+        return -1;
+      }
+      word = slots[i];
+    } while (word == UINT_MAX);
+    *first = i;
+  }
+  slots[i] = word | (word + 1);
+  return (int)(i * 32 + cas_low_bit(~word));
 }
 
 // Check the byte offset, including alignment, before changing the bitmap.
 // A pointer inside a slot must not release a live neighbour.
 static inline int cas_release_slot(unsigned * slots, unsigned groups, unsigned * first,
                                    unsigned offset, unsigned stride) {
-  if (!stride || offset >= groups * 32 * stride || offset % stride)
-    return 0;
-  unsigned index = offset / stride, i = index / 32;
+  unsigned index;
+  if (stride == 20 || stride == 48 || stride == 160) {
+    // Factor out 4, 16 or 32, then undo the remaining factor of 5 or 3
+    // with a single low-word multiply. A recovered index below the slot
+    // count reconstructs the exact offset without wrap, even for 160 B.
+    unsigned shift = stride == 20 ? 2 : stride == 48 ? 4 : 5;
+    unsigned multiplier = stride == 48 ? 0xaaaaaaabu : 0xcccccccdu;
+    if (offset & ((1u << shift) - 1))
+      return 0;
+    index = (offset >> shift) * multiplier;
+    if (index >= groups * 32)
+      return 0;
+  } else {
+    if (!stride || offset >= groups * 32 * stride || offset % stride)
+      return 0;
+    index = offset / stride;
+  }
+  unsigned i = index / 32;
   unsigned mask = 1u << (index % 32);
-  if (slots[i] & mask)
+  if (!(slots[i] & mask))
     return 0;
-  slots[i] |= mask;
+  slots[i] &= ~mask;
   if (i < *first)
     *first = i;
   return 1;
@@ -86,6 +109,28 @@ enum { CAS_MAX_DEPTH = 192, CAS_STACK_BUDGET = 64 * 1024, CAS_HEAP_RESERVE = 32 
 // nested evaluations cannot restart their stack budget.
 static inline int cas_out_of_space(unsigned start, unsigned sp, unsigned available) {
   return available < CAS_HEAP_RESERVE || (sp <= start && start - sp >= CAS_STACK_BUDGET);
+}
+
+// The root already consumes one node. Each successful push consumes one
+// more. The rank 2 * left + used strictly decreases on both transitions.
+typedef struct {
+  unsigned used, left;
+} cas_scan;
+enum { CAS_STOP = -1, CAS_POP = 0, CAS_PUSH = 1 };
+
+static inline int cas_scan_step(cas_scan * s, unsigned * next, unsigned width, unsigned limit) {
+  if (!s->used || s->used > limit || *next > width)
+    return CAS_STOP;
+  if (*next == width) {
+    --s->used;
+    return CAS_POP;
+  }
+  if (!s->left || s->used == limit)
+    return CAS_STOP;
+  --s->left;
+  ++s->used;
+  ++*next;
+  return CAS_PUSH;
 }
 
 // Bound the worklist before pushing, including the very first node.

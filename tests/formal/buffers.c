@@ -19,7 +19,7 @@ void copy_slot(void) {
   __CPROVER_havoc_object(source);
   __CPROVER_havoc_object(destination);
   unsigned watch = nondet_uint(), n = nondet_uint();
-  __CPROVER_assume(watch < 40 && (n == 48 || n == 160));
+  __CPROVER_assume(watch < 40 && (n == 16 || n == 32 || n == 48 || n == 160));
   __CPROVER_assume(!(((uintptr_t)destination | (uintptr_t)source) & 3));
   word_t saved = source[watch], previous = destination[watch];
   void * result = __wrap_memcpy(destination, source, n);

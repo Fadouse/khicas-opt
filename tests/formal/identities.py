@@ -11,6 +11,12 @@ import subprocess
 
 def lemmas():
     # name, variable sort, free variables, hypotheses, conclusion
+    # For each allowed real sign, the magnitude is the nonnegative
+    # principal root. Verify isolation, completeness and sorted output.
+    yield ('solve_affine', 'Real', 'a b x u', '(distinct a 0)',
+           '(= (= (+ (* a x) b) u) (= x (/ (- u b) a)))')
+    yield ('solve_order', 'Real', 'a b r', '(and (distinct a 0) (> r 0))',
+           '(= (< (/ (- (- r) b) a) (/ (- r b) a)) (> a 0))')
     # Structural induction on exact expressions. The invariant for a
     # subtree is "represented value = numerator / denominator, den != 0".
     # Children may be unreduced. Normalizing a result preserves the invariant.

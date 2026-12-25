@@ -1,6 +1,7 @@
 // -*- mode:C++ ; compile-command: "g++ -I. -I.. -I../include -g -c vecteur.cc -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC" -*-
 #include "giacPCH.h"
 #include "cas_bounds.h"
+#include "solve_bounds.h"
 #include "simplify_bounds.h"
 #include "determinant_small.h"
 #include "hyper.h"
@@ -641,7 +642,6 @@ inline int smod(int a, int b, int c, int m) {
     itend = l.end();
     for (it = l.begin(); it != itend; ++it) {
       gen & f = it->_SYMBptr->feuille;
-      // CERR << "absolute cell "<< f << '\n';
       if ((f.type != _VECT)) {
         if (iscell(f, c, r, contextptr)) {
           sub_in.push_back(*it);
@@ -653,7 +653,6 @@ inline int smod(int a, int b, int c, int m) {
       if (v.size() == 2) {
         gen & a = v.front();
         gen & b = v.back();
-        // CERR << "absolute cell "<< a << " " << b <<'\n';
         if (b.type != _INT_)
           continue;
         if (array_start(contextptr))
@@ -688,7 +687,6 @@ inline int smod(int a, int b, int c, int m) {
   }
 
   string printcell(const vecteur & v, GIAC_CONTEXT) {
-    // CERR << "printcell" << printcell_current_row << " " << printcell_current_col << " " << v << '\n';
     string debut, tmp, fin;
     int i;
     // Note: in popular spreadsheet, the column index comes before the row
@@ -1214,7 +1212,6 @@ inline int smod(int a, int b, int c, int m) {
     }
     // replace evaled cell in g
     // if (sub_in.size()>=1000)
-    //  CERR << '\n';
     gen temp(quotesubst(g, sub_in, sub_out, contextptr));
     if (temp.type == _SYMB && temp.subtype == _SPREAD__SYMB)
       temp.subtype = 0;
@@ -1405,7 +1402,6 @@ inline int smod(int a, int b, int c, int m) {
       res *= c;
       res += *it;
     }
-    // COUT << v << "(" << c << ")" << "=" << res << '\n';
     return res;
   }
 
@@ -1797,11 +1793,9 @@ inline int smod(int a, int b, int c, int m) {
       if (eigenval2(H1, i + 2, l1, l2)) {
         res.push_back(double(l1));
         res.push_back(double(l2));
-        // CERR << "2 real " << res << '\n';
       } else {
         res.push_back(gen(double(l1), -double(l2)));
         res.push_back(gen(double(l1), double(l2)));
-        // CERR << "2 cplx " << res << '\n';
       }
       ++i;
     }
@@ -1860,13 +1854,8 @@ inline int smod(int a, int b, int c, int m) {
       std_matrix_gen2std_matrix_giac_double(P, P1, true);
       if (lapack_schur(H1, P1, false, res))
         return true;
-#if 0
-      return balanced_eigenvalues(H1,res,2*SOLVER_MAX_ITERATE,eps,true,contextptr);
-#else
       bool ans = francis_schur(H1, 0, dim, P1, 2 * SOLVER_MAX_ITERATE, eps, true, false);
-      // CERR << P << '\n' << H1 << '\n';
       return ans && schur_eigenvalues(H1, res, eps, contextptr);
-#endif
     }
     matrix_complex_double H2, P2;
     if (matrice2std_matrix_complex_double(m, H2,
@@ -1902,29 +1891,6 @@ inline int smod(int a, int b, int c, int m) {
     // vecteur eigenvals;
     if (eps >= 1e-13 && lapack_schur(H, P, false, res, contextptr))
       return true;
-#endif
-#if 0
-    // Here we precompute P in simple precision
-    // then start computation with inv(P)*H*P computed with current precision
-    // -> disabled since it is slower...
-    std_matrix<gen> Hf;
-    matrice2std_matrix_gen(m,Hf);
-    if (std_matrix_gen2std_matrix_giac_double(Hf,H1,true)){
-      std_matrix_gen2std_matrix_giac_double(P,P1,true);
-      bool ans=francis_schur(H1,0,dim,P1,2*SOLVER_MAX_ITERATE,1e-13,true,true);
-      if (ans){
-	std_matrix_giac_double2std_matrix_gen(P1,P);
-	matrice p;
-	std_matrix_gen2matrice_destroy(P,p);
-	p=accurate_evalf(p,int(-3.2*std::log10(eps)));
-	matrice pinv=minv(p,contextptr);
-	matrice tmp,h;
-	mmult(p,m,tmp);
-	mmult(tmp,pinv,h);
-	matrice2std_matrix_gen(h,H);
-	matrice2std_matrix_gen(p,P);
-      }
-    }
 #endif
     bool complex_schur = false;
     for (unsigned i = 0; !complex_schur && i < H.size(); ++i) {
@@ -2033,19 +1999,10 @@ inline int smod(int a, int b, int c, int m) {
         eps = eps1;
       v = vt;
     }
-#if 0 // longfloat conversion does not work correctly or vect2GEN in pari.cc
-    if (eps<1e-14 && pari_polroots(v,res,14,contextptr)){
-      for (unsigned i=0;i<res.size();++i)
-	res[i] += shift;
-      res=multvecteur(prefact,res);
-      return true;
-    }
-#else
 #ifdef HAVE_LIBPARI
     if (eps < 1e-14 && pari_polroots(w, res, rprec, contextptr)) {
       return true;
     }
-#endif
 #endif
     if (eps < 1e-14 && isolaterealroot) {
       // first try to isolate real roots
@@ -2096,69 +2053,6 @@ inline int smod(int a, int b, int c, int m) {
     res = multvecteur(prefact, res);
     return ans;
   }
-
-#if 0
-  static bool improve_root(const vecteur & v,gen & r,int nbits,int rprec){
-    int vsize=v.size();
-    int deg=vsize-1;
-    vecteur cur_v(v);
-    double ratiod=0.0,tmpratio;
-    for (int d=1;d<=deg;++d){
-      tmpratio=std::pow(evalf_double(abs(cur_v[d]/cur_v[0],context0),1,context0)._DOUBLE_val,1.0/d);
-      if (tmpratio>ratiod)
-	ratiod=tmpratio;
-    }
-    gen ratio=accurate_evalf(gen(ratiod),nbits);
-    if (ratiod>10 || ratiod<0.1){
-      gen logratio=log(ratio,context0);
-      if (debug_infolevel)
-	CERR << ratio << '\n';
-      // Recompute coefficients
-      for (int d=1;d<=deg;++d){
-	cur_v[d]=cur_v[d]/cur_v[0]*exp(-d*logratio,context0);
-      }
-      cur_v[0]=1;
-    }
-    else
-      ratio=1;
-    vecteur dcur_v=derivative(cur_v);
-    int j=1;
-    gen prefact=accurate_evalf(plus_one,nbits);
-    gen oldval,newval,newr,dr,fprimer;
-    r=r/ratio;
-    oldval=horner(cur_v,r);
-    for (;j<SOLVER_MAX_ITERATE*vsize;j++){
-      if (!(j%vsize)){
-	if (is_zero(im(r,context0),context0))
-	  r=r*accurate_evalf(gen(1.,1e-2),nbits);
-	// random restart
-	else
-	  r=accurate_evalf(j/vsize*complex_double(std_rand()*1.0/RAND_MAX,std_rand()*1.0/RAND_MAX),nbits);
-	oldval=horner(cur_v,r);
-	prefact=accurate_evalf(plus_one,nbits);
-      }
-      fprimer=horner(dcur_v,r);
-      dr=oldval/fprimer;
-      newr=r-prefact*dr;
-      if (is_positive(-rprec-ln(abs(dr,context0)/abs(r,context0),context0)/std::log(2.0),context0)){
-	r=ratio*newr;
-	return true;
-      }
-      newval=horner(cur_v,newr);
-      if (is_positive(abs(newval,context0)-abs(oldval,context0),context0)){
-	prefact=prefact/2;
-      }
-      else {
-	r=newr;
-	oldval=newval;
-	prefact=prefact*accurate_evalf(gen(1.1),nbits);
-	if (is_positive(prefact-1,context0))
-	  prefact=accurate_evalf(plus_one,nbits);
-      }
-    }
-    return false;
-  }
-#endif
 
   bool is_exact(const vecteur & v) {
     const_iterateur it = v.begin(), itend = v.end();
@@ -2379,7 +2273,6 @@ inline int smod(int a, int b, int c, int m) {
     bool add_conjugate = is_zero(im(v, contextptr), contextptr); // ok
     vecteur res, crystalball;
     bool cache = proot_cached(v, eps, crystalball);
-    // CERR << v << " " << crystalball << '\n';
     if (cache)
       return crystalball;
     cache = true;
@@ -2696,7 +2589,6 @@ inline int smod(int a, int b, int c, int m) {
   vecteur v_accurate(*evalf_double(v, 1, contextptr)._VECTptr);
   if (crystalball.empty()) {
     in_proot(v, eps, rprec, crystalball, true, contextptr);
-    // CERR << crystalball << '\n';
     proot_cache(v, eps, crystalball);
   }
   return crystalball;
@@ -5081,14 +4973,7 @@ inline int smod(int a, int b, int c, int m) {
         CERR << "bad quo(" + a.print() + "," + b.print() + ")" << '\n';
       gen res = *quoptr;
       // if (!is_zero(a-b*res))
-      //	CERR << "Bad division" << '\n';
       return res;
-#if 0
-      polynome quo;
-      if (!a._POLYptr->Texactquotient(*b._POLYptr,quo))
-	CERR << "bad quo("+a.print()+","+b.print()+")" << '\n';
-      return quo;
-#endif
     }
     return rdiv(a, b, context0);
   }
@@ -5258,7 +5143,6 @@ inline int smod(int a, int b, int c, int m) {
     y ^= ((unsigned)mask);
     // if ((y-X)%p) CERR << "error" << x << '\n';
     // if (y<=-p || y>=p)
-    //  CERR << "error " << y << " " << p << '\n';
     return y;
 #endif
   }
@@ -5327,19 +5211,6 @@ inline int smod(int a, int b, int c, int m) {
       Vec4q p4(p), invp4(invp);
 #endif
       for (; it1 <= it1_;) {
-#if 0 // def HAVE_VCL1_VECTORCLASS_H
-	Vec4i I1,I2,I3,I4,T;
-	I1.load(it1); I2.load(it2); I3.load(it3); I4.load(it4); T.load(jt);
-	Vec4q I1_,I2_,I3_,I4_,T_;
-	I1_=extend(I1); I2_=extend(I2); I3_=extend(I3); I4_=extend(I4); T_=extend(T);
-	pseudo_mod4(I1_,c1,T_,p4,invp4,nbits);
-	pseudo_mod4(I2_,c2,T_,p4,invp4,nbits);
-	pseudo_mod4(I3_,c3,T_,p4,invp4,nbits);
-	pseudo_mod4(I4_,c4,T_,p4,invp4,nbits);
-	I1=compress(I1_); I2=compress(I2_); I3=compress(I3_); I4=compress(I4_);
-	I1.store(it1); I2.store(it2); I3.store(it3); I4.store(it4);
-	jt+=4;it4+=4;it3+=4;it2+=4;it1+=4;
-#else
         int tmp = *jt;
         pseudo_mod(*it1, c1, tmp, p, invp, nbits);
         pseudo_mod(*it2, c2, tmp, p, invp, nbits);
@@ -5365,7 +5236,6 @@ inline int smod(int a, int b, int c, int m) {
         it3 += 4;
         it2 += 4;
         it1 += 4;
-#endif
       }
       for (; it1 != it1end; ++jt, ++it4, ++it3, ++it2, ++it1) {
         int tmp = *jt;
@@ -5376,43 +5246,6 @@ inline int smod(int a, int b, int c, int m) {
       }
     } else
 #endif
-#if 0
-      {
-	for (;it1<=it1_;){
-	  int tmp=*jt;
-	  *it1 = (*it1+longlong(c1)*tmp)%p;
-	  *it2 = (*it2+longlong(c2)*tmp)%p;
-	  *it3 = (*it3+longlong(c3)*tmp)%p;
-	  *it4 = (*it4+longlong(c4)*tmp)%p;
-	  ++jt;++it4;++it3;++it2;++it1;
-	  tmp=*jt;
-	  *it1 = (*it1+longlong(c1)*tmp)%p;
-	  *it2 = (*it2+longlong(c2)*tmp)%p;
-	  *it3 = (*it3+longlong(c3)*tmp)%p;
-	  *it4 = (*it4+longlong(c4)*tmp)%p;
-	  ++jt;++it4;++it3;++it2;++it1;
-	  tmp=*jt;
-	  *it1 = (*it1+longlong(c1)*tmp)%p;
-	  *it2 = (*it2+longlong(c2)*tmp)%p;
-	  *it3 = (*it3+longlong(c3)*tmp)%p;
-	  *it4 = (*it4+longlong(c4)*tmp)%p;
-	  ++jt;++it4;++it3;++it2;++it1;
-	  tmp=*jt;
-	  *it1 = (*it1+longlong(c1)*tmp)%p;
-	  *it2 = (*it2+longlong(c2)*tmp)%p;
-	  *it3 = (*it3+longlong(c3)*tmp)%p;
-	  *it4 = (*it4+longlong(c4)*tmp)%p;
-	  ++jt;++it4;++it3;++it2;++it1;
-	}
-	for (;it1!=it1end;++jt,++it4,++it3,++it2,++it1){
-	  int tmp=*jt;
-	  *it1 = (*it1+longlong(c1)*tmp)%p;
-	  *it2 = (*it2+longlong(c2)*tmp)%p;
-	  *it3 = (*it3+longlong(c3)*tmp)%p;
-	  *it4 = (*it4+longlong(c4)*tmp)%p;
-	}
-      }
-#else
     {
       double invp = 1.0 / p;
       for (; it1 <= it1_;) {
@@ -5450,7 +5283,6 @@ inline int smod(int a, int b, int c, int m) {
         double_mod(*it4, c4, tmp, p, invp);
       }
     }
-#endif
   }
 
   void LL_multilinear_combination(std::vector<longlong> & v1, int c1, std::vector<longlong> & v2,
@@ -6054,49 +5886,6 @@ inline int smod(int a, int b, int c, int m) {
     }
   }
 
-  /*
-  // solve triangular system L*A=Y where L is the lower part of a lu decomp in m[m_l..][m_c..]
-  // Y are the columns of y[y_l..y_l+n-1,y_c...y_c+n-1]
-  // A is written to a[a_l...a_l+n-1,a_c...a_c+n-1]
-  // size of system is n, number of systems is s
-  // &y may be equal to &a
-  void int_linsolve_l(const vector< vector<int> > & m,int m_l,int m_c,const vector< vector<int> > & y,int y_l,int y_c,vector< vector<int> > & a,int a_l,int a_c,int s,int n,int p){
-    if (n<60 || s<60 || s<n/2+30){ // vector by vector call
-      vector<int> y0,y1,y2,y3,a0,a1,a2,a3;
-      int i=0;
-      for (;i<n-4;i+=4){
-	// solve 4 systems
-      }
-      for (;i<n;++i){
-	// solve remaining systems
-      }
-      return;
-    }
-    if (&y!=&a){ // first copy portion of y (Y3,Y4) to portion of a (A3,A4)
-      // a=y;
-    }
-    vector< vector<int> > tmp;
-    // bloc solve L=[[L1,0],[L2,L3]], A=[[A1,A2],[A3,A4]]
-    // L*A=[[L1*A1,L1*A2],[L3*A3+L2*A1,L3*A4+L2*A2]]==[[Y1,Y2],[Y3,Y4]]
-    // hence A1 and A2 are computed by recursive call L1*A1=Y1, L1*A2=Y2
-    // then L3*A3=Y3-L2*A1, L3*A4=Y4-L2*A2
-    // the intermediate Y3-L2*A1 and Y4-L2*A2 will be written in A3 and A4
-    int n2=n/2,n3=n-n2,s3=s-n2;
-    int_linsolve_l(m,m_l,m_c,a,a_l,a_c,a,a_l,a_c,n2,n2,p); // find A1
-    int_linsolve_l(m,m_l,m_c,a,a_l+n2,a_c,a,a_l+n2,a_c,s3,n2,p); // find A2
-    // transpose A1 to tmp
-    // A3 -= L2*A1
-    in_mmult_mod(m,tmp,a,a_l+n2,a_c,p,m_l+n2,m_l+n,m_c,m_c+n2,false);
-    // find A3
-    int_linsolve_l(m,m_l+n2,m_c+n2,a,a_l+n2,a_c,a,a_l+n2,a_c,n2,n3,p);
-    // transpose A2 to tmp
-    // A4 -= L2*A2
-    in_mmult_mod(m,tmp,a,a_l+n2,a_c+n2,p,m_l+n2,m_l+n,m_c,m_c+n2,false);
-    // find A4
-    int_linsolve_l(m,m_l+n2,m_c+n2,a,a_l+n2,a_c+n2,a,a_l+n2,a_c+n2,s3,n3,p);
-  }
-  */
-
   // solve triangular system a*u=y where u is the upper part of a lu decomp in m
   // (like int_linsolve_l with transposed u)
   // the answer is temporarily stored in a vector<longlong> that should be coerced
@@ -6695,6 +6484,8 @@ inline int smod(int a, int b, int c, int m) {
 #endif
 
 #ifndef GIAC_HAS_STO_38
+#include "solve_augmented.inc"
+
   static int mrref_int(const matrice & a, matrice & res, vecteur & pivots, gen & det, int l,
                        int lmax, int c, int cmax, int fullreduction, int dont_swap_below,
                        bool convert_internal, int algorithm, int rref_or_det_or_lu, int modular,
@@ -6742,17 +6533,14 @@ inline int smod(int a, int b, int c, int m) {
     p = nextprime(int(p0));
     vector<vector<int>> N;
     if (!failure && modular == 2) { // rref is like linsolve
-      matrice A(mtran(a));
-      vecteur b = *A.back()._VECTptr, x;
-      A.pop_back();
-      A = mtran(A);
-      int done = padic_linsolve(A, b, x, p, det, h2);
-      if (done > 0) {
-        res = midn(as);
-        res.push_back(x);
-        res = mtran(res);
-        return 1;
-      }
+      // This path has n rows and n + 1 columns. The solver already
+      // copies the leading square block. Gather just the last column.
+      vecteur b(as), x;
+      for (unsigned i = 0; i < as; ++i)
+        b[i] = (*a[i]._VECTptr)[as];
+      int done = padic_linsolve(a, b, x, p, det, h2);
+      if (done > 0)
+        return solve_augmented(res, x, as) ? 1 : 0;
       failure = true;
     }
     if (!failure && (as >= GIAC_PADIC || algorithm == RREF_PADIC)) {
@@ -7035,18 +6823,7 @@ inline int smod(int a, int b, int c, int m) {
           if (is_zero(det_mod_p, contextptr))
             continue;
         }
-        /*
-	  else {
-	  multvecteur(smod(det,p),res_mod_p,res_mod_p);
-	  smod(res_mod_p,p,res_mod_p);
-	  // res_mod_p=smod(multvecteur(smod(det,p),res_mod_p),p);
-	  }
-	*/
-#if 0
-	res=*ichinrem(gen(res),gen(res_mod_p),pi_p,p)._VECTptr;
-#else
         ichinrem_inplace(res, res_mod_p, pi_p, p.val, fullreduction);
-#endif
         if (fullreduction != 2 && !inverting)
           pivots = *ichinrem(gen(pivots), gen(pivots_mod_p), pi_p, p)._VECTptr;
         pi_p = pi_p * p;
@@ -7183,7 +6960,6 @@ inline int smod(int a, int b, int c, int m) {
       }
       if (debug_infolevel > 2)
         CERR << '\n';
-      //COUT << "line " << l << " pivot " << pivot << '\n';
       // check changed here and in remove_identity for m:=[[0.0005,0,0,-0.0005,0,0,0,1],[0,9.69696969697E-4+0.00125*i,0,-0.00125*i,-6.66666666667E-4,-3.0303030303E-4,0,0],[0,0,3.57142857143E-4-0.0025*i,0,0.0025*i,0,-3.57142857143E-4,0],[-0.0005,-0.00125*i,0,0.0005+0.00125*i,0,0,0,0],[0,-6.66666666667E-4,0.0025*i,0,6.66666666667E-4-0.0025*i,0,0,0],[0,-3.0303030303E-4,0,0,0,3.0303030303E-4-1.66666666667E-3*i,0,0],[0,0,-3.57142857143E-4,0,0,0,3.57142857143E-4+0.005*i,0],[1,0,0,0,0,0,0,0]] ; inv(m);
       if (!is_exactly_zero(pivot)
           //!is_zero(pivot,contextptr)
@@ -7283,7 +7059,6 @@ inline int smod(int a, int b, int c, int m) {
             M[l].clear();
           }
         } // end else
-        // COUT << M << '\n';
         // increment column number if swap was allowed
         if (l >= dont_swap_below)
           ++c;
@@ -7356,6 +7131,13 @@ inline int smod(int a, int b, int c, int m) {
       return 0;
     double eps = epsilon(contextptr);
     unsigned as = unsigned(a.size()), a0s = unsigned(a.front()._VECTptr->size());
+#ifdef KHICAS_OWNER_SLOTS
+    if (rref_or_det_or_lu == 0 && fullreduction_) {
+      unsigned bytes = cas_solve_workspace(as, a0s);
+      if (!bytes || !cas_require_room(bytes))
+        return 0;
+    }
+#endif
     bool step_rref = false;
     int algorithm = algorithm_;
     bool rm_idn_after = absint(fullreduction_) >= 256;
@@ -7473,14 +7255,6 @@ inline int smod(int a, int b, int c, int m) {
         }
       }
     } else {
-#if 0
-      std::vector< std::vector<int> > M; gen x; std::vector<int> maxrankcols;
-      int minpoly=gf_char2_matrice2vectorvectorint(a,M,x);
-      if (minpoly>0 && gf_char2_rref(M,x,minpoly,pivots,permutation,maxrankcols,det,l,lmax,c,cmax,fullreduction,dont_swap_below,rref_or_det_or_lu)){
-	gf_char2_vectorvectorint2mat(M,res,minpoly,x);
-	return 1;
-      }
-#endif
     }
     if (num_mat) {
       if (algorithm == RREF_GUESS)
@@ -7574,7 +7348,6 @@ inline int smod(int a, int b, int c, int m) {
     }
     //if (debug_infolevel) CERR << CLOCK()*1e-6 << " end convert internal" << '\n';
     int lvs = int(lv.size());
-    // COUT << res << '\n';
     gen lcm_deno, gcd_num;
     gen detnum = plus_one;
     gen detden = plus_one;
@@ -7920,7 +7693,6 @@ inline int smod(int a, int b, int c, int m) {
       det = rdiv(det * detnum, detden, contextptr);
       if (convert_internal)
         det = r2sym(det, lv, contextptr);
-      // CERR << det << '\n';
     } else {
       // adjust determinant by multiplication by all diagonal coeffs
       for (int i = linit; i < lmax && i < cmax; ++i)
@@ -8170,36 +7942,6 @@ inline int smod(int a, int b, int c, int m) {
     for (unsigned int i = 0; i < n; ++i)
       y.push_back(x[permutation[i]]);
   }
-
-  /*
-  vector<int> perminv(const vector<int> & p);
-  // solve LU x= b (permutation P)
-  void smallsolvelu(const vector< vector<int> > & LU,const vector<int> & P,const vector<int> & b,vector<int> & x,int modulo){
-    unsigned n=P.size();
-    vector<int> bp(n),y(n);
-    apply_permutation(P,b,bp);
-    // solve U y=bp
-    for (int i=n-1;i>=0;--i){
-      // y[i]=LU[i,i]^(-1)*(bp[i]-sum(j>i)LU[i,j]*y[j])
-      int res=0;
-      const vector<int> & li=LU[i];
-      for (int j=i+1;j<n;++j)
-	mod(res,li[j],y[j],modulo);
-      y[i]=(invmod(li[i],modulo)*longlong(bp[i]-res))%modulo;
-    }
-    // solve L bp = y
-    for (int i=0;i<n;++i){
-      // bp[i]=(y[i]-sum(j<i)LU[i,j]*bp[j])
-      int res=0;
-      const vector<int> & li=LU[i];
-      for (int j=0;j<i;++j)
-	mod(res,li[j],y[j],modulo);
-      y[i]=longlong(bp[i]-res)%modulo;
-    }
-    // reorder bp
-    apply_permutation(perminv(P),bp,x);
-  }
-  */
 
   void makepositive(vector<vector<int>> & N, int l, int lmax, int c, int cmax, int modulo) {
     for (int L = l; L < lmax; ++L) {
@@ -8576,16 +8318,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           // we could skip pivots columns here, but if they are not contiguous
           // this would take too much time
           if (convertpos) {
-#if 0
-	    longlong * ptr=&buffer.front()+col+1, *ptrend=&buffer.front()+cmax,*ptrend_=ptrend-4;
-	    const int *nptr=&Nline.front()+col+1;
-	    for (;ptr<ptrend;++ptr,++nptr){
-	      longlong x=*ptr ;
-	      x -= coeff*(*nptr);
-	      x -= (x>>63)*modulo2;
-	      *ptr=x;
-	    }
-#else
             int C = col + 1;
             longlong *ptr = &buffer[C], *ptrend = &buffer[cmax] - 4;
             const int * ptrN = &Nline[C];
@@ -8615,7 +8347,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
               x += (x >> 63) & modulo2;
               b = x;
             }
-#endif
           } else {
             int C = col + 1;
             longlong *ptr = &buffer[C], *ptrend = &buffer[cmax] - 4;
@@ -8651,15 +8382,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         }
       }
     }
-#if 0
-    for (int L=l;L<lmax;++L){
-      vector<int> & NL=N[L];
-      for (int C=c+(L-l);C<cmax;++C){
-	int & i=NL[C];
-	i = smod(i,modulo);
-      }
-    }
-#endif
   }
 
   int smallmodrref_lastpivotcol(const vector<vector<int>> & K, int lmax) {
@@ -9197,7 +8919,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         if (debug_infolevel > 2)
           CERR << CLOCK() * 1e-6 << " rref_lower begin " << effl << ".." << lmax << "/" << c << ".."
                << cmax << '\n';
-        // CERR << pivotcols << '\n';
 #ifdef HAVE_LIBPTHREAD
         if (nthreads > 1 && double(lmax - effl) * (cmax - c) > 1e5) {
           pthread_t tab[64];
@@ -9238,13 +8959,11 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           CERR << CLOCK() * 1e-6 << " rref_lower end " << effl << ".." << lmax << "/" << c << ".."
                << cmax << '\n';
         // reduce second half
-        //cerr << N <<'\n';
         smallmodrref(nthreads, N, pivots, permutation, maxrankcols, idet, l + halfl, lmax,
                      c + (idet && rref_or_det_or_lu == 1 ? halfl : 0), cmax, 0 /*fullreduction*/, 0,
                      modulo, 0, false, workptr, true, carac);
         if (debug_infolevel > 2)
           CERR << CLOCK() * 1e-6 << " rref end " << lmax - l << "x" << cmax - c << '\n';
-        //cerr << N <<'\n';
 #if 1
         // finish reduction with permutations only
         int L = l, C = c, r;
@@ -9411,7 +9130,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
                << '\n';
         // matrice dbg;
         // vectvector_int2vecteur(N,dbg);
-        // CERR << smod(dbg,modulo) << '\n';
         if (!workptr && tmpptr)
           delete tmpptr;
         return;
@@ -9470,11 +9188,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           // D += CAinv*B
           l += det_blocksize;
           c += det_blocksize;
-#if 0
-	  mmult_mod(tmpptr->CAinv,tmpptr->Ainv,N,modulo,0,0,0,0,0,0,0,l,c,true);
-#else
           in_mmult_mod(tmpptr->CAinv, tmpptr->Ainv, N, l, c, modulo, 0, 0, 0, 0, true);
-#endif
           continue;
         }
       } // end tryblock
@@ -9813,7 +9527,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         CERR << CLOCK() * 1e-6 << " end recursive call double size " << taille << '\n';
       // matrice dbg;
       // vectvector_int2vecteur(N,dbg);
-      // CERR << smod(dbg,modulo) << '\n';
       if (!workptr && tmpptr)
         delete tmpptr;
 #ifndef GIAC_HAS_STO_38
@@ -10006,7 +9719,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       int_lu2inv(N, Modulo, permutation);
       // matrice dbg;
       // vectvector_int2vecteur(N,dbg);
-      // CERR << a << "*" << smod(dbg,Modulo) << " % " << Modulo << '\n';
     }
 #endif
     if (debug_infolevel > 2)
@@ -10087,9 +9799,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       CERR << "Non prime modulo. Reduction may fail" << '\n';
     }
     if (modulo.type == _INT_ &&
-#if 0 // ndef _I386_
-	modulo.val<46340 &&
-#endif
         is_fraction_matrice(a)) { // Small mod reduction
       res.clear();
       vector<vector<int>> N;
@@ -10104,7 +9813,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     vecteur lv;
     // Large mod reduction (coeff do not fit in an int)
     res = a;
-    // COUT << res << '\n';
     std_matrix<gen> M;
     matrice2std_matrix_gen(res, M);
     gen pivot, temp;
@@ -10511,10 +10219,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
                                  gen * yptr) {
 #ifndef GIAC_HAS_STO_38
     if (smallint) {
-#if 0
-      int nbits=sizeinbase2(p);
-      unsigned pseudoinv=((1ULL<<(2*nbits)))/p+1;
-#endif
       vector<vector<int>>::const_iterator ita = A.begin(), itaend = A.end(), ita4 = itaend - 4;
       res.resize(itaend - ita);
       iterateur itres = res.begin();
@@ -10523,7 +10227,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       }
       for (; ita != itaend; ++itres, ++ita) {
         // if (dotvecteur_int(*ita,b)!=dotvecteur_int(*a[ita-A.begin()]._VECTptr,b,true))
-        // CERR << "erreur" << '\n';
         *itres = dotvecteur_int_(*ita, b, p, yptr);
       }
     } else
@@ -10609,7 +10312,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           // B_i = A_0 x_i + sum_{j=1}^{k-1} A_j*x_{i-j} mod p + carries of at most 2 terms
           // hence x_i=C* know terms (keep carries and also compute A_0*x_i carries)
           // where C=A0^-1 mod p
-          // CERR << "Fixme: implement faster p-adic" << '\n';
           vector<vector<vector<int>>> A(k, vector<vector<int>>(asize, vector<int>(asize)));
           vector<vector<int>> B(kprime, vector<int>(asize)), X(n, vector<int>(asize));
           // write a and b in basis p
@@ -10656,7 +10358,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
                 // carry1[j] += restmp[j] / p.val;
                 // restmp[j] %= p.val;
               }
-              // CERR << restmp << '\n';
             }
             for (int j = 1; j < k && j <= int(i); ++j) {
               multmatvecteur_int(A[j], X[i - j], tmp);
@@ -10705,7 +10406,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           mpz_clear(tmpz);
           mpz_clear(tmpr);
           // multmatvecteur(a,res,y);
-          // CERR << smod(y,pn) << '\n';
           return res;
         } // end ainf value eligible
       } // end ainf.type==_ZINT
@@ -10764,12 +10464,7 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       // should use below on Z[i]
       // x=smod(multmatvecteur(c,y),p); // x_{n+1}=c*y_n mod p
       // y=divvecteur(subvecteur(y,multmatvecteur(a,x)),p); // y_{n+1}=(y_n-Ax_n)/p
-#if 0
-      multvecteur(pn,x,x);
-      addvecteur(res,x,res);
-#else
       add_multvecteur(res, pn, x);
-#endif
       pn = pn * p;
     }
     return res;
@@ -11037,10 +10732,13 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     // first find p such that a mod p is invertible
     // find a bound on the num/den of x
     // let c=(a mod p)^(-1)
+    if (A.empty() || b.size() != A.size() || !ckmatrix(A) || A.front()._VECTptr->size() < A.size())
+      return 0;
     matrice a(A);
     if (A.size() != A.front()._VECTptr->size()) {
       for (unsigned i = 0; i < a.size(); ++i) {
-        a[i] = new ref_vecteur(a[i]._VECTptr->begin(), a[i]._VECTptr->begin() + a.size());
+        const vecteur & row = *A[i]._VECTptr;
+        a[i] = new ref_vecteur(row.begin(), row.begin() + a.size());
       }
     }
     matrice c;
@@ -11420,12 +11118,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
             res.push_back((int)(2.0 * t * (giac_rand(contextptr) / (rand_max2 + 1.0)) - t));
           return;
         }
-#if 0
-	int add=(xcas_mode(contextptr)==3 || abs_calc_mode(contextptr)==38);
-	for (int i=0;i<n;++i)
-	  res.push_back(add+(int) t*(giac_rand(contextptr)/(rand_max2+1.0)));
-	return;
-#endif
       }
       for (int i = 0; i < n; ++i)
         res.push_back(_rand(f, contextptr));
@@ -12358,16 +12050,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       reverse(w.begin(), w.end());
       w = trim(w, 0);
       // */
-      /*
-      // New algorithm using A^(2n-1)v and Pade
-      vecteur temp(1,v[0]);
-      for (int j=1;j<2*n;++j){
-	v=multmatvecteur(m,v);
-	temp.push_back(v[0]);
-      }
-      w=reverse_rsolve(temp,false);
-      // End new algorithù
-      */
       if (signed(w.size()) != n + 1 && !p.empty())
         w = lcm(w, p, 0);
       p = w;
@@ -12419,7 +12101,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         vector<int> & Hi = H[i];
         u = ((longlong)t * Hi[m]) % modulo;
         if (!u) {
-          //CERR << "zero " << m << " " << i << '\n';
           continue;
         }
         if (debug_infolevel > 3)
@@ -12468,20 +12149,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       i = pivotline;
       t = H[i][m];
       // permutation of lines m+1 and i and columns m+1 and i
-      /*
-      if (i>m+1){
-	for (int j=0;j<n;++j){
-	  tmp=H[i][j];
-	  H[i][j]=H[m+1][j];
-	  H[m+1][j]=tmp;
-	}
-	for (int j=0;j<n;++j){
-	  tmp=H[j][i];
-	  H[j][i]=H[j][m+1];
-	  H[j][m+1]=tmp;
-	}
-      }
-      */
       if (i > m + 1) {
         swap(H[i], H[m + 1]);
         swap(P[i], P[m + 1]);
@@ -12813,21 +12480,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       transpose_double(H, rstart, rstart + n, cstart + c1, cend, tranA2);
       matrix_double R(n, vector<giac_double>(n - c1));
       mmult_double(P, tranA2, R); // R n rows, c2 cols, n-c1 cols reserved for later use as tranQ12
-#if 0
-      // QR on A22
-      matrix_double A22(R.begin()+c1,R.end()); // A22 n-c1 rows, c2 cols
-      matrix_double Q2(P.begin()+c1,P.end());
-      qr_givens(A22,0,Q2,computeP,false,true,0,0,false);
-      // work on columns c1 to cend of H
-      for (int i=0;i<c1;++i){
-	std::copy(R[i].begin(),R[i].end(),H[i].begin()+c1);
-      }
-      for (int i=0;i<n-c1;++i){
-	std::copy(A22[i].begin(),A22[i].end(),H[i+c1].begin()+c1);
-      }
-      for (int i=0;i<n-c1;++i)
-	swap(Q2[i],P[i+c1]);
-#else
       // QR on A22 stored in rows c1..n-1 of R
       // matrix_double Q2(n-c1,vector<giac_double>(n-c1));
       matrix_double & Q2 = tranA2;
@@ -12848,7 +12500,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       }
       if (!transpose)
         transpose_double(P);
-#endif
       return;
     }
 #endif // GIAC_HAS_STO_38
@@ -13168,18 +12819,10 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
 
   bool convert(const vector<giac_double> & v, vecteur & v1) {
     int n = int(v.size());
-#if 0
-    v1.clear();
-    v1.reserve(n);
-    for (int i=0;i<n;++i){
-      v1.push_back(double(v[i]));
-    }
-#else
     v1.resize(n);
     for (int i = 0; i < n; ++i) {
       v1[i] = double(v[i]);
     }
-#endif
     return true;
   }
 
@@ -13327,7 +12970,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         // line operation
         t = H[m + 1][m];
         u = H[i][m];
-        // CERR << t << " " << u << '\n';
         uc = conj(u, contextptr);
         tc = conj(t, contextptr);
         norme = sqrt(u * uc + t * tc, contextptr);
@@ -13517,7 +13159,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
         c23 = -2 * y * conj(z, contextptr);
     gen c31 = -2 * z * conj(x, contextptr), c32 = -2 * z * conj(y, contextptr),
         c33 = 1 - 2 * z * conj(z, contextptr);
-    // CERR << "[[" << c11 <<"," << c12 << "," << c13 << "],[" <<  c21 <<"," << c22 << "," << c23 << "],[" << c31 <<"," << c32 << "," << c33 << "]]" << '\n';
     tri_linear_combination(c11, H[n1], c12, H[n1 + 1], c13, H[n1 + 2], v1);
     tri_linear_combination(c21, H[n1], c22, H[n1 + 1], c23, H[n1 + 2], v2);
     tri_linear_combination(c31, H[n1], c32, H[n1 + 1], c33, H[n1 + 2], v3);
@@ -13552,7 +13193,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
     mpfr_clear(tmpf1);
     mpfr_clear(tmpf2);
 #endif
-    // CERR << H << '\n';
     if (compute_P) {
       tri_linear_combination(c11, P[n1], c12, P[n1 + 1], c13, P[n1 + 2], v1);
       tri_linear_combination(c21, P[n1], c22, P[n1 + 1], c23, P[n1 + 2], v2);
@@ -13642,7 +13282,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       if (n1 == 100)
         dbg_schur(H, P);
 #endif
-      // CERR << H << '\n';
       // chase the bulge: Hessenberg reduction on 2 subdiagonals
       hessenberg_ortho(H, P, n1, n2, compute_P, 3, 0.0, contextptr); // <- improve
     } // end for loop on niter
@@ -14231,7 +13870,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
           for (int i = 0; i <= rank; ++i)
             resx[i + 1] = smod(resx[i + 1] - t * res[i], modulo);
           res.swap(resx);
-          // CERR << res << '\n';
           return true;
         }
       } else {
@@ -14281,7 +13919,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       P.push_back(P0);
     }
 #if 1
-    // CERR << P0 << '\n';
     res = P0;
 #else
   modpoly p0(1, plus_one);
@@ -14506,7 +14143,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
       pk = rdiv(-mtrace(Ai), i, contextptr);
       P.push_back(convert_internal ? r2e(pk, lv, contextptr) : pk);
       addvecteur(Ai, multvecteur(pk, I), Bi); // Bi = Ai+pk*I
-      // COUT << i << ":" << Bi << '\n';
       if (i != n)
         Bv.push_back(convert_internal ? r2e(Bi, lv, contextptr) : Bi);
     }
@@ -14617,37 +14253,6 @@ void smallmodrref_lower(vector<vector<int>> & N, int lstart, int l, int lmax, in
   static const char _pcar_s[] = "pcar";
   static define_unary_function_eval(__pcar, &_pcar, _pcar_s);
   define_unary_function_ptr5(at_pcar, alias_at_pcar, &__pcar, 0, true);
-
-#if 0
-  static vecteur polymat2matpoly(const vecteur & v){
-    if (v.empty() || v.front().type!=_VECT)
-      return vecteur(1,gensizeerr(gettext("polymat2matpoly")));
-    int l,c,s=v.size();
-    mdims(*v.front()._VECTptr,l,c);
-    vecteur mat;
-    mat.reserve(l);
-    for (int i=0;i<l;++i){
-      vecteur ligne;
-      ligne.reserve(c);
-      for (int j=0;j<c;++j){
-	bool trim=true;
-	vecteur res;
-	res.reserve(s);
-	for (int k=0;k<s;++k){
-	  gen g=v[k];
-	  gen tmp=g[i][j];
-	  if (trim && is_zero(tmp,context0))
-	    continue;
-	  trim=false;
-	  res.push_back(tmp);
-	}
-	ligne.push_back(gen(res,_POLY__VECT));
-      }
-      mat.push_back(ligne);
-    }
-    return mat;
-  }
-#endif
 
   static vecteur polymat2mat(const vecteur & v) {
     if (v.empty())
@@ -16085,15 +15690,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
       return 1;
     int s = (int)args._VECTptr->size();
     if (args.subtype == _SEQ__VECT) {
-#if 0 //def KHICAS
-      if (0 && s==2){
-	if (args._VECTptr->back()==-1)
-	  return tailles(args._VECTptr->front());
-	return int(taille(args._VECTptr->front(),0));
-      }
-      if (s==0)
-	return tailles(*_VARS(-2,contextptr)._VECTptr);
-#endif
     }
     return s;
   }
@@ -16940,46 +16536,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
       return svl;
     }
     mmult(M, p, Mp);
-#if 0
-    invs=d;
-    for (int i=0;i<s;++i){
-      invs[i]=*d[i]._VECTptr;
-      gen & tmp=(*invs[i]._VECTptr)[i];
-      tmp=inv(tmp,contextptr);
-    }
-    mmult(Mp,invs,u);
-    int complete=u.size()-u.front()._VECTptr->size();
-    if (complete>0){
-      // complete u to a unitary matrix by adding columns
-      matrice tu;
-      unsigned n=u.size();
-      // take random vectors from canonical basis
-      while (1){
-	tu=*_trn(u,contextptr)._VECTptr;
-	vector<int> v(n);
-	for (unsigned i=0;i<n;++i)
-	  v[i]=i;
-	for (int i=0;i<complete;++i){
-	  int j=int((double(std_rand())*v.size())/RAND_MAX);
-	  vecteur tmp(n);
-	  tmp[v[j]]=1;
-	  tu.push_back(tmp);
-	  v.erase(v.begin()+j);
-	}
-	gen uqr=qr(makesequence(_trn(tu,contextptr),-1),contextptr);
-	if (uqr.type==_VECT && uqr._VECTptr->size()>=2 && is_squarematrix(uqr._VECTptr->front()) &&is_squarematrix((*uqr._VECTptr)[1]) ){
-	  u=*uqr._VECTptr->front()._VECTptr;
-	  tu=*_trn(u,contextptr)._VECTptr;
-	  vecteur r=*(*uqr._VECTptr)[1]._VECTptr;
-	  for (unsigned i=0;i<n;++i){
-	    tu[i]=divvecteur(*tu[i]._VECTptr,r[i][i]);
-	  }
-	  u=*_trn(tu,contextptr)._VECTptr;
-	  break;
-	}
-      }
-    }
-#else
     // M=u*s*trn(q), u and q unitary => tM*M=q*s^2*trn(q)
     // here tM*M=p*d^2*trn(p) so q=p is known, and u*s=M*q
     // since s is diagonal, u is obtained by dividing columns j of Mp by s[j]
@@ -17011,7 +16567,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
       Mp.erase(Mp.begin() + s, Mp.end());
     reverse(Mp.begin(), Mp.begin() + s);
     mtran(Mp, u);
-#endif
     if (transposed)
       return gen(makevecteur(p, svl, u), _SEQ__VECT);
     return gen(makevecteur(u, svl, p), _SEQ__VECT);
@@ -17072,50 +16627,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
     matrice Cmat;
     std_matrix_gen2matrice_destroy(C, Cmat);
     return Cmat;
-    /*
-    matrice & A = *args._VECTptr;
-    int n=A.size(),j,k,l;
-    // Use LU decomposition without line permutation
-    matrice LU,pivots;
-    gen det;
-    mrref(A,LU,pivots,det,0,n,0,n,false,0,false,false,3,contextptr);
-    if (is_zero(det)) return gensizeerr("Not a positive defined matrix");
-    matrice D,L;
-    for (int i=0;i<n;++i){
-      vecteur v(n);
-      v[i]=sqrt(LU[i][i]);
-      D.push_back(v);
-      vecteur w(n);
-      w[i]=1;
-      for (j=0;j<i;j++)
-	w[j]=LU[i][j];
-      L.push_back(w);
-    }
-    return ckmultmatvecteur(L,D,contextptr);
-*/
-    /*
-    std_matrix<gen> C(n,vecteur(n));
-    for (j=0;j<n;++j){
-      gen s;
-      for (k=0;k<j;++k){
-	s=s+pow(C[j][k],2);
-      }
-      gen c2=A[j][j]-s;
-      if (is_strictly_positive(-c2,contextptr))
-	return gensizeerr(contextptr"Not a positive defined matrix");
-      gen c=normal(sqrt(c2,contextptr),contextptr);
-      C[j][j]=c;
-      for (l=j+1;l<n;++l){
-	s=0;
-	for (k=0;k<j;++k)
-	  s=s+C[l][k]*C[j][k];
-	C[l][j]=normal((A[l][j]-s)/c,contextptr);
-      }
-    }
-    matrice Cmat;
-    std_matrix_gen2matrice(C,Cmat);
-    return Cmat;
-    */
   }
   static const char _cholesky_s[] = "cholesky";
   static define_unary_function_eval(__cholesky, &_cholesky, _cholesky_s);
@@ -17479,7 +16990,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
             A[i0] = B2;
           }
         } // end for (column reduced)
-        // CERR << A << '\n';
         if (!env && is_strictly_positive(-A[i0][i0], contextptr)) {
           A[i0] = -A[i0];
           U[i0] = -U[i0];
@@ -18018,24 +17528,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
       swap_giac_double(Hj[i], Hj[m1]);
     }
   }
-
-#if 0
-  void linear_combination(giac_double a,const vector<giac_double> & A,giac_double b,const vector<giac_double> & B,vector<giac_double> & C,int cstart){
-    const giac_double * Aptr=&A.front()+cstart, * Bptr=&B.front()+cstart;
-    giac_double * Cptr=&C.front()+cstart,* Cend=Cptr+(C.size()-cstart);
-    for (;Cptr!=Cend;++Aptr,++Bptr,++Cptr){
-      *Cptr=a*(*Aptr)+b*(*Bptr);
-    }
-  }
-
-  void linear_combination(giac_double a,const vector<giac_double> & A,giac_double b,vector<giac_double> & C,int cstart){
-    const giac_double * Aptr=&A.front()+cstart;
-    giac_double * Cptr=&C.front()+cstart,* Cend=Cptr+(C.size()-cstart);
-    for (;Cptr!=Cend;++Aptr,++Cptr){
-      *Cptr=a*(*Aptr)+b*(*Cptr);
-    }
-  }
-#endif
 
   // H*w->v and w*H->vprime, assumes correct sizes (v already initialized)
   // assumes w[0]=w[1]=...=w[k-1]=0
@@ -19247,13 +18739,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
           CERR << ":" << vector<giac_double>(&oper[opindex], &oper[opindex + 4 * (n - 2 - m)]);
         CERR << '\n'; // << " on " << P << '\n';
       }
-#if 0
-      for (;m<n-4;opindex+=8,m+=2){
-	if (oper[opindex]==0 && oper[opindex+1]==0)
-	  break;
-	bi_tri_linear_combination(oper[opindex],oper[opindex+1],oper[opindex+2],oper[opindex+3],oper[opindex+4],oper[opindex+5],oper[opindex+6],oper[opindex+7],P[m+1],P[m+2],P[m+3],P[m+4],cstart,cend);
-      }
-#endif
       for (; m < n - 2; opindex += 4, ++m) {
         giac_double u = oper[opindex];
         giac_double t = oper[opindex + 1];
@@ -19279,22 +18764,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
     int cend = p->cend;
     do_hessenberg_p(P, oper, cstart, cend);
     return ptr;
-#if 0
-    // cut P in smaller slices? (cache)
-    double slicesize=P.size()*double(cend-cstart);
-    if (slicesize<6e4)
-      do_hessenberg_p(P,oper,cstart,cend);
-    else {
-      int cstep=int(std::ceil(6e4/P.size())),cstop;
-      for (;cstart<cend;cstart=cstop){
-	cstop=cstart+cstep;
-	if (cstop>cend)
-	  cstop=cend;
-	do_hessenberg_p(P,oper,cstart,cstop);
-      }
-    }
-    return ptr;
-#endif
   }
 
   void hessenberg_ortho3_flush_p(matrix_double & P, bool compute_P, vector<giac_double> & oper,
@@ -19377,7 +18846,6 @@ bool lapack_schur(std_matrix<gen> & H, std_matrix<gen> & P, bool compute_P, vect
       for (i = m + 2; i < nend; ++i) {
         u = H[i][m];
         if (u == 0) {
-          //CERR << "u=0"<<'\n';
           if (compute_P && already_zero == 2) {
             oper.push_back(1);
             oper.push_back(0);
@@ -19856,7 +19324,6 @@ ostream & operator<<(ostream & os, const matrix_complex_double & m) {
     // [[x,  conj(y),       conj(z)       ]
     //  [y,  1-|y|^2/xm1,   -conj(y)*z/xm1]
     //  [z, -y*conj(z)/xm1, 1-|z|^2/xm1   ]]
-    // CERR << "[[" << c11 <<"," << c12 << "," << c13 << "],[" <<  c21 <<"," << c22 << "," << c23 << "],[" << c31 <<"," << c32 << "," << c33 << "]]" << '\n';
     // columns operations on H (not on P)
     // since H is tridiagonal, H[j][n1+2]==0 if j=>n1+4
     int nend = int(H.size());
@@ -19881,7 +19348,6 @@ ostream & operator<<(ostream & os, const matrix_complex_double & m) {
     // H[n1].swap(v1);
     // H[n1+1].swap(v2);
     // H[n1+2].swap(v3);
-    // CERR << H << '\n';
     if (compute_P) {
       oper.push_back(-3);
       oper.push_back(n1);
@@ -19900,7 +19366,6 @@ ostream & operator<<(ostream & os, const matrix_complex_double & m) {
       // P[n1].swap(v1);
       // P[n1+1].swap(v2);
     }
-    // CERR << H << '\n';
     // chase the bulge: Hessenberg reduction on 2 subdiagonals
     if (debug_infolevel > 2)
       CERR << CLOCK() * 1e-6 << " iterate2 hessenberg " << n1 << " " << n2 << '\n';
@@ -20092,12 +19557,10 @@ ostream & operator<<(ostream & os, const matrix_complex_double & m) {
     p = H[n2 - 2][n2 - 2] * H[n2 - 1][n2 - 1] - H[n2 - 1][n2 - 2] * H[n2 - 2][n2 - 1];
     if (s == int(s) && p == int(p))
       s = s * (1 + (100 * eps * giac_rand(context0) / rand_max2));
-    // CERR << p << " " << s << " " << eps << '\n' << absdouble(H[n2-2][n2-2]) << " " << absdouble(H[n2-1][n2-1]) << '\n';
     if (p == s * s / 4 ||
         (absdouble(H[n2 - 2][n2 - 2]) < eps && absdouble(H[n2 - 1][n2 - 1]) < eps)) {
       // multiple root
       s += giac_rand(context0) * (H[n2 - 1][n2 - 2] + std::sqrt(absdouble(p))) / rand_max2;
-      // CERR << "new s " << s << '\n';
     }
     do_francis_iterate2(H, n1, n2, s, p, P, compute_P, oper);
   }
@@ -20601,12 +20064,8 @@ ostream & operator<<(ostream & os, const matrix_complex_double & m) {
     if (!is_hessenberg) {
       if (debug_infolevel > 0)
         CERR << CLOCK() * 1e-6 << " start hessenberg complex n=" << H.size() << '\n';
-#if 0 // FIXME do it for complex
-      hessenberg_householder(H,P,compute_P);
-#else
       hessenberg_ortho(H, P, 0, n_orig, compute_P,
                        0); // insure Hessenberg form (on the whole matrix)
-#endif
       if (debug_infolevel > 0)
         CERR << CLOCK() * 1e-6 << " hessenberg complex done" << '\n';
     }

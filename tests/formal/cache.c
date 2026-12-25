@@ -1,44 +1,31 @@
-// Real CG50 slot and callback code. The model heap exposes the entire
-// prefix copied by any migration. Allocation can fail independently of
-// pool availability. Callers pass owned allocations or a null pointer.
+// Compile the same pool records and allocation adapters as kgen.cc. The
+// model heap exposes the complete prefix copied during any migration.
 #include "../../src/cas/cas_bounds.h"
+#include "../../src/cas/cas_pools.inc"
 #include <assert.h>
 #include <stddef.h>
 #include <string.h>
 
 extern unsigned nondet_uint(void);
 extern _Bool nondet_bool(void);
-enum { ALLOC24 = 32 * 32, ALLOC48 = 16 * 32 };
-typedef struct { unsigned char data[24]; } header;
-typedef struct { unsigned char data[48]; } payload;
-static header tab24[ALLOC24];
-static payload tab48[ALLOC48];
 static unsigned char heap[160];
-static unsigned freeslot24[32], first_free24, freeslot48[16], first_free48;
 static unsigned requested, released, reallocated;
-static _Bool fail;
+static _Bool fail, room16, room20, room32, room48, room160;
 static void * copy_dst;
 static const void * copy_src;
 static size_t copied;
-static unsigned mask_at_copy;
-static unsigned medium_mask(void);
+static unsigned * source_word, source_bit;
 
-// Record the exact arguments and ownership at the time of the call.
-// buffers.c checks the linked memcpy implementation at both capacities.
 static void * record_copy(void * dst, const void * src, size_t size) {
-  assert(!copied && size && dst && src && dst != src);
+  assert(!copied && dst && src && dst != src);
+  assert(size == 16 || size == 32 || size == 48 || size == 160);
   assert(__CPROVER_r_ok(src, size) && __CPROVER_w_ok(dst, size));
-  if (size == 48)
-    assert(first_free48 == 16);
-  else
-    assert(size == 160);
+  assert(source_word && (*source_word & source_bit));
   copy_src = src;
   copy_dst = dst;
   copied = size;
-  mask_at_copy = medium_mask();
   return dst;
 }
-
 static void * mock_alloc(size_t size) {
   assert(size && !requested);
   requested = size;
@@ -64,152 +51,123 @@ static void * mock_realloc(void * p, size_t size) {
 #undef realloc
 #undef malloc
 
-static unsigned medium_mask(void) {
-  return freeslot160;
+// The general bitmap proof covers arbitrary first-free indices. Here
+// each destination independently has a free slot zero or is exhausted.
+#define CONFIGURE(pool, room) do { \
+  (room) = nondet_bool(); \
+  (pool).first = (room) ? 0 : CAS_GROUPS(pool); \
+  if (!(room)) memset((pool).used, 0xff, sizeof((pool).used)); \
+} while (0)
+
+static void prepare(void) {
+  CONFIGURE(pool16, room16);
+  CONFIGURE(pool20, room20);
+  CONFIGURE(pool32, room32);
+  CONFIGURE(pool48, room48);
+  CONFIGURE(pool160, room160);
+  fail = nondet_bool();
 }
 
-// From a live small slot to every target size. The medium tier may be
-// exhausted. A successful migration must copy the entire physical slot.
-void migrate(void) {
-  unsigned slot = nondet_uint(), size = nondet_uint();
-  unsigned dst = nondet_uint();
-  __CPROVER_assume(slot < ALLOC48 && dst <= 32);
-  first_free48 = 16;
-  unsigned mask = dst < 32 ? 1u << dst : 0;
-  freeslot160 = mask;
-  fail = nondet_bool();
-  payload * p = &tab48[slot];
-  assert(cas_in_buffer_pool(p) && !cas_in_medium_pool(p));
-  void * out = cas_buffer_resize(p, size);
+static void * destination(unsigned n, int header) {
+  if (!n)
+    return NULL;
+  if (header && n > 16 && n <= 20)
+    return room20 ? &pool20.cells[0][0] : &heap[0];
+  if (n <= 16 && room16)
+    return pool16.cells[0];
+  if (n <= 32 && room32)
+    return pool32.cells[0];
+  if (n <= 48 && room48)
+    return pool48.cells[0];
+  if (n > 48 && n <= 160 && room160)
+    return pool160.cells[0];
+  return heap;
+}
+
+#define MATCH(pool, room, p) \
+  ((pool).used[0] == ((room) ? (unsigned)((p) == (pool).cells[0]) : UINT_MAX))
+static int bitmap_matches(void * p) {
+  return MATCH(pool16, room16, p) && MATCH(pool20, room20, p) && MATCH(pool32, room32, p) &&
+         MATCH(pool48, room48, p) && MATCH(pool160, room160, p);
+}
+
+static int acquire_test(int header) {
+  prepare();
+  unsigned n = nondet_uint();
+  void * want = destination(n, header);
+  void * p = header ? cas_owner_alloc(n) : cas_buffer_resize(NULL, n);
+  int ok = p == (want == heap && fail ? NULL : want) && !reallocated && !released &&
+           requested == (want == heap ? n : 0) && bitmap_matches(p);
+  if (header)
+    cas_owner_free(p);
+  else
+    cas_buffer_free(p);
+  return ok && !copied && released == (p == heap) && bitmap_matches(NULL);
+}
+
+void acquire(void) { assert(acquire_test(0)); }
+void owner(void) { assert(acquire_test(1)); }
+
+// Select a live source anywhere in a saturated pool, so release must
+// restore its cursor. Never allow another allocation to choose this
+// same pool. In-place resizes leave the old bit set. Growth can fail.
+#ifdef SOURCE
+void MIGRATION(void) {
+  prepare();
+  unsigned cap = CAS_STRIDE(SOURCE);
+  unsigned slot = nondet_uint(), n = nondet_uint();
+  __CPROVER_assume(slot < 32 * CAS_GROUPS(SOURCE));
+  memset(SOURCE.used, 0xff, sizeof(SOURCE.used));
+  SOURCE.first = CAS_GROUPS(SOURCE);
+  source_word = &SOURCE.used[slot / 32];
+  source_bit = 1u << (slot % 32);
+  void * p = SOURCE.cells[slot];
+  void * target = n > cap ? destination(n, 0) : NULL;
+  void * out = cas_number_resize(NULL, p, n);
+  int to_heap = target == heap;
+  int moved = n > cap && (!to_heap || !fail);
   assert(!released && !reallocated);
-  int moved = size > 48 && size <= 160 && mask;
-  assert(freeslot160 == (moved ? 0 : mask));
-  if (!size)
-    assert(!out && !requested);
-  else if (size <= 48)
-    assert(out == p && !requested);
-  else if (moved) {
-    assert(out == tab160 + dst && !requested);
-    assert(mask_at_copy == 0);
-  } else {
-    assert(requested == size);
-    if (fail)
-      assert(!out);
-    else
-      assert(out == heap);
-  }
-  if (size > 48 && out)
-    assert(copy_src == p && copy_dst == out && copied == 48);
+  assert(requested == (to_heap ? n : 0));
+  assert(out == (!n ? NULL : n <= cap ? p : moved ? target : NULL));
+  if (moved)
+    assert(copy_src == p && copy_dst == out && copied == cap);
   else
     assert(!copied);
-  if (!size || (size > 48 && (moved || !fail))) {
-    assert(first_free48 == slot / 32);
-    assert(freeslot48[slot / 32] == (1u << (slot % 32)));
+  if (!n || moved) {
+    assert(SOURCE.first == slot / 32);
+    assert(*source_word == (UINT_MAX ^ source_bit));
   } else {
-    assert(first_free48 == 16 && !freeslot48[slot / 32]);
+    assert(SOURCE.first == CAS_GROUPS(SOURCE));
+    assert(*source_word == UINT_MAX);
+  }
+  if (moved && !to_heap) {
+    cas_buffer_free(out);
+    assert(!released && *source_word == (UINT_MAX ^ source_bit));
   }
 }
+#endif
 
-// Via the libbf adapter, including shrink, zero-size free and failed
-// migration to the heap. Other live blocks and free bits are untouched.
-void medium_migrate(void) {
-  unsigned slot = nondet_uint(), size = nondet_uint();
-  __CPROVER_assume(slot < 32);
-  unsigned bit = 1u << slot;
-  unsigned mask = nondet_uint() & ~bit;
-  freeslot160 = mask;
-  fail = nondet_bool();
-  unsigned char * p = (unsigned char *)(tab160 + slot);
-  assert(cas_in_medium_pool(p) && !cas_in_buffer_pool(p));
-  void * out = cas_number_resize(NULL, p, size);
-  assert(!released && !reallocated);
-  if (!size)
-    assert(!out && !requested);
-  else if (size <= 160)
-    assert(out == p && !requested);
-  else {
-    assert(requested == size);
-    if (fail)
-      assert(!out);
-    else
-      assert(out == heap);
-  }
-  if (size > 160 && out) {
-    assert(copy_src == p && copy_dst == out && copied == 160);
-    assert(mask_at_copy == mask);
-  } else
-    assert(!copied);
-  int freed = !size || (size > 160 && !fail);
-  assert(freeslot160 == (freed ? mask | bit : mask));
-}
-
-void acquire(void) {
-  unsigned slot = nondet_uint(), size = nondet_uint(), med = nondet_uint();
-  __CPROVER_assume(slot <= ALLOC48 && med <= 32);
-  fail = nondet_bool();
-  first_free48 = slot / 32;
-  if (slot < ALLOC48)
-    freeslot48[slot / 32] = 1u << (slot % 32);
-  unsigned mask = med < 32 ? 1u << med : 0;
-  freeslot160 = mask;
-  void * p = cas_buffer_resize(NULL, size);
-  if (!size)
-    assert(p == NULL && !requested);
-  else if (size <= 48 && slot < ALLOC48) {
-    assert(p == tab48 + slot && !requested);
-    assert(freeslot48[slot / 32] == 0 && freeslot160 == mask);
-  } else if (size > 48 && size <= 160 && mask) {
-    assert(p == tab160 + med && !requested && !freeslot160);
-  } else {
-    assert(requested == size && p == (fail ? NULL : heap));
-  }
-  assert(!reallocated && !released);
-  cas_buffer_free(p);
-  assert(released == (p == heap));
-  if (slot < ALLOC48)
-    assert(freeslot48[slot / 32] == (1u << (slot % 32)));
-  assert(freeslot160 == mask);
-}
-
-void owner(void) {
-  unsigned small = nondet_uint(), large = nondet_uint(), size = nondet_uint();
-  __CPROVER_assume(small <= ALLOC24 && large <= ALLOC48 && size <= 48);
-  fail = nondet_bool();
-  first_free24 = small / 32;
-  first_free48 = large / 32;
-  if (small < ALLOC24)
-    freeslot24[small / 32] = 1u << (small % 32);
-  if (large < ALLOC48)
-    freeslot48[large / 32] = 1u << (large % 32);
-  void * p = cas_owner_alloc(size);
-  if (!size)
-    assert(!p && !requested);
-  else if (size <= 24 && small < ALLOC24) {
-    assert(p == tab24 + small && !requested);
-    assert(!freeslot24[small / 32]);
-  } else if (size > 24 && large < ALLOC48) {
-    assert(p == tab48 + large && !requested);
-    assert(!freeslot48[large / 32]);
-  } else {
-    assert(requested == size && p == (fail ? NULL : heap));
-  }
-  assert(!released && !reallocated);
-  cas_owner_free(p);
-  assert(released == (p == heap));
-  if (small < ALLOC24)
-    assert(freeslot24[small / 32] == (1u << (small % 32)));
-  if (large < ALLOC48)
-    assert(freeslot48[large / 32] == (1u << (large % 32)));
-  assert(freeslot160 == UINT_MAX);
-}
-
-// Let the provider handle all non-null heap resizes, even small shrinks.
 void delegated(void) {
   unsigned size = nondet_uint();
   fail = nondet_bool();
   void * out = cas_number_resize(NULL, heap, size);
   assert(requested == size && reallocated == (size != 0));
-  assert(released == (size == 0));
+  assert(released == (size == 0) && !copied);
   assert(out == (size && !fail ? heap : NULL));
-  assert(!first_free48 && freeslot160 == UINT_MAX);
+  assert(!pool16.used[0] && !pool20.used[0] && !pool32.used[0] &&
+         !pool48.used[0] && !pool160.used[0]);
 }
+
+// Verify the constant-stride addressing used by CAS_TAKE at every index.
+#ifdef SELECTED
+void slot_address(void) {
+  unsigned slot = nondet_uint();
+  __CPROVER_assume(slot < 32 * CAS_GROUPS(SELECTED));
+  unsigned stride = CAS_STRIDE(SELECTED);
+  void * p = cas_slot_address(&SELECTED.cells, stride, (int)slot);
+  assert(p == SELECTED.cells[slot] && CAS_CONTAINS(SELECTED, p));
+  assert(CAS_OFFSET(SELECTED, p) == slot * stride);
+  assert(CAS_OFFSET(SELECTED, p) + stride <= sizeof(SELECTED.cells));
+  assert(!cas_slot_address(&SELECTED.cells, stride, -1));
+}
+#endif

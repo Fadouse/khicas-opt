@@ -11,7 +11,8 @@ LIST = CAS / 'simplify_list.inc'
 CONTROL = CAS / 'simplify_control.inc'
 SCAN = CAS / 'simplify_scan.inc'
 STORAGE = CAS / 'simplify_storage.inc'
-HEADERS = [BOUNDS, PAIRS, COLUMNS, LIST, CONTROL, SCAN, STORAGE]
+TREE = CAS / 'cas_tree.inc'
+HEADERS = [BOUNDS, TREE, PAIRS, COLUMNS, LIST, CONTROL, SCAN, STORAGE]
 LEAN = HERE / 'Simplify.lean'
 
 # Every loop is checked with unwinding assertions. Small object layouts
@@ -62,7 +63,7 @@ EDITS = [
     ('full_storage', STORAGE, 'cas_buffer_free(cells);', ''),
     ('full_column', COLUMNS, 'j < n ?', 'j <= n ?'),
     ('list_budget', BOUNDS, 's->left -= n;', 's->left -= 1;'),
-    ('scan_step', BOUNDS, 's->used == CAS_SCAN_DEPTH', 's->used > CAS_SCAN_DEPTH'),
+    ('scan_step', CAS / 'cas_bounds.h', 's->used == limit', 's->used > limit'),
     ('simplify_scope', BOUNDS, 'if (!r->depth) {', 'if (r->depth <= 1) {'),
     ('memo_slot', BOUNDS, 'slot + 1', 'slot + 2'),
     ('shift_limits', BOUNDS, 'delta < old - CAS_SHIFT_LIMIT', 'delta <= old - CAS_SHIFT_LIMIT'),
@@ -79,7 +80,7 @@ EDITS = [
     ('scan_fraction', SCAN, 'den.val == 2', 'den.val == 3'),
     ('scan_atom', SCAN, 'return !is_undef(g);', 'return true;'),
     ('scan_head', SCAN, 'arg._VECTptr->size() != 2', 'arg._VECTptr->size() > 2'),
-    ('scan_descendants', SCAN, '&(*g._VECTptr)[index]', '&(*g._VECTptr)[0]'),
+    ('scan_descendants', TREE, '&(*g._VECTptr)[index]', '&(*g._VECTptr)[0]'),
 ]
 
 

@@ -1,3 +1,5 @@
+#include "cas_tree.inc"
+
 // A list can contain intentionally held computations. Accept a small,
 // explicit scalar grammar at EVERY node. New operators are inert by default.
 // The caller additionally validates binary arity for all modes.
@@ -96,25 +98,11 @@ static bool simplify_preflight(const gen & input, bool & large_power, bool data 
         }
       }
     }
-    unsigned width = g.type == _SYMB ? 1 : g.type == _VECT ? g._VECTptr->size()
-                     : g.type == _FRAC || g.type == _CPLX ? 2 : 0;
-    unsigned index = cursor[top];
-    int action = cas_scan_step(&scan, &cursor[top], width);
+    int action = cas_tree_step(&scan, pending, cursor, CAS_SCAN_DEPTH);
     if (action == CAS_STOP)
       return false;
-    if (action == CAS_POP)
-      continue;
-    unsigned next = scan.used - 1;
-    cursor[next] = 0;
-    functions[next] = functions[top];
-    if (g.type == _SYMB)
-      pending[next] = &g._SYMBptr->feuille;
-    else if (g.type == _VECT)
-      pending[next] = &(*g._VECTptr)[index];
-    else if (g.type == _FRAC)
-      pending[next] = index ? &g._FRACptr->den : &g._FRACptr->num;
-    else
-      pending[next] = &g._CPLXptr[index];
+    if (action == CAS_PUSH)
+      functions[scan.used - 1] = functions[top];
   }
   // Keep factored logarithmic products with variable powers. Converting
   // u^v to exp(v*ln(u)) inside an existing product can duplicate v at

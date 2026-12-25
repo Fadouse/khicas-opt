@@ -10,22 +10,26 @@ python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 
 [化简的证明范围和复验步骤](SIMPLIFY.md) 列出了结构归纳、循环合约、生产代码和模型之间的对应关系。可用 `--lean /path/to/lean` 指定可执行文件。省略 `--lean` 会跳过 Lean，并在报告中把相应定理数量记为零。
 
+[求解器的证明与低内存复验](SOLVE.md) 说明了读行前的形状检查、结果矩阵构造、递归预算以及实根的符号分支。[SH4 缓存复测](../sh4/CACHE.md) 另行记录实际访存和模型假设。
+
 ## 直接检查的代码
 
 | 代码与验证入口 | 覆盖的性质及前提 |
 | --- | --- |
-| [固定槽](../../src/cas/cas_bounds.h) · [pool.c](pool.c) | 任意空闲位图与合法起始游标。最多 64 个 32 位字。分配选最低空位，耗尽时保持可恢复。释放仅改变对应位，拒绝槽内偏移、越界偏移和重复释放。16、24、48、160 字节池在当前固件中启用，另测 32 字节配置。 |
-| [缓冲区](../../src/cas/cas_buffers.inc) · [引用对象](../../src/cas/cas_owners.inc) · [cache.c](cache.c) | 对任意请求大小检查 48 和 160 字节槽的申请、原地缩放、跨档迁移与堆回退。迁移时记录源、目标、长度和位图状态，失败不释放原槽。另检查实际使用的 1 至 48 字节对象的选池、释放和零长度请求。 |
+| [固定槽](../../src/cas/cas_bounds.h) · [pool.c](pool.c) | 任意占用位图与合法起始游标。最多 64 个 32 位字。分配选最低空位，耗尽时保持可恢复。释放仅改变对应位，拒绝槽内偏移、越界偏移和重复释放。每个实际池分别验证。16、20、32、48、160 字节的步长与组数必须匹配固件定义，20、48、160 字节槽的乘法寻址与直接除法核对。 |
+| [缓冲区](../../src/cas/cas_buffers.inc) · [引用对象](../../src/cas/cas_owners.inc) · [cache.c](cache.c) | 对任意请求大小检查 16、32、48、160 字节缓冲区的申请、原地缩放、跨档迁移与堆回退。验证 20 字节固定对象的选池和归还。迁移时选取任意已占用的源槽，目标各档独立取有空位或已满，检查复制源、目标、长度和释放时机。 |
+| [表达式赋值](../../src/cas/cas_assign.inc) · [gen_owner.cpp](gen_owner.cpp) | 直接检查持有新引用、复制再释放旧引用的顺序。模型允许两项共享对象、自赋值、源项来自旧对象的子项、静态引用和即时值。以两个字段表示位拷贝，析构回调观察释放的标签、引用数及子项。 |
+| [求解器](SOLVE.md) · [solve_contracts.py](solve_contracts.py) | 检查方程预处理前的结构遍历、分支和空间计数、矩阵形状、结果发布和中断恢复。完整证明边界见专题。 |
 | [引用赋值](../../src/cas/cas_index_assign.inc) · [index_owner.cpp](index_owner.cpp) | 对指针表示的多项式索引，验证自赋值和共享引用不改计数，替换时只归还最后一个旧引用。假定有效的活动计数在 1 至 2²⁹ 之间，检查止于传给 `delete` 的指针。 |
 | [比较](../../src/cas/cas_equal.inc) · [遍历](../../src/cas/cas_visit.inc) · [equality.cpp](equality.cpp) | 比较覆盖两项各 256 个字节标签，验证整数值、标识符、符号头与子表达式的分派。其余情况保留通用比较结果。名字内容、子表达式等价与重载回调使用抽象结果。分别检查查找变量、标识符、操作符以及检查系数时可跳过的标签。 |
 | [边界与引用计数](bounds.c) | 检查静态对象的负计数、最后一次释放、持有子引用再释放父对象的计数不变量。还检查栈地址区间、资源阈值、深度计数、查找区间、令牌转换、切片起点及每一步、字符串容量、点积范围与求导预算。 |
 | [分数入口](../../src/cas/cas_fraction_dispatch.inc) · [fraction_dispatch.cpp](fraction_dispatch.cpp) | 直接编译两个 C++ 分派函数。检查整数标签、子类型、操作数与符号回退顺序。用任意成功或拒绝替代下层内核，另由下一组检查内核本身。 |
 | [精确分数](../../src/cas/cas_exact.h) · [exact.c](exact.c) · [exact_loop.c](exact_loop.c) | 对任意 32 位分量验证输入检查、同分母加减、64 位交叉乘积、窄化及拒绝时输出未改。排除零分母和 `INT_MIN` 后，用循环合约验证整个约分过程的范围和递减性。保留 −31 至 31 的端到端展开检查。 |
 | [矩阵行](../../src/cas/cas_row.inc) · [系数遍历](../../src/cas/cas_row_terms.inc) | [行宽归纳](row_span.c) 检查所有能放入 32 位地址空间的行宽，四列分组和尾部依次访问每列。[系数归纳](row_terms.c) 观察任意一项，证明零项跳过，非零项恰好参与一次。[单元格](row_cell.c) 验证任意观察位的读写与两项传参。[乘加](row_arithmetic.c) 在数学范围条件下检查实际有符号运算。 |
-| [复制与移动](../../src/runtime/memory.c) · [buffers.c](buffers.c) | 对 24 字节缓冲区内所有合法长度、对齐和偏移检查字节、返回指针和重叠移动。对 4 字节对齐且互不重叠的 48、160 字节迁移，额外检查实际复制函数中任意源字、目标字和未写后缀。 |
+| [复制与移动](../../src/runtime/memory.c) · [buffers.c](buffers.c) | 对 24 字节缓冲区内所有合法长度、对齐和偏移检查字节、返回指针和重叠移动。对 4 字节对齐且互不重叠的 16、32、48、160 字节迁移，额外检查实际复制函数中任意源字、目标字和未写后缀。 |
 | [字形像素](../../src/ui/mathpixels.h) · [pixels.c](pixels.c) | 检查全部 256 种压缩字节的大端像素顺序，验证把覆盖率乘 5 提到两次插值之前的等价性，最终调色板下标介于 0 和 15。 |
 
-观察位或观察字节由求解器自由选取。对每一个这样的选择均成立的结论覆盖整个相应数组。分配与释放的单步证明以之前所有组已满为不变量。它不检查陈旧指针指向已被再次分配的同一槽等所有权错误。
+观察位或观察字节由求解器自由选取。对每一个这样的选择均成立的结论覆盖整个相应数组。分配与释放的单步证明以游标之前所有组已满为不变量。[Pools.lean](Pools.lean) 对任意长度的合法操作序列证明槽和分配句柄的对应关系、复制期间源和目标同时有效、迁移失败保留状态、其他句柄不受影响以及不同槽的地址分离。一个分配句柄可以由多个表达式共享。该模型假定释放请求来自当前所有者，不能检测已经归还的陈旧指针。
 
 ## 数学论证如何连接实现
 
@@ -39,7 +43,7 @@ python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 
 [SH4 对照程序](../sh4/assurance.py) 用有理数表示以 π 为单位的角度和函数值。它在精确三角波上取左右差商，独立检查求导、定点代入和手动化简。另验证角度制、百分度制、复数模式、已赋值变量与积分分段。浮点近似无法可靠地判定恰好落在折点。
 
-验证脚本在临时目录中引入错误，例如漏清空闲位、错误移动游标、改变负号、提前归还迁移失败的槽。若相应断言无法发现错误，验证失败。源码不会被改动。
+验证脚本在临时目录中引入错误，例如漏设占用位、错误移动游标、改变负号、提前归还迁移失败的槽。若相应断言无法发现错误，验证失败。源码不会被改动。
 
 ## 边界与复验
 
@@ -51,6 +55,8 @@ python3.12 -B tools/check-resources.py --report .build/resources.json
 python3.12 -B tests/run-pool.py
 python3.12 -B tests/sh4/check_kernels.py --rounds 128 --out .build/kernels.json
 python3.12 -B tests/sh4/check_simplify.py --rounds 128 --out .build/structural.json
+python3.12 -B tests/sh4/solve_checks.py --out .build/solve.json
+python3.12 -B tests/sh4/check_solve_pressure.py --out .build/pressure.json
 python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv
 python3.12 -B tests/sh4/history_math.py .build/corpus.csv --out .build/history.csv
 python3.12 -B tests/sh4/tests.py

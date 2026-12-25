@@ -183,6 +183,8 @@ bash tools/setup-macos.sh
 python3.12 tools/build.py --vm optimized
 python3.12 -B tests/sh4/check_kernels.py --out .build/kernels.json
 python3.12 -B tests/sh4/check_simplify.py --out .build/structural.json
+python3.12 -B tests/sh4/solve_checks.py --out .build/solve.json
+python3.12 -B tests/sh4/check_solve_pressure.py --out .build/pressure.json
 python3.12 -B tests/sh4/run.py 'intsteps(x*exp(x),x,0,1)'
 python3.12 -B tests/sh4/tests.py
 python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv
@@ -193,6 +195,8 @@ python3.12 -B tests/sh4/display.py --out .build/screens
 python3.12 -B tests/sh4/school.py
 python3.12 -B tests/sh4/quantiles.py
 ```
+
+求解器的资源上限、形式化结论和未覆盖范围见[求解合约](tests/formal/SOLVE.md)。比较访存布局时可使用[缓存复测说明](tests/sh4/CACHE.md)中的可选 QEMU 插件。
 
 代数、分位数及整卷计算步骤对照需要 SymPy 与 mpmath。详见[测试方法和对照表入口](docs/tests-set.md)。公式字形已随源码提供，构建无需字体工具。分发时请附上 [STIX 字体许可证](assets/STIX-OFL.txt)。
 

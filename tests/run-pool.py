@@ -15,19 +15,15 @@ def block(s):
 old = block(
     subprocess.check_output(["git", "show", f"{UPSTREAM}:kgen.cc"], cwd=ROOT, text=True)
 )
-new = source_path("cas_bounds.h").read_text() + block(source_path("kgen.cc").read_text())
-new += source_path("cas_buffers.inc").read_text() + source_path("cas_owners.inc").read_text()
+new = "\n".join(source_path(name).read_text() for name in (
+    "cas_bounds.h", "cas_pools.inc", "cas_buffers.inc", "cas_owners.inc"))
 for size in (16, 24, 32, 48):
     old = old.replace(
         f"if (!(freeslot{size}[i] || freeslot{size}[i+1]))",
         f"if ((probes+=2,!(freeslot{size}[i] || freeslot{size}[i+1])))",
     )
-new, count = re.subn(
-    r"i\s*<\s*groups\s*&&\s*!slots\[i\]",
-    "i<groups && (++probes,!slots[i])",
-    new,
-)
-assert count == 1, "Allocator scan instrumentation must be installed"
+new, count = re.subn(r"word = slots\[i\];", "word = (++probes, slots[i]);", new)
+assert count == 2, "Count both the hot word and full-word scans"
 prefix = """
 size_t probes = 0;
 bool fail_alloc = false;
@@ -48,12 +44,12 @@ with tempfile.TemporaryDirectory(prefix="khicas-pool-") as tmp:
         + "}\n"
         + (ROOT / "tests/small_pool.cc").read_text()
     )
-    for optional in (False, True):
-        exe = Path(tmp) / f"pool-{optional}"
+    for level in ("-O2", "-Os"):
+        exe = Path(tmp) / f"pool{level}"
         cmd = [
             os.environ.get("CXX", "c++"),
             "-std=c++11",
-            "-O2",
+            level,
             "-g",
             "-DNO_STDEXCEPT",
             "-fsanitize=address,undefined",
@@ -62,7 +58,5 @@ with tempfile.TemporaryDirectory(prefix="khicas-pool-") as tmp:
             "-o",
             str(exe),
         ]
-        if optional:
-            cmd.insert(1, "-DALLOC32=896")
         subprocess.run(cmd, check=True)
         subprocess.run([str(exe)], check=True, timeout=60)

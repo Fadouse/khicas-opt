@@ -387,13 +387,6 @@ namespace giac {
   //***********************************************
   // functions relative to fractions for efficiency
   //***********************************************
-  /*
-  static fraction fpow(const fraction & p,const gen & n){
-    if (n.type!=_INT_)
-      setsizeerr(gettext("sym2poly.cc/fraction pow"));
-    return pow(p,n.val);
-  }
-  */
 
   gen ref_polynome2gen(ref_polynome * refptr) {
     if (refptr->t.coord.empty()) {
@@ -524,7 +517,6 @@ namespace giac {
 
   static void _FRACadd(const gen & n1, const gen & d1, const gen & n2, const gen & d2, gen & num,
                        gen & den) {
-    // COUT << n1 << "/" << d1 << "+" << n2 << "/" << d2 << "=";
     if (is_one(d1)) {
       num = n1 * d2 + n2;
       den = d2;
@@ -533,7 +525,6 @@ namespace giac {
     if (is_one(d2)) {
       num = n2 * d1 + n1;
       den = d1;
-      // COUT << num << "/" << den << "\n";
       return;
     }
     // n1/d1+n2/d2 with g=gcd(d1,d2), d1=d1g*g, d2=d2g*g is
@@ -544,33 +535,18 @@ namespace giac {
       coeff = den._FRACptr->den;
       den = den._FRACptr->num;
     }
-#if 0
-    gen n1g(n1),n2g(n2);
-    num=simplify3(n1g,n2g);
-    if (num.type==_FRAC){
-      den=den*num._FRACptr->den;
-      num=num._FRACptr->num;
-    }
-    n1g=(n1g*d2g+n2g*d1g)*coeff;
-    simplify3(n1g,den);
-    num=num*n1g;
-    den=den*d1g*d2g;
-#else
     num = (n1 * d2g + n2 * d1g) * coeff;
     simplify3(num, den);
     den = den * d1g * d2g;
-#endif
   }
 
   static void _FRACmul(const gen & n1, const gen & d1, const gen & n2, const gen & d2, gen & num,
                        gen & den) {
-    // COUT << n1 << "/" << d1 << "*" << n2 << "/" << d2 << "=";
     if (is_one(d1)) {
       num = n1;
       den = d2;
       simplify3(num, den);
       num = num * n2;
-      // COUT << num << "/" << den << "\n";
       return;
     }
     if (is_one(d2)) {
@@ -578,7 +554,6 @@ namespace giac {
       den = d1;
       simplify3(num, den);
       num = num * n1;
-      // COUT << num << "/" << den << "\n";
       return;
     }
     num = n1;
@@ -591,7 +566,6 @@ namespace giac {
     // Further simplifications may occur with _EXT multiplications
     if (has_EXT(ntemp))
       simplify3(num, den);
-    // COUT << num << "/" << den << "\n";
   }
 
   //**********************************
@@ -624,67 +598,6 @@ namespace giac {
     }
     return totally_converted;
   }
-
-  /*
-  static bool sym2rmulold (vecteur::const_iterator debut,vecteur::const_iterator fin,const vecteur &l, const vecteur & lv, const vecteur & lvnum,const vecteur & lvden,int l_size, gen & num, gen & den,GIAC_CONTEXT){
-    bool totally_converted=true;
-    // First check for a "normal" monomial
-    gen coeff=plus_one;
-    if (!l.empty()){
-      bool embedd = l.front().type==_VECT ;
-      vecteur l1;
-      if (embedd)
-	l1=*l.front()._VECTptr;
-      else
-	l1=l;
-      gen tmp;
-      int pui,pos;
-      index_t i(l_size);
-      for (;debut!=fin;++debut){
-	if (debut->type<_IDNT)
-	  coeff=coeff*(*debut);
-	else {
-	  if (debut->is_symb_of_sommet(at_pow) && debut->_SYMBptr->feuille._VECTptr->back().type==_INT_){
-	    tmp=debut->_SYMBptr->feuille._VECTptr->front();
-	    pui=debut->_SYMBptr->feuille._VECTptr->back().val;
-	  }
-	  else {
-	    tmp=*debut;
-	    pui=1;
-	  }
-	  if ( tmp.type==_IDNT && (pos=equalposcomp(l1,tmp)) && pui>=0){
-	    i[pos-1] += pui;
-	  }
-	  else
-	    break;
-	}
-      }
-      if (!is_zero(coeff))
-	coeff=monomial2gen(monomial<gen>(coeff,i));
-    }
-    if (fin-debut<4){
-      gen n1,d1,n2,d2;
-      num=coeff;
-      den=plus_one;
-      for (;debut!=fin;++debut){
-	totally_converted=totally_converted && sym2r(*debut,iext,l,lv,lvnum,lvden,l_size,n1,d1,contextptr);
-	n2=num;
-	d2=den;
-	_FRACmul(n1,d1,n2,d2,num,den);
-      }
-    }
-    else {
-      vecteur::const_iterator milieu=debut+(fin-debut)/2;
-      gen n1,d1,n2,d2;
-      totally_converted=totally_converted && sym2rmulold(debut,milieu,l,lv,lvnum,lvden,l_size,n1,d1,contextptr);
-      totally_converted=totally_converted && sym2rmulold(milieu,fin,l,lv,lvnum,lvden,l_size,n2,d2,contextptr);
-      _FRACmul(n1,d1,n2,d2,num,den);
-      simplify3(coeff,den);
-      num=num*coeff;
-    }
-    return totally_converted;
-  }
-  */
 
   static bool sym2rmul(vecteur::const_iterator debut, vecteur::const_iterator fin, const gen & iext,
                        const vecteur & l, const vecteur & lv, const vecteur & lvnum,
@@ -845,7 +758,6 @@ namespace giac {
         vecteur vcur = polynome2poly1(irr_p);
         lowest_degree = 1;
         gen numcur = rdiv(-vcur.back(), vcur.front(), contextptr);
-        // cerr << "xroot" << num << "\n";
         gen numlv = r2sym(numcur, lv, contextptr);
         // select root by computing argument
         if (!hasevalf) {
@@ -1200,12 +1112,6 @@ namespace giac {
       vecteur::iterator debut = s.feuille._VECTptr->begin();
       vecteur::iterator fin = s.feuille._VECTptr->end();
       bool res = sym2rmul(debut, fin, iext, l, lv, lvnum, lvden, l_size, num, den, contextptr);
-      /*
-      gen numtmp,dentmp;
-      sym2rmulold(debut,fin,l,lv,lvnum,lvden,l_size,numtmp,dentmp,contextptr);
-      if (numtmp!=num || dentmp!=den)
-	return false;
-      */
       return res;
     }
     if (s.sommet == at_neg) {
@@ -1600,29 +1506,6 @@ namespace giac {
   static vecteur common_algext(const vecteur & a, const vecteur & l, GIAC_CONTEXT) {
     const_iterateur it, itend = a.end();
     vecteur alg_extin, alg_extoutnum, alg_extoutden;
-#if 0 // ndef GIAC_HAS_STO38
-    // trying with rational univariate rep.
-    for (it=a.begin();it!=itend;++it){
-      if (it->type==_EXT){
-	gen minpoly=*(it->_EXTptr+1);
-	if (minpoly.type!=_VECT)
-	  break;
-	unsigned i=0,s=minpoly._VECTptr->size();
-	for (;i<s;++i){
-	  if (!is_integer((*minpoly._VECTptr)[i]))
-	    break;
-	}
-	if (i!=s)
-	  break;
-	alg_extin.push_back(minpoly);
-      }
-    }
-    if (it==itend){
-      // extract system of equations from alg_extin and call gbasis
-      // problem: for e.g. sqrt(2),sqrt(3),sqrt(6) it will return a poly of deg. 8
-    }
-    alg_extin.clear(); alg_extoutnum.clear(); alg_extoutden.clear();
-#endif
     for (it = a.begin(); it != itend; ++it) {
       if (it->type == _EXT)
         break;
@@ -2220,23 +2103,6 @@ namespace giac {
     return p._VECTptr->front() * x + p._VECTptr->back();
   }
 
-  /*
-  static gen ckdeg2_rootof(const gen & p,const gen & pmin,GIAC_CONTEXT){
-    if ( p.type!=_VECT || pmin.type!=_VECT)
-      return gensizeerr(gettext("sym2poly.cc/ckdeg2_rootof"));
-    if (pmin._VECTptr->size()!=3)
-      return symb_rootof(p,pmin,contextptr);
-    if (p._VECTptr->size()!=2)
-      return gensizeerr(gettext("sym2poly.cc/ckdeg2_rootof"));
-    vecteur v;
-    identificateur x(" x");
-    in_solve(symb_horner(*pmin._VECTptr,x),x,v,1,contextptr);
-    if (v.empty())
-      return gensizeerr(gettext("No root found for pmin"));
-    return p._VECTptr->front()*v.front()+p._VECTptr->back();
-  }
-  */
-
   // check that an _EXT e is root of a second order poly
   // return 0 if not, 2 if pmin(e) is 2nd order, 1 otherwise
   // FIXME: if pmin has integer coeffs as well as e
@@ -2546,13 +2412,6 @@ namespace giac {
         }
 #endif
         return w.front();
-        /* gen tmp0=algebraic_EXTension(r2sym(*pp._EXTptr,lt,ltend),r2sym(f,lt,ltend)).evalf_double();
-	if (tmp0.type==_DOUBLE_){
-	  gen tmp1=evalf_double(w.front()),tmp2=evalf_double(w.back());
-	  if (tmp1.type==_DOUBLE_ && tmp2.type==_DOUBLE_ && fabs((tmp2-tmp0)._DOUBLE_val)<fabs((tmp1-tmp0)._DOUBLE_val))
-	    return w.back();
-	    }
-	    return w.front(); */
       }
       int s = int(f._VECTptr->size());
       v = vecteur(s, zero);
@@ -3116,7 +2975,6 @@ namespace giac {
   gen normal(const gen & e, bool distribute_div, bool allow_embeded_recursion, GIAC_CONTEXT) {
     if (e.type <= _IDNT)
       return e;
-    // COUT << e << "\n";
     if (e.type == _VECT) {
       gen res(new_ref_vecteur(0), e.subtype);
       res._VECTptr->reserve(e._VECTptr->size());
@@ -3572,7 +3430,6 @@ namespace giac {
   }
 
   gen ratnormal(const gen & e, GIAC_CONTEXT) {
-    // COUT << e << "\n";
     if (e.type == _VECT)
       return apply(e, ratnormal, contextptr);
     if (e.type == _FRAC) {
@@ -3615,7 +3472,6 @@ namespace giac {
     return r2sym(fg, l, contextptr);
   }
   gen recursive_ratnormal(const gen & e, GIAC_CONTEXT) {
-    // COUT << e << "\n";
     if (e.type == _VECT)
       return apply(e, recursive_ratnormal, contextptr);
     if (e.type == _FRAC) {
@@ -3769,7 +3625,6 @@ namespace giac {
   static gen factor(const polynome & p, const vecteur & l, bool fixed_order, bool with_sqrt,
                     gen divide_an_by, gen & extra_div, GIAC_CONTEXT) {
     // find main var, make permutation on f.num, f.den and l
-    //    COUT << "Factor " << p << " " << l << "\n";
     if (is_one(p))
       return 1;
     if (l.empty())
@@ -4750,38 +4605,6 @@ gen read1arg_from_stream(istream & inf, GIAC_CONTEXT)
     args.push_back(gentypeerr(contextptr));
 #endif
   }
-
-#if 0
-  /* Functions below are not used anymore */
-  // rewrite embedded fraction inside g as num/den
-  static void reduce_alg_ext(const gen & g,gen & num,gen & den){
-    num=g;
-    den=plus_one;
-    int embeddings=0;
-    vector<int> embeddings_s;
-    for (;((num.type==_POLY) && (Tis_constant<gen>(*num._POLYptr)));++embeddings){
-      embeddings_s.push_back(num._POLYptr->dim);
-      num=num._POLYptr->coord.front().value;
-    }
-    if (num.type==_EXT)
-      num=ext_reduce(num);
-    if (is_undef(num)) return;
-    if (num.type==_FRAC){
-      den=num._FRACptr->den;
-      num=num._FRACptr->num;
-    }
-    /* else commented since ext_reduce above might reduce g
-       else {
-      num=g;
-      return;
-      } */
-    for (;embeddings;--embeddings){
-      num=polynome(num,embeddings_s.back());
-      den=polynome(den,embeddings_s.back());
-      embeddings_s.pop_back();
-    }
-  }
-#endif
 
   // check in g all ext1 ext and rewrite them with ext2
   static void remove_ext_copies(gen & g, const gen & ext1, const gen & ext2) {

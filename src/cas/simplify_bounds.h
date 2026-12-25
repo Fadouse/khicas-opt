@@ -51,13 +51,6 @@ static inline int cas_simplify_leave(cas_simplify_run *r, int cancelled) {
   return !r->refused;
 }
 
-// The root already consumes one node. Each successful push consumes one
-// more. The rank 2 * left + used strictly decreases on both transitions.
-typedef struct {
-  unsigned used, left;
-} cas_scan;
-enum { CAS_STOP = -1, CAS_POP = 0, CAS_PUSH = 1 };
-
 // The largest scratch span is 16 KiB, smaller than either contiguous
 // 32 KiB stack alias. Checking both endpoints therefore covers its interior.
 static inline int cas_scratch_span(unsigned address, unsigned bytes) {
@@ -82,21 +75,6 @@ static inline int cas_list_release(cas_scan *s, int complete) {
     return 0;
   --s->used;
   return complete;
-}
-
-static inline int cas_scan_step(cas_scan *s, unsigned *next, unsigned width) {
-  if (!s->used || s->used > CAS_SCAN_DEPTH || *next > width)
-    return CAS_STOP;
-  if (*next == width) {
-    --s->used;
-    return CAS_POP;
-  }
-  if (!s->left || s->used == CAS_SCAN_DEPTH)
-    return CAS_STOP;
-  --s->left;
-  ++s->used;
-  ++*next;
-  return CAS_PUSH;
 }
 
 // Counts belong to [0,257]. Saturate before they are reused. An integer

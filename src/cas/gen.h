@@ -73,7 +73,7 @@
 namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
 
-  size_t freeslotmem(); // non 0 if ALLOCSMALL is defined
+  size_t freeslotmem();
 #include "cas_visit.inc"
 
 #ifdef USE_GMP_REPLACEMENTS
@@ -259,9 +259,6 @@ typedef std::vector<monome> sparse_poly1; // no debug. support
     const char * dbgprint() const {
       static std::string s;
       s = this->print(0);
-#if 0 // ndef NSPIRE
-      CERR << s << std::endl;
-#endif
       return s.c_str();
     }
     virtual ~real_object() {
@@ -452,78 +449,38 @@ class unary_function_abstract;
   struct alias_unary_function_eval;
   struct unary_function_ptr {
 #ifdef NO_UNARY_FUNCTION_COMPOSE
-    // const unary_function_eval * _ptr;
     size_t _ptr;
-    // int quoted; // will be used to avoid evaluation of args by eval
-    // constructors
-    // lexer_register is true to add dynamically the function name
-    // to the list of functions names recognized by the lexer
     unary_function_ptr() : _ptr(0) {};
     unary_function_ptr(const unary_function_eval * myptr) : _ptr((size_t)myptr) {};
-    // unary_function_ptr(const unary_function_eval * myptr,int parser_token);
     unary_function_ptr(const unary_function_eval * myptr, int myquoted, int parser_token);
-    // unary_function_ptr(const alias_unary_function_eval * myptr,int parser_token);
     unary_function_ptr(const alias_unary_function_eval * myptr, int myquoted, int parser_token);
 #else  // NO_UNARY_FUNCTION_COMPOSE
   const unary_function_abstract * _ptr;
-  // long * ref_count;
-  // int quoted; // will be used to avoid evaluation of args by eval
-  // constructors
-  // lexer_register is true to add dynamically the function name
-  // to the list of functions names recognized by the lexer
-  // unary_function_ptr(const unary_function_abstract & myptr);
   unary_function_ptr() : _ptr(0) {};
   unary_function_ptr(const unary_function_abstract * myptr) : _ptr(myptr) {};
-  // unary_function_ptr(const unary_function_abstract * myptr,int parser_token) ;
-  // unary_function_ptr(const unary_function_abstract & myptr,int myquoted,int parser_token=0);
   unary_function_ptr(const unary_function_abstract * myptr, int myquoted, int parser_token);
-  // unary_function_ptr(const unary_function_ptr & myptr);
-  // unary_function_ptr(const alias_unary_function_eval * myptr,int parser_token);
   unary_function_ptr(const alias_unary_function_eval * myptr, int myquoted, int parser_token);
 #endif // NO_UNARY_FUNCTION_COMPOSE
-    // ~unary_function_ptr();
-    // unary_function_ptr & operator = (const unary_function_ptr & acopier);
     gen operator()(const gen & arg, GIAC_CONTEXT) const;
+    // Both low bits carry evaluator metadata, not part of the address.
 #ifdef NO_UNARY_FUNCTION_COMPOSE
     inline unary_function_eval * ptr() const {
-      return (unary_function_eval *)(((size_t)_ptr) & ~(uintptr_t)3);
-#ifdef x86_64
-      //return (unary_function_eval *) (((ulonglong ) _ptr) & 0xfffffffffffffffc);
-#else
-      //return (unary_function_eval *) (((size_t) _ptr) & 0xfffffffc);
-#endif
+      return (unary_function_eval *)(_ptr & ~(uintptr_t)3);
     }
-#else // NO_UNARY_FUNCTION_COMPOSE
-  inline unary_function_abstract * ptr() const {
-    return (unary_function_abstract *)(((ulonglong)_ptr) & ~(uintptr_t)3);
-#ifdef x86_64
-    return (unary_function_abstract *)(((ulonglong)_ptr) & 0xfffffffffffffffc);
 #else
-    return (unary_function_abstract *)(((size_t)_ptr) & 0xfffffffc);
-#endif
+  inline unary_function_abstract * ptr() const {
+    return (unary_function_abstract *)((uintptr_t)_ptr & ~(uintptr_t)3);
   }
-#endif // NO_UNARY_FUNCTION_COMPOSE
+#endif
     bool quoted() const;
     inline bool operator==(const unary_function_ptr & u) const {
-      // if (&u==this) return true;
-      return ((ulonglong)(_ptr) & ~(uintptr_t)3) == ((ulonglong)(u._ptr) & ~(uintptr_t)3);
-#ifdef x86_64
-      //return ((ulonglong)(_ptr) & 0xfffffffffffffffc)  == ((ulonglong)( u._ptr) & 0xfffffffffffffffc );
-#else
-    //return ((size_t)(_ptr) & 0xfffffffc) == ((size_t)(u._ptr) & 0xfffffffc);
-#endif
+      return ((uintptr_t)_ptr & ~(uintptr_t)3) == ((uintptr_t)u._ptr & ~(uintptr_t)3);
     }
     inline bool operator!=(const unary_function_ptr & u) const {
       return !(*this == u);
     }
     inline bool operator==(const unary_function_ptr * u) const {
-      // if (&u==this) return true;
-      return u && (((ulonglong)(_ptr) & ~(uintptr_t)3) == ((ulonglong)(u->_ptr) & ~(uintptr_t)3));
-#ifdef x86_64
-      //return u && ( ((ulonglong)(_ptr) & 0xfffffffffffffffc) == ((ulonglong)(u->_ptr) & 0xfffffffffffffffc) );
-#else
-    //return u && ( ((size_t)(_ptr) & 0xfffffffc) == ((size_t)(u->_ptr) & 0xfffffffc ) );
-#endif
+      return u && *this == *u;
     }
     inline bool operator!=(const unary_function_ptr * u) const {
       return !(*this == u);
@@ -664,7 +621,6 @@ class unary_function_abstract;
     ~gen();
     bool in_eval(int level, gen & evaled, const context * contextptr) const;
     inline gen eval(int level, const context * contextptr) const {
-      // CERR << "eval " << *this << " " << level << endl;
       gen res;
       // return in_eval(level,res,contextptr)?res:*this;
       if (in_eval(level, res, contextptr))
@@ -818,9 +774,6 @@ struct alias_gen {
     ref_vecteur(unsigned s, const gen & g) : ref_count(1), v(s, g) {}
     ref_vecteur(const_iterateur it, const_iterateur itend) : ref_count(1), v(it, itend) {}
     ref_vecteur(const vecteur & w) : ref_count(1), v(w) {}
-    ~ref_vecteur() {
-      v.clear();
-    }
   };
 
 #ifdef SMARTPTR64
@@ -911,6 +864,7 @@ struct alias_ref_vecteur {
 #endif
 
   struct ref_complex {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     int display;
     gen re, im;
@@ -919,9 +873,6 @@ struct alias_ref_vecteur {
     ref_complex(const gen & R, const gen & I) : ref_count(1), display(0), re(R), im(I) {}
     ref_complex(const gen & R, const gen & I, int display_mode)
         : ref_count(1), display(display_mode), re(R), im(I) {}
-    ~ref_complex() {
-      re = im = 0;
-    }
   };
   struct ref_modulo {
     volatile ref_count_t ref_count;
@@ -1503,6 +1454,7 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
     }
   };
   struct ref_eqwdata {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     eqwdata e;
     ref_eqwdata(const eqwdata & E) : ref_count(1), e(E) {}
@@ -1551,9 +1503,6 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
     const char * dbgprint() const {
       static std::string s;
       s = this->print(context0);
-#if 0 // ndef NSPIRE
-      COUT << s;
-#endif
       return s.c_str();
     }
     void unassign();
@@ -1595,9 +1544,6 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
   struct symbolic {
     unary_function_ptr sommet;
     gen feuille;
-    ~symbolic() {
-      feuille = 0;
-    }
     symbolic(const unary_function_ptr & o, const gen & e) : sommet(o), feuille(e) {};
     symbolic(const unary_function_ptr & o, const gen & e1, const gen & e2)
         : sommet(o), feuille(makevecteur(e1, e2)) {};
@@ -1622,9 +1568,6 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
     const char * dbgprint() const {
       static std::string s;
       s = this->print(context0);
-#if 0 // ndef NSPIRE
-      COUT << s << std::endl;
-#endif
       return s.c_str();
     }
     gen eval(int level, const context * context_ptr) const;
@@ -1633,6 +1576,7 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
   };
 
   struct ref_symbolic {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     symbolic s;
     ref_symbolic(const symbolic & S) : ref_count(1), s(S) {}

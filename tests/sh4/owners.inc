@@ -1,7 +1,7 @@
 // Read the actual free capacity without adding any instrumentation to
 // the add-in. The first allocation billed to the arena ends the scan.
 static unsigned available_slots(unsigned n, unsigned limit) {
-  static void * live[1025];
+  static void * live[2561];
   const volatile kmalloc_gint_stats_t * stats = kmalloc_get_gint_stats(&ram3M);
   unsigned before = stats->used_memory, count = 0;
   do {
@@ -17,10 +17,36 @@ static unsigned available_slots(unsigned n, unsigned limit) {
 }
 
 static bool owner_test() {
-  unsigned a = available_slots(20, 1024), b = available_slots(32, 512);
-  unsigned c = available_slots(160, 32);
-  if (!a || !b || !c)
+  using namespace giac;
+  unsigned a = available_slots(20, 1152), b = available_slots(32, 512);
+  unsigned c = available_slots(160, 32), d = available_slots(16, 2560);
+  unsigned e = available_slots(48, 512);
+  if (!a || !b || !c || !d || !e)
     return false;
+  {
+    // Each assignment reads a child of the sole owner it destroys.
+    // The child must be retained before the old pool cell is released.
+    gen marker(symbolic(at_neg, gen(17)));
+    gen node(symbolic(at_sin, marker));
+    gen row(vecteur(2, marker));
+    gen cell(eqwdata(9, 8, 7, 6, attributs(), marker));
+    gen ratio(fraction(marker, gen(3)));
+    if (marker.ref_count() != 6 || ratio.type != _FRAC)
+      return false;
+    node = node._SYMBptr->feuille;
+    row = row._VECTptr->back();
+    cell = cell._EQWptr->g;
+    ratio = ratio._FRACptr->num;
+    if (marker.ref_count() != 5 || node != marker || row != marker || cell != marker ||
+        ratio != marker)
+      return false;
+    gen z(4, 13);
+    if (z.type != _CPLX)
+      return false;
+    z = z._CPLXptr[1];
+    if (z != 13)
+      return false;
+  }
   {
     // Exercise the real pointer-only index, including aliasing of its
     // last reference and replacement while another owner remains live.
@@ -49,7 +75,7 @@ static bool owner_test() {
   if (strcmp(digits, "123456789"))
     return false;
 
-  // Grow actual limbs through both slot sizes and into the general
+  // Grow actual limbs through all slot sizes and into the general
   // heap. Every live limb survives each growth and shrink.
   mpz_init(number);
   for (unsigned len = 1; len <= 64; ++len) {
@@ -65,8 +91,9 @@ static bool owner_test() {
       return false;
   }
   mpz_clear(number);
-  return available_slots(20, 1024) == a && available_slots(32, 512) == b &&
-         available_slots(160, 32) == c;
+  return available_slots(20, 1152) == a && available_slots(32, 512) == b &&
+         available_slots(160, 32) == c && available_slots(16, 2560) == d &&
+         available_slots(48, 512) == e;
 }
 
 // Run in a separate guest. A deliberate failed allocation must leave

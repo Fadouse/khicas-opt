@@ -70,25 +70,6 @@ namespace giac {
   }
 
   // bool quote_subst=false;
-  /*
-  static vector <const unary_function_ptr *> merge(const vector <const unary_function_ptr *>& v,const vector <const unary_function_ptr *> & w){
-    vector <const unary_function_ptr *> res(v);
-    vector <const unary_function_ptr *>::const_iterator it=w.begin(),itend=w.end();
-    for (;it!=itend;++it){
-      res.push_back(*it);
-    }
-    return res;
-  }
-
-  static vector <gen_op> merge(const vector <gen_op>& v,const vector <gen_op> & w){
-    vector <gen_op> res(v);
-    vector <gen_op>::const_iterator it=w.begin(),itend=w.end();
-    for (;it!=itend;++it){
-      res.push_back(*it);
-    }
-    return res;
-  }
-  */
 
   // sin, cos, tan in terms of tan(x/2)
   gen sin2tan2(const gen & e, GIAC_CONTEXT) {
@@ -1067,16 +1048,6 @@ namespace giac {
   }
 
   gen rewrite_hyper(const gen & e, GIAC_CONTEXT) {
-    /*
-    vector<const unary_function_ptr *> vu;
-    vu.push_back(at_sinh);
-    vu.push_back(at_cosh);
-    vu.push_back(at_tanh);
-    vu.push_back(at_inv);
-    vector <gen_op_context> vv(hyp2exp_tab,hyp2exp_tab+3);
-    vv.push_back(inv_test_exp);
-    return subst(e,vu,vv,false,contextptr);
-    */
     return subst(e, sinhcoshtanhinv_tab, hypinv2exp_tab, false, contextptr);
   }
 
@@ -2318,15 +2289,8 @@ namespace giac {
         g._SYMBptr->sommet != at_neg)
       f = normal(f, contextptr);
     if (g._SYMBptr->sommet == at_ln) {
-#if 0
-      gen gre,gim;
-      reim(f,gre,gim,contextptr);
-      gre=simplify(gre,contextptr);
-      gim=simplify(gim,contextptr);
-#else
       gen gre = simplify(re(f, contextptr), contextptr);
       gen gim = simplify(im(f, contextptr), contextptr);
-#endif
       if (is_zero(gre))
         return ln(pow(gim, 2), contextptr) / 2 + sign(gim, contextptr) * cst_i * cst_pi_over_2;
       if (is_zero(gim)) {
