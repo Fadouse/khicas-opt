@@ -23,6 +23,11 @@ vm-driver.o: CXXFLAGS += -DVM_POOLED_OWNERS
 vm-driver.o: cas_owners.h $(VM_DIR)/owners.inc
 endif
 
+ifneq ($(wildcard console_history.inc),)
+vm-driver.o: CXXFLAGS += -DVM_CONSOLE_HISTORY
+vm-driver.o: $(VM_DIR)/history.inc
+endif
+
 ifneq ($(wildcard cas_row_terms.inc),)
 vm-driver.o: CXXFLAGS += -DVM_PAIRED_ROWS
 endif

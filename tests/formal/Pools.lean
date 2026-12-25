@@ -111,4 +111,26 @@ theorem separated {stride i j offset : Nat} (order : i < j) (inside : offset < s
   rw [Nat.succ_mul] at bound
   omega
 
+/- The edit buffer is borrowed and excluded. Each committed console line
+   owns one buffer. A full log may reuse the oldest buffer for short input,
+   or acquire a replacement and release the old one. Refusal is atomic. -/
+inductive Console (capacity : Nat) : Nat → Nat → Nat → Nat → Prop where
+  | init {n} (fits : n ≤ capacity) : Console capacity n n 0 0
+  | append {n k a f} (h : Console capacity n k a f) (room : k < capacity) :
+      Console capacity n (k + 1) (a + 1) f
+  | reuse {n a f} (h : Console capacity n capacity a f) :
+      Console capacity n capacity a f
+  | replace {n a f} (h : Console capacity n capacity a f) :
+      Console capacity n capacity (a + 1) (f + 1)
+  | refuse {n k a f} (h : Console capacity n k a f) : Console capacity n k a f
+
+theorem console_owners {cap n k a f : Nat} (h : Console cap n k a f) :
+    n + a = k + f ∧ n ≤ k ∧ k ≤ cap := by
+  induction h <;> omega
+
+theorem console_plateau {cap k a f : Nat} (h : Console cap cap k a f) :
+    k = cap ∧ a = f := by
+  have := console_owners h
+  omega
+
 end Pools

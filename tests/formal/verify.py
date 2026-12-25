@@ -36,15 +36,16 @@ ROW = HEADER.with_name('cas_row.inc')
 TERMS = HEADER.with_name('cas_row_terms.inc')
 MEMORY = ROOT / 'src/runtime/memory.c'
 RASTER = ROOT / 'src/ui/mathpixels.h'
+HISTORY = ROOT / 'src/ui/console_history.inc'
 MUTATION_INPUTS = [HEADER, POOLS, ADAPTER, OWNERS, ASSIGN, INDEX_ASSIGN, EQUAL, VISIT, DISPATCH, ROW, TERMS, MEMORY,
-                   KERNEL, RASTER, *simp.HEADERS, *solve.HEADERS]
+                   KERNEL, RASTER, HISTORY, *simp.HEADERS, *solve.HEADERS]
 LOOPS = {**simp.LOOPS, 'full_reduce': 1, 'full_row': 2, 'full_terms': 1}
 ENTRY_UNWIND = {**simp.ENTRY_UNWIND, **solve.ENTRY_UNWIND}
 UNWIND = {**simp.UNWIND, 'exact_loop.c': 6, 'buffers.c': 26, 'row_span.c': 6, 'row_terms.c': 6}
 POOLS_LEAN = HERE / 'Pools.lean'
 POOLS_REQUIRED = {'empty_valid', 'reserve_valid', 'release_valid', 'exclusive', 'copy_live',
                   'failed_unchanged', 'grow_valid', 'neighbour', 'history_valid', 'never_reused',
-                  'separated'}
+                  'separated', 'console_owners', 'console_plateau'}
 MATRIX_LEAN = HERE / 'Matrix.lean'
 MATRIX_REQUIRED = {'drive_exact', 'term_bound', 'dot_bound', 'partial_bound',
                    'prefix_exact', 'single_safe', 'pair_safe', 'skip_inert'}
@@ -61,6 +62,8 @@ if sorted((int(width), int(groups)) for groups, width in
         re.findall(r'^static CAS_POOL\((\d+),\s*(\d+)\) pool\2;', POOLS.read_text(), re.M)) != SLOT_GROUPS:
     raise AssertionError('Review the full set of stride, cursor and capacity contracts')
 LIFETIME = [
+    *((HERE / 'console_history.cpp', name, ('--unsigned-overflow-check',))
+      for name in ('history_invalid', 'history_roll')),
     (HERE / 'gen_owner.cpp', 'gen_owner', ()),
     (BOUNDS, 'counted_tag', ()), (HERE / 'index_owner.cpp', 'index_owner', ()),
     *((CACHE, name, ()) for name in ('acquire', 'owner', 'delegated')),
@@ -146,6 +149,8 @@ def mutations(only=None):
     # Make a temporary broken copy to confirm the properties are reachable
     # and distinguish correct and incorrect implementations.
     edits = [
+        ('history_roll', HISTORY, 'console_free(oldest);', '(void)oldest;'),
+        ('history_invalid', HISTORY, 'Line[Last_Line].str != Edit_Line', 'false'),
         ('low_bit', HEADER, '>> 27', '>> 28'),
         ('take', HEADER, 'word | (word + 1)', 'word'),
         ('release16', HEADER, 'if (i < *first)', 'if (i > *first)'),
@@ -229,7 +234,8 @@ def main():
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
-    inputs = [*MUTATION_INPUTS, HEADER.with_name('cas_owners.h'), HEADER.with_name('index.h'),
+    inputs = [*MUTATION_INPUTS, ROOT / 'src/ui/console.cc', ROOT / 'src/ui/console.h',
+              HEADER.with_name('cas_owners.h'), HEADER.with_name('index.h'),
               HEADER.with_name('bf2gmp.h'), HEADER.with_name('poly.h'), HEADER.with_name('dispatch.h'),
               HERE / 'index_owner.cpp', HERE / 'equality.cpp', HERE / 'proof_tools.py',
               EXACT_LEAN, MATRIX_LEAN, POOLS_LEAN, HEADER.with_name('matrix.h'), HEADER.with_name('fraction.h'),

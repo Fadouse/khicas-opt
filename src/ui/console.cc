@@ -258,12 +258,10 @@ void menu_setup() {
 const unsigned minbufsize = 256;
 void * console_malloc(unsigned s) {
   return new char[s > minbufsize ? s : minbufsize];
-  // return malloc(s);
 }
 
 void console_free(void * ptr) {
   delete[] (char *)ptr;
-  // free(ptr);
 }
 
 void delete_clipboard() {}
@@ -1285,6 +1283,8 @@ int Console_GetDispLen(const unsigned char * str) {
 
   for (i = len = 0; str[i] != '\0'; len++) {
     if (is_wchar(str[i])) {
+      if (!str[i + 1])
+        return CONSOLE_ARG_ERR;
       i += 2;
     } else {
       i++;
@@ -1580,73 +1580,7 @@ void Console_Clear_EditLine() {
   }
 }
 
-/*
-
-  The following functions are used to create a new line.
-  Pre_line_type type parameter is used to specify the line, pre_line_readonly parameter is used to specify the line is read-only.
-  New_line_type parameter is used to specify the type of the next line, new_line_readonly parameter is used to specify the next line is read-only.
-*/
-
-int Console_NewLine(int pre_line_type, int pre_line_readonly) {
-  console_changed = 1;
-  int i;
-
-  if (strlen((const char *)Edit_Line) || Line[Current_Line].type == LINE_TYPE_OUTPUT) {
-    //Èç¹ûÒÑ¾­ÊÇËùÄÜ´æ´¢µÄ×îºóÒ»ÐÐ£¬ÔòÉ¾³ýµÚÒ»ÐÐ¡£
-    //If this is the last line we can store, delete the first line.
-    if (Last_Line == LINE_MAX - 1) {
-      for (i = 0; i < Last_Line; i++) {
-        Line[i].disp_len = Line[i + 1].disp_len;
-        Line[i].readonly = Line[i + 1].readonly;
-        Line[i].start_col = Line[i + 1].start_col;
-        Line[i].str = Line[i + 1].str;
-        Line[i].type = Line[i + 1].type;
-      }
-      Last_Line--;
-
-      if (Start_Line > 0)
-        Start_Line--;
-    }
-
-    if (Line[Last_Line].type == LINE_TYPE_OUTPUT && strlen((const char *)Edit_Line) == 0)
-      Console_Output((const unsigned char *)"Done");
-
-    //Edit_Line copy the contents to the last line.
-
-    if ((Line[Last_Line].str =
-             (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1)) == NULL)
-      return CONSOLE_MEM_ERR;
-    strcpy((char *)Line[Last_Line].str, (const char *)Edit_Line);
-
-    if ((Line[Last_Line].disp_len = Console_GetDispLen(Line[Last_Line].str)) == CONSOLE_ARG_ERR)
-      return CONSOLE_ARG_ERR;
-    Line[Last_Line].type = pre_line_type;
-    Line[Last_Line].readonly = pre_line_readonly;
-    Line[Last_Line].start_col = 0;
-
-    Edit_Line[0] = '\0';
-
-    Last_Line++;
-
-    Cursor.x = 0;
-
-    if ((Last_Line - Start_Line) == LINE_DISP_MAX) {
-      Start_Line++;
-    } else {
-      Cursor.y++;
-    }
-
-    Line[Last_Line].str = Edit_Line;
-    Line[Last_Line].readonly = 0;
-    Line[Last_Line].type = LINE_TYPE_INPUT;
-    Line[Last_Line].start_col = 0;
-    Line[Last_Line].disp_len = 0;
-
-    return CONSOLE_NEW_LINE_SET;
-  } else {
-    return CONSOLE_NO_EVENT;
-  }
-}
+#include "console_history.inc"
 
 void Console_Insert_Line() {
   if (Last_Line >= LINE_MAX - 1)

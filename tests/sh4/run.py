@@ -62,7 +62,7 @@ def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
         page.write_bytes(bytes([page_byte]) * 4096)
         if '@menu' in expressions and '@menufile' in expressions:
             raise ValueError('Default and custom FMENU.py need separate guest sessions')
-        if any(e in ('@menu', '@menufile') or e.startswith(('@draft:', '@console:'))
+        if any(e in ('@menu', '@menufile', '@history') or e.startswith(('@draft:', '@console:'))
                for e in expressions):
             # Use the actual embedded defaults as the saved FMENU.py file.
             image = (directory / (target + '.g3a')).read_bytes()

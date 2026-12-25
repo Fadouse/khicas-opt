@@ -55,6 +55,7 @@ def compare(expr, answer, expected, digits=9):
 
 def check_decimals(directory, target):
     cases = [(expr, real_roots(abc)) for expr, abc in equations()]
+    run(directory, target, ['@history'])
     pages = (0, 0xa5, 0xff)
     for byte in pages:
         results = run(directory, target, ['@lookup', *(expr for expr, _ in cases)], page_byte=byte)
@@ -85,5 +86,21 @@ def check_decimals(directory, target):
         for answer, (expr, roots) in zip(outputs, calls, strict=True):
             compare(expr, answer, [r for r in roots if not positive or r > 0], digits)
             checks += 1
+    # Keep the same history, editor, allocator and CAS context while rolling
+    # out old lines. The short-input steady state must not retain new blocks.
+    expr, expected = calls[1]
+    block = ['@console:' + expr] * 16 + ['1+1']
+    log = guest(directory, target, block * 8)
+    outputs = re.findall(r'^CONSOLE\t(.*)$', log, re.M)
+    probes = RESULT.findall(log)
+    if (not log.endswith('DONE\n') or len(outputs) != 128 or len(probes) != 8 or
+            any(row[4] != '0' or row[5] != '2' for row in probes)):
+        raise AssertionError(log[-240:])
+    for value in outputs:
+        compare(expr, value, expected)
+    heaps = [int(row[6]) for row in probes]
+    if len(set(heaps[2:])) != 1:
+        raise AssertionError(('growing console heap', heaps))
     return dict(equations=len(cases), root_counts=dict(Counter(len(r) for _, r in cases)),
-                page_bytes=pages, comparisons=len(cases) * len(pages), console=checks)
+                page_bytes=pages, comparisons=len(cases) * len(pages), console=checks,
+                history_entries=len(outputs), heap_every_16=heaps)

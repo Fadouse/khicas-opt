@@ -348,6 +348,10 @@ static bool menu_test(bool custom) {
   return Console_GetKey() == 0 && vm_selected("!") && !strcmp((const char *)Edit_Line, "!");
 }
 
+#ifdef VM_CONSOLE_HISTORY
+#include "history.inc"
+#endif
+
 // Submit a line with EXE and leave its automatic formula view with EXIT.
 // Check both the retained CAS value and what got printed after the view.
 static void console_result(const char * input) {
@@ -577,6 +581,19 @@ extern "C" void vm_main() {
       vm_serial("\n");
       continue;
     }
+#ifdef VM_CONSOLE_HISTORY
+    if (!strcmp(s, "@history")) {
+      if (!history_test() || !vm_idle() || ram3M.stats.total_failures != 1) {
+        vm_serial("HISTORY FAILED\t");
+        field(Last_Line);
+        field(ram3M.stats.total_failures);
+        field(stats->used_memory);
+        vm_stop();
+      }
+      vm_serial("@history\tOK\n");
+      continue;
+    }
+#endif
     if (!strncmp(s, "@console:", 9)) {
       console_result(s + 9);
       continue;
