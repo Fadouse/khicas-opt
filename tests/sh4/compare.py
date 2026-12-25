@@ -12,6 +12,10 @@ from run import HERE, build_dir, run
 # Equivalent changes to the printed form are intentional. Treat all other
 # differences in the general corpus as regressions requiring investigation.
 EQUIVALENT = {
+    # On the domain of the inverse (x^2 != 1), both diagonal entries
+    # reduce to one. Only accept the change in the simplifying direction.
+    'simplify([[x,1],[1,x]]*inv([[x,1],[1,x]]))': (
+        '[[x^2/(x^2-1)-1/(x^2-1),0],[0,x^2/(x^2-1)-1/(x^2-1)]]', '[[1,0],[0,1]]'),
     'simplify(1-sin(x)^2)': ('-sin(x)^2+1', 'cos(x)^2'),
     'simplify(sin(x)/cos(x))': ('sin(x)/cos(x)', 'tan(x)'),
     'simplify(exp(x)*exp(y))': ('exp(x)*exp(y)', 'exp(x+y)'),

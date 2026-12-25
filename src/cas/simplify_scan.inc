@@ -3,7 +3,7 @@
 // A list can contain intentionally held computations. Accept a small,
 // explicit scalar grammar at EVERY node. New operators are inert by default.
 // The caller additionally validates binary arity for all modes.
-static bool simplify_data_node(const gen & g) {
+static bool simplify_data_node(const gen & g, const gen * parent) {
   switch (g.type) {
   case _INT_:
     return !g.subtype;
@@ -15,7 +15,11 @@ static bool simplify_data_node(const gen & g) {
   case _CPLX:
     return true;
   case _VECT:
-    return g.subtype == _SEQ__VECT || !g.subtype;
+    // The arithmetic collector marks sorted operands. A vector with the
+    // same tag elsewhere is still opaque, including in held commands.
+    return !g.subtype || g.subtype == _SEQ__VECT ||
+           (g.subtype == _SORTED__VECT && parent &&
+            (parent->is_symb_of_sommet(at_plus) || parent->is_symb_of_sommet(at_prod)));
   case _SYMB:
     break;
   default:
@@ -51,7 +55,7 @@ static bool simplify_preflight(const gen & input, bool & large_power, bool data 
     unsigned top = scan.used - 1;
     const gen & g = *pending[top];
     if (!cursor[top]) {
-      if (data && !simplify_data_node(g))
+      if (data && !simplify_data_node(g, top ? pending[top - 1] : 0))
         return false;
       if (g.type == _SYMB) {
         const unary_function_ptr & op = g._SYMBptr->sommet;

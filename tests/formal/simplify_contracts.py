@@ -45,7 +45,7 @@ CHECKS = [
     *((HERE / 'pair_span.c', name, ('--z3', *UNSIGNED))
       for name in ('full_align', 'full_order', 'full_find')),
     *((HERE / 'scan.cpp', name, UNSIGNED) for name in
-      ('scan_head', 'scan_atom', 'scan_descendants', 'scan_fraction', 'scan_container', 'scan_cycle')),
+      ('scan_head', 'scan_sorted', 'scan_atom', 'scan_descendants', 'scan_fraction', 'scan_container', 'scan_cycle')),
 ]
 
 INPUTS = [*HEADERS, *[HERE / name for name in UNWIND], LEAN, Path(__file__).resolve(),
@@ -78,6 +78,7 @@ EDITS = [
     ('scope_cpp', CONTROL, 'field = saved;', '(void)saved;'),
     ('scan_container', SCAN, 'g.subtype == _LIST__VECT', 'false'),
     ('scan_fraction', SCAN, 'den.val == 2', 'den.val == 3'),
+    ('scan_sorted', SCAN, 'g.subtype == _SORTED__VECT && parent', 'false && parent'),
     ('scan_atom', SCAN, 'return !is_undef(g);', 'return true;'),
     ('scan_head', SCAN, 'arg._VECTptr->size() != 2', 'arg._VECTptr->size() > 2'),
     ('scan_descendants', TREE, '&(*g._VECTptr)[index]', '&(*g._VECTptr)[0]'),

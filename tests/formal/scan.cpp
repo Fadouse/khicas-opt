@@ -10,7 +10,8 @@ extern int nondet_int();
 extern bool nondet_bool();
 
 enum { _INT_, _IDNT, _DOUBLE_, _ZINT, _FRAC, _CPLX, _VECT, _SYMB, _OTHER };
-enum { _SEQ__VECT = 1, _VECTOR__VECT = 7, _MATRIX__VECT = 11, _LIST__VECT = 23 };
+enum { _SEQ__VECT = 1, _VECTOR__VECT = 7, _MATRIX__VECT = 11, _SORTED__VECT = 19,
+       _LIST__VECT = 23 };
 // All other unsigned operator ids denote an opaque call.
 enum { at_plus = 1, at_prod, at_pow, at_division, at_binary_minus, at_neg,
        at_inv, at_sqrt, at_ln, at_exp, at_abs, at_sin, at_cos, at_tan, at_asin,
@@ -89,6 +90,34 @@ void scan_head() {
                      (unary && !list)));
   bool ordinary = simplify_preflight(tree, large, false);
   assert(ordinary == (op != 0 && (!(binary || op == at_equal) || (list && n == 2))));
+}
+
+// Only arithmetic heads may introduce a sorted operand vector. Its
+// children still pass the same scanner, even in a previously sorted sum.
+void scan_sorted() {
+  unsigned op = nondet_uint(), index = nondet_uint();
+  __CPROVER_assume(index < 2);
+  gen values[2], expr;
+  sym hidden, root;
+  hidden.sommet.id = nondet_uint();
+  __CPROVER_assume(hidden.sommet.id > at_factorial);
+  vecteur args;
+  args.data = &values[0];
+  args.length = 2;
+  root.sommet.id = op;
+  root.feuille.type = _VECT;
+  root.feuille._VECTptr = &args;
+  root.feuille.subtype = _SORTED__VECT;
+  expr.type = _SYMB;
+  expr._SYMBptr = &root;
+  bool large;
+  bool approved = op == at_plus || op == at_prod;
+  assert(simplify_preflight(expr, large, true) == approved);
+  assert(!simplify_preflight(root.feuille, large, true));
+  assert(simplify_data_held(&root.feuille));
+  values[index].type = _SYMB;
+  values[index]._SYMBptr = &hidden;
+  assert(!simplify_preflight(expr, large, true));
 }
 
 void scan_descendants() {
