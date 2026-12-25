@@ -21,6 +21,9 @@ ROOM = (36, 40, 48, 52, 56, 60, 64, 72, 80, 96, 112, 120, 128, 144, 160, 192, 22
 
 
 def nonlinear():
+    for n, a in enumerate(('0.125', '-2.75', '1.1')):
+        yield f'decimal-{n}', f'solve({a}x^2-3.75x-0.2)'
+        yield f'decimal-explicit-{n}', f'solve({a}*x^2-3.75*x-0.2=0,x)'
     for n in (4, 6, 8, 10, 12):
         variables = [f'w{i}' for i in range(n)]
         yield f'quadratic-{n}', system([f'{x}^2={i+1}' for i, x in enumerate(variables)], variables)

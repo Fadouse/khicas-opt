@@ -222,6 +222,7 @@ def mutations(only=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--sh4', type=Path, help='also prove lookup dispatch in a packaged SH4 build')
     parser.add_argument('--lean', nargs='?', const='lean', metavar='PATH',
                         help='also require the Lean structural proof and axiom audit')
     parser.add_argument('--jobs', type=int, default=3)
@@ -239,6 +240,15 @@ def main():
                          for f in inputs},
               'versions': {s: subprocess.check_output([s, '--version'], text=True).strip()
                            for s in ['cbmc', 'goto-cc', 'goto-instrument', 'z3']}}
+    if args.sh4:
+        from sh4_lookup import prove_dispatch
+        for name in ('tests/formal/sh4_lookup.py', 'tools/repository.py'):
+            report['inputs'][name] = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        for source in (solve.LOOKUP, ROOT / 'src/cas/yidentificateur.cc'):
+            if source.read_bytes() != (args.sh4 / source.name).read_bytes():
+                raise AssertionError(('lookup source mismatch', source))
+        report['sh4_lookup'] = prove_dispatch(args.sh4)
+        print('SH4 lookup dispatch verified for all 32-bit context values', flush=True)
     if args.lean:
         report['versions']['lean'] = subprocess.check_output([args.lean, '--version'], text=True).strip()
         report['lean'] = lean_proofs(args.lean, simp.LEAN, simp.REQUIRED)

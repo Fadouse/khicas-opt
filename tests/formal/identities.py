@@ -17,6 +17,19 @@ def lemmas():
            '(= (= (+ (* a x) b) u) (= x (/ (- u b) a)))')
     yield ('solve_order', 'Real', 'a b r', '(and (distinct a 0) (> r 0))',
            '(= (< (/ (- (- r) b) a) (/ (- r b) a)) (> a 0))')
+    # Exact real oracle for decimal equations. Clear a common scale, then
+    # complete the square. This certifies the root set, not float rounding.
+    poly = '(+ (* a x x) (* b x) c)'
+    disc = '(- (* b b) (* 4 a c))'
+    linear = '(+ (* 2 a x) b)'
+    yield ('solve_scale', 'Real', 'a b c x s', '(distinct s 0)',
+           f'(= (= {poly} 0) (= (+ (* s a x x) (* s b x) (* s c)) 0))')
+    yield ('solve_square', 'Real', 'a b c x', 'true',
+           f'(= (- (* {linear} {linear}) {disc}) (* 4 a {poly}))')
+    yield ('solve_quadratic', 'Real', 'a b c x r',
+           f'(and (distinct a 0) (>= r 0) (= (* r r) {disc}))',
+           f'(= (= {poly} 0) (or (= {linear} r) (= {linear} (- r))))')
+    yield ('solve_no_real_root', 'Real', 'a b c x', f'(< {disc} 0)', f'(distinct {poly} 0)')
     # Structural induction on exact expressions. The invariant for a
     # subtree is "represented value = numerator / denominator, den != 0".
     # Children may be unreduced. Normalizing a result preserves the invariant.

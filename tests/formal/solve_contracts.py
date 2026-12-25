@@ -8,13 +8,17 @@ CONTROL = CAS / 'solve_control.inc'
 SHAPE = CAS / 'solve_shape.inc'
 ROWS = CAS / 'solve_rows.inc'
 AUGMENTED = CAS / 'solve_augmented.inc'
-HEADERS = [BOUNDS, CONTROL, SHAPE, ROWS, AUGMENTED, CAS / 'solve_scan.inc']
-ENTRY_UNWIND = {'solve_shape_cycle': 66, 'augmented': 6}
+LOOKUP = CAS / 'identifier_lookup.inc'
+HEADERS = [BOUNDS, CONTROL, SHAPE, ROWS, AUGMENTED, LOOKUP, CAS / 'solve_scan.inc']
+ENTRY_UNWIND = {'solve_shape_cycle': 66, 'augmented': 6, 'lookup_null': 6, 'lookup_context': 6}
 LEAN = HERE / 'Solve.lean'
 INPUTS = [*HEADERS, CAS / 'zsolve.cc', CAS / 'zschool.cc', CAS / 'school_algebra.inc',
-          CAS / 'yderive.cc', LEAN, Path(__file__).resolve()]
+          CAS / 'yderive.cc', CAS / 'yidentificateur.cc', CAS / 'kglobal.cc', CAS / 'global.h',
+          LEAN, Path(__file__).resolve()]
 UNSIGNED = ('--unsigned-overflow-check',)
 CHECKS = [
+    (HERE / 'identifier_lookup.cpp', 'lookup_null', UNSIGNED),
+    (HERE / 'identifier_lookup.cpp', 'lookup_context', UNSIGNED),
     (HERE / 'solve_augmented.cpp', 'augmented', UNSIGNED),
     (HERE / 'solve_bounds.c', 'solve_signs', UNSIGNED),
     (HERE / 'scan.cpp', 'solve_shape_head', UNSIGNED),
@@ -29,6 +33,8 @@ CHECKS = [
     (HERE / 'solve_scope.cpp', 'solve_scope_cpp', UNSIGNED),
 ]
 EDITS = [
+    ('lookup_null', LOOKUP, 'if (!contextptr)', 'if (contextptr)'),
+    ('lookup_context', LOOKUP, 'python_compat(contextptr) ? 2 : 0', 'python_compat(contextptr) ? 1 : 0'),
     ('solve_result', BOUNDS, '(used + add) * width * 32', 'add * width * 32'),
     ('solve_coefficients', BOUNDS, 'degree + 1', 'degree'),
     ('solve_elimination', BOUNDS, 'branches > CAS_SOLVE_BRANCHES', 'branches >= CAS_SOLVE_BRANCHES'),
@@ -48,6 +54,7 @@ EDITS = [
     ('solve_scope_cpp', CONTROL, 'cas_limit_hit = true;', 'cas_limit_hit = false;'),
 ]
 REQUIRED = {
+    'lookup_prefix', 'lookup_all', 'lookup_bound', 'lookup_python', 'lookup_pair',
     'balanced', 'fuel', 'finite_calls', 'sticky', 'no_room', 'exhausted', 'at_capacity',
     'refuse_ne_empty', 'exact_success', 'branch_propagation', 'columns_equivalent',
     'detects_mixed', 'column_cells', 'bounded_product', 'branch_refusal', 'constant_skip',

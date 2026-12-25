@@ -34,7 +34,7 @@ def build_dir():
 
 
 def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
-          filename=None, read_error=0, emulator=None):
+          filename=None, read_error=0, emulator=None, page_byte=0xa5):
     """Run one fresh VM. The companion file is loaded by the real chk_ram2M."""
     directory = Path(directory)
     expressions = list(expressions)
@@ -56,9 +56,14 @@ def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
     with tempfile.TemporaryDirectory(prefix='khicas-sh4-') as tmp:
         request = Path(tmp) / 'input'
         request.write_bytes(data)
+        # R2D's reset page otherwise reads as zero. A null context then looks
+        # like an empty Giac symbol table, masking real SH4 address errors.
+        page = Path(tmp) / 'zero-page'
+        page.write_bytes(bytes([page_byte]) * 4096)
         if '@menu' in expressions and '@menufile' in expressions:
             raise ValueError('Default and custom FMENU.py need separate guest sessions')
-        if any(e in ('@menu', '@menufile') or e.startswith('@draft:') for e in expressions):
+        if any(e in ('@menu', '@menufile') or e.startswith(('@draft:', '@console:'))
+               for e in expressions):
             # Use the actual embedded defaults as the saved FMENU.py file.
             image = (directory / (target + '.g3a')).read_bytes()
             start = image.index(b'F1 algb\n')
@@ -71,7 +76,8 @@ def guest(directory, target, expressions, *, timeout=30, part=None, size=None,
             cmd += ['-device', f'loader,file={menu},addr=0x0d300000,force-raw=on']
         # The header ends 0x7000 bytes into the .g3a. The add-in's own
         # linker script places the code immediately following it at 0x300000.
-        for address, f in [(0x002f9000, directory / (target + '.g3a')),
+        for address, f in [(0, page),
+                           (0x002f9000, directory / (target + '.g3a')),
                            (0x00020070, directory / ('vm-' + target + '.os.bin')),
                            (0x0d000000, directory / ('vm-' + target + '.bin')),
                            (0x0e000000, request), (0x0f000000, part)]:

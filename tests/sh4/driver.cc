@@ -11,6 +11,7 @@ extern char *pythonjs_static_heap, malloc_heap[];
 
 extern const char ram_filename[];
 extern int chk_ram2M(const char *, int);
+extern void run(const char *, int);
 extern "C" {
 void vm_serial(const char *);
 void vm_stop();
@@ -75,6 +76,31 @@ static bool cancel_test() {
 }
 
 #ifndef VM_LEGACY
+// The default environment is a null pointer on the CG50. Dispatch must be
+// observable even for an unbound name and must not consult a fake table.
+static bool lookup_test() {
+  giac::gen name = giac::identificateur("vm_lookup");
+  giac::identificateur & id = *name._IDNTptr;
+  giac::gen out = 0;
+  if (giac::context0 || !giac::local_eval(0) || !id.quoted ||
+      !id.in_eval(1, name, out, 0) || out != name)
+    return false;
+  out = 0;
+  *id.quoted = 1;
+  if (id.in_eval(1, name, out, 0) || out != 0)
+    return false;
+  *id.quoted = 0;
+  id.value = new giac::gen(17);
+  if (id.in_eval(1, name, out, contextptr) || out != 0 ||
+      !id.in_eval(1, name, out, 0) || out != 17)
+    return false;
+  id.push(-1, 23);
+  if (!id.in_eval(1, name, out, 0) || out != 23 || !giac::local_eval(0))
+    return false;
+  id.localvalue->push_back(0); // incomplete pair must not access end() - 2
+  return !id.in_eval(1, name, out, 0) && out == 23;
+}
+
 // The parser normally represents 1/x as an inverse. Construct a genuine
 // internal _FRAC to test the quotient rule on a nonconstant denominator.
 static bool fraction_test() {
@@ -322,6 +348,38 @@ static bool menu_test(bool custom) {
   return Console_GetKey() == 0 && vm_selected("!") && !strcmp((const char *)Edit_Line, "!");
 }
 
+// Submit a line with EXE and leave its automatic formula view with EXIT.
+// Check both the retained CAS value and what got printed after the view.
+static void console_result(const char * input) {
+  dconsole_mode = 1;
+  if ((!Line && Console_Init()) || Console_Input((const unsigned char *)input)) {
+    vm_serial("CONSOLE INPUT FAILED\n");
+    vm_stop();
+  }
+  const unsigned char keys[] = {52, 15};
+  vm_keys(keys, sizeof(keys));
+  const char * expr = (const char *)Console_GetLine();
+  if (!expr || strcmp(expr, input)) {
+    vm_serial("CONSOLE LINE CHANGED\n");
+    vm_stop();
+  }
+  vm_watch_view(1, 0);
+  run(expr, 7);
+  const giac::vecteur & history = giac::history_out(contextptr);
+  if (history.empty() || !vm_keys_consumed() || !*vm_view_menu() || !vm_idle() ||
+      strcmp(history.back().print(contextptr).c_str(), (const char *)Edit_Line)) {
+    vm_serial("CONSOLE RESULT FAILED\n");
+    vm_stop();
+  }
+  vm_serial("CONSOLE\t");
+  vm_serial((const char *)Edit_Line);
+  vm_serial("\n");
+  if (Console_NewLine(LINE_TYPE_OUTPUT, 1) != CONSOLE_NEW_LINE_SET)
+    vm_stop();
+  Console_Disp();
+  dconsole_mode = 0;
+}
+
 // Exercise the normal result dispatcher and keyboard loop. Export the last
 // frame in lossless runs of RGB565 pixels, excluding the OS status line.
 static void view_test(const char * input, bool draft) {
@@ -519,6 +577,10 @@ extern "C" void vm_main() {
       vm_serial("\n");
       continue;
     }
+    if (!strncmp(s, "@console:", 9)) {
+      console_result(s + 9);
+      continue;
+    }
     if (!strncmp(s, "@view:", 6)) {
       view_test(s + 6, false);
       continue;
@@ -593,6 +655,7 @@ extern "C" void vm_main() {
                 (!strcmp(s, "@simplify-storage") && simplify_storage()) ||
                 (!strcmp(s, "@simplify-pressure") && simplify_pressure()) ||
 #endif
+                (!strcmp(s, "@lookup") && lookup_test()) ||
                 (!strcmp(s, "@buffers") && buffer_test()) ||
                 (!strcmp(s, "@fractions") && fraction_test()) ||
 #endif

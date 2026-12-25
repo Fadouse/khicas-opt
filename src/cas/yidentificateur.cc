@@ -1007,11 +1007,12 @@ gen vx_var(x__IDNT_e);
   }
 #endif
 
+#include "identifier_lookup.inc"
+
   gen identificateur::eval(int level, const gen & orig, const context * contextptr) {
     if (!ref_count && !contextptr)
       return orig;
     gen evaled;
-    // cerr << "idnt::eval " << *this << " " << level << '\n';
     if (level <= 0) {
       if (level == 0)
         return orig;
@@ -1034,7 +1035,7 @@ gen vx_var(x__IDNT_e);
         //}
         return orig;
       } else {
-        if (!localvalue || localvalue->empty())
+        if (!local_pairs(localvalue))
           return orig;
         iterateur jtend = localvalue->end();
         return (protection_level > (jtend - 2)->val) ? localvalue->back() : orig;
@@ -1043,20 +1044,12 @@ gen vx_var(x__IDNT_e);
     --level;
     if (in_eval(level, orig, evaled, contextptr))
       return evaled;
-    else
-      return *this;
-    /*
-    int save_level=eval_level(contextptr);
-    eval_level(level,contextptr);
-    gen res=in_eval(level,contextptr);
-    eval_level(save_level,contextptr);
-    return res;
-    */
+    return *this;
   }
 
   // if globalize is true, use global value in eval
   gen do_local_eval(const identificateur & i, int level, bool globalize) {
-    if (!i.localvalue)
+    if (!local_pairs(i.localvalue))
       return i;
     gen res;
     iterateur jtend = i.localvalue->end();
@@ -1085,102 +1078,6 @@ gen vx_var(x__IDNT_e);
     sym_tab::const_iterator it = ptr->begin(), itend = ptr->end();
     for (; it != itend; ++it)
       CERR << it->first << ":" << it->second << '\n';
-  }
-
-  bool identificateur::in_eval(int level, const gen & orig, gen & evaled,
-                               const context * contextptr, bool No38Lookup) {
-    // if (!ref_count) return false; // does not work for cst ref identificateur
-    if (contextptr) { // Look for local variables...
-      // If 38 is there, let it look at variable priorities, but ONLY looking at local for the moment! We do not want to look as globals as they might need to be quoted...
-#ifndef FXCG
-      if (storcl_38 != NULL && !No38Lookup && abs_calc_mode(contextptr) == 38 &&
-          storcl_38(evaled, NULL, id_name, undef, false, contextptr, NULL, true))
-        return true;
-#endif
-      const context * cur = contextptr;
-      int pythoncompat = python_compat(contextptr) ? 2 : 0;
-      for (; cur->previous; cur = cur->previous) {
-        sym_tab::const_iterator it = cur->tabptr->find(id_name);
-        if (it != cur->tabptr->end()) {
-          if (!level || !it->second.in_eval(level, evaled, contextptr->globalcontextptr))
-            evaled = it->second;
-          return true;
-        }
-        if (pythoncompat) {
-          --pythoncompat;
-          if (!pythoncompat) {
-            while (cur->previous)
-              cur = cur->previous;
-            break;
-          }
-        }
-      }
-      // now at global level
-      // check for quoted
-      if (cur->quoted_global_vars && !cur->quoted_global_vars->empty() &&
-          equalposcomp(*cur->quoted_global_vars, orig))
-        return false;
-      // If 38 is there, look again, but now it is allowed to look at local and globals!
-#ifndef FXCG
-      if (storcl_38 != NULL && !No38Lookup && abs_calc_mode(contextptr) == 38 &&
-          storcl_38(evaled, NULL, id_name, undef, false, contextptr, NULL, false))
-        return true;
-#endif
-      // printsymtab(cur->tabptr);
-      sym_tab::const_iterator it = cur->tabptr->find(id_name);
-      if (it == cur->tabptr->end()) {
-        //if (No38Lookup) return false;
-        //if (storcl_38 && abs_calc_mode(contextptr)==38)
-        //  return eval_38(level,orig,evaled,id_name,contextptr);
-        return false;
-      } else {
-        if (!it->second.in_eval(level, evaled, contextptr->globalcontextptr))
-          evaled = it->second;
-        return true;
-      }
-      //if (!No38Lookup && storcl_38){ //  && abs_calc_mode(contextptr)==38)
-      //   if (eval_38(level,orig,evaled,id_name,contextptr))
-      //      return true;
-      //}
-    }
-    if (local_eval(contextptr) && localvalue && !localvalue->empty()) {
-      evaled = do_local_eval(*this, level, true);
-      return true;
-    }
-    if (quoted && *quoted & 1)
-      return false;
-#ifndef FXCG
-    if (current_folder_name.type == _IDNT && current_folder_name._IDNTptr->value &&
-        current_folder_name._IDNTptr->value->type == _VECT) {
-      evaled = find_in_folder(*current_folder_name._IDNTptr->value->_VECTptr, orig);
-      return (evaled != orig);
-    }
-#endif
-    if (value) {
-      evaled = value->eval(level, contextptr);
-      return true;
-    }
-    // look in current directory for a value
-    if (secure_run || (!variables_are_files(contextptr))
-#if !defined __MINGW_H && !defined NSPIRE && !defined FXCG
-        || (access((name() + string(cas_suffixe)).c_str(), R_OK))
-#endif
-    ) {
-      evaled = orig;
-      if (!local_eval(contextptr))
-        evaled.subtype = _GLOBAL__EVAL;
-      return true;
-    }
-#if !defined NSPIRE && !defined FXCG && !defined GIAC_HAS_STO_38
-    // set current value
-    ifstream inf((name() + string(cas_suffixe)).c_str());
-    evaled = read1arg_from_stream(inf, contextptr);
-    if (child_id)
-      return true;
-    value = new gen(evaled);
-    evaled = evaled.eval(level, contextptr);
-#endif
-    return true;
   }
 
   void identificateur::push(int protection, const gen & e) {

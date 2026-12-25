@@ -229,4 +229,66 @@ theorem sign_complete {n : Nat} (positive : 0 < n) (s rhs : Sign) :
 theorem signs_unique (n : Nat) (rhs : Sign) : (candidates n rhs).Nodup := by
   cases rhs <;> by_cases parity : n % 2 = 0 <;> simp [candidates, parity]
 
+/- A frame can lack a table, contain no binding for the requested name, or
+   supply its value. A missing table stops lookup. A miss advances outward.
+   The global option already accounts for quoted global names. -/
+inductive Frame (α : Type) where
+  | unavailable
+  | miss
+  | found (v : α)
+
+def nearest (global : Option α) : List (Frame α) → Option α
+  | [] => global
+  | .unavailable :: _ => none
+  | .found v :: _ => some v
+  | .miss :: rest => nearest global rest
+
+-- Count the local frames inspected, not the links skipped to reach global.
+def lookupLocal (global : Option α) : Nat → List (Frame α) → Option α × Nat
+  | 0, _ => (global, 0)
+  | _ + 1, [] => (global, 0)
+  | _ + 1, .unavailable :: _ => (none, 1)
+  | _ + 1, .found v :: _ => (some v, 1)
+  | k + 1, .miss :: rest =>
+    let r := lookupLocal global k rest
+    (r.1, r.2 + 1)
+
+theorem lookup_prefix (global : Option α) (k : Nat) (locals : List (Frame α)) :
+    (lookupLocal global k locals).1 = nearest global (locals.take k) := by
+  induction k generalizing locals with
+  | zero => simp [lookupLocal, nearest]
+  | succ k ih =>
+    cases locals with
+    | nil => simp [lookupLocal, nearest]
+    | cons head tail => cases head <;> simp [lookupLocal, nearest, ih]
+
+theorem lookup_bound (global : Option α) (k : Nat) (locals : List (Frame α)) :
+    (lookupLocal global k locals).2 ≤ min k locals.length := by
+  induction k generalizing locals with
+  | zero => simp [lookupLocal]
+  | succ k ih =>
+    cases locals with
+    | nil => simp [lookupLocal]
+    | cons head tail =>
+      have h := ih tail
+      cases head <;> simp only [lookupLocal, List.length_cons] <;> omega
+
+theorem lookup_all (global : Option α) (locals : List (Frame α)) :
+    (lookupLocal global locals.length locals).1 = nearest global locals := by
+  rw [lookup_prefix, List.take_length]
+
+theorem lookup_python (global : Option α) (first second : Frame α)
+    (deeper : List (Frame α)) :
+    (lookupLocal global 2 (first :: second :: deeper)).1 = nearest global [first, second] := by
+  rw [lookup_prefix]
+  rfl
+
+-- The local-value stack stores (protection level, value) pairs. Popping
+-- one pair preserves parity, decreases the cursor, and reads in range.
+theorem lookup_pair (size cursor : Nat) (h : cursor ≤ size) (pos : 0 < cursor)
+    (even : cursor % 2 = 0) :
+    2 ≤ cursor ∧ cursor - 2 < size ∧ cursor - 1 < size ∧
+    (cursor - 2) % 2 = 0 ∧ cursor - 2 < cursor := by
+  omega
+
 end Solve

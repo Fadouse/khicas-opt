@@ -8,6 +8,7 @@ from pathlib import Path
 
 from check_simplify import hashes
 from compare import compact
+from decimal_checks import check_decimals
 
 from oxford_math import split_args
 from run import RESULT, build_dir, guest, run
@@ -206,6 +207,7 @@ def solve_checks(directory, baseline=None):
     matrix = linear_checks(directory, target)
     data = dict(exact=len(cases), refused=len(rejected), recoveries=len(rejected),
                 linear28_batch_peak=peak, linear=matrix, linsolve_and_rref=12,
+                decimals=check_decimals(directory, target),
                 dimensions=dimension_checks(directory, target),
                 sha256=hashes(directory, target))
     if baseline:
@@ -226,4 +228,5 @@ if __name__ == '__main__':
         args.out.write_text(json.dumps(report, indent=2) + '\n')
     summary = {k: v for k, v in report.items() if not isinstance(v, dict)}
     print(summary, len(report['linear']), 'cyclic systems')
+    print('Decimals', report['decimals'])
     print('Dimensions', report['dimensions'], '28 variables', report['linear'][28])
