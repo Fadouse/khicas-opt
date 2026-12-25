@@ -19,6 +19,7 @@
 #define _GIAC_INDEX_H_
 #include "first.h"
 #include "vector.h"
+#include "cas_owners.h"
 #include "iostream"
 #include <string>
 
@@ -239,6 +240,7 @@ namespace giac {
 
   class ref_index_t {
   public:
+    KHICAS_POOLED_OWNER
     ref_count_t ref_count;
     index_t i;
     ref_index_t() : ref_count(1) {}
@@ -247,6 +249,8 @@ namespace giac {
     ref_index_t(index_t::const_iterator it, index_t::const_iterator itend)
         : ref_count(1), i(it, itend) {}
   };
+
+#include "cas_index_assign.inc"
 
   // direct access to deg_t in index_m
   const int POLY_VARS_DIRECT = sizeof(ref_index_t *) / sizeof(deg_t);
@@ -292,11 +296,7 @@ const int POLY_VARS_OTHER = 0;
     }
     // copy
     const index_m & operator=(const index_m & other) {
-      --riptr->ref_count;
-      if (!riptr->ref_count)
-        delete riptr;
-      riptr = other.riptr;
-      ++riptr->ref_count;
+      delete cas_index_assign(riptr, other.riptr);
       return *this;
     }
 

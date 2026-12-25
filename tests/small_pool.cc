@@ -40,7 +40,57 @@ static void exercise(unsigned size,unsigned capacity,unsigned char *base){
   for(void *p:live) optimized::deletefast(p);
 }
 
+static void exercise_buffers() {
+  using namespace optimized;
+  struct allocation {
+    unsigned char *ptr;
+    unsigned size;
+    unsigned char mark;
+  };
+  // Outnumber both tiers. Include exact boundaries, cross-tier growth,
+  // heap reallocations, shrinking, and failed allocations interleaved.
+  std::vector<allocation> slots(730);
+  const unsigned sizes[] = {0, 1, 8, 24, 47, 48, 49, 64, 96, 159, 160, 161, 256, 4096};
+  std::mt19937 random(334221);
+  unsigned failures = 0;
+  for (unsigned round = 0; round < 40000; ++round) {
+    allocation &old = slots[random() % slots.size()];
+    unsigned n = sizes[random() % (sizeof(sizes) / sizeof(sizes[0]))];
+    fail_alloc = random() % 7 == 0;
+    void *p = round % 2 ? cas_number_resize(nullptr, old.ptr, n) : cas_buffer_resize(old.ptr, n);
+    if (n && !p) {
+      assert(fail_alloc);
+      ++failures;
+      for (unsigned j = 0; j < old.size; ++j)
+        assert(old.ptr[j] == old.mark);
+    } else {
+      assert((p != nullptr) == (n != 0));
+      auto *data = static_cast<unsigned char *>(p);
+      for (unsigned j = 0; j < std::min(old.size, n); ++j)
+        assert(data[j] == old.mark);
+      old = {data, n, static_cast<unsigned char>(random())};
+      if (n)
+        std::memset(data, old.mark, n);
+    }
+    fail_alloc = false;
+  }
+  for (const allocation &item : slots)
+    cas_buffer_free(item.ptr);
+  assert(failures && freeslot160 == UINT_MAX);
+  for (unsigned word : freeslot48)
+    assert(word == UINT_MAX);
+  for (unsigned n : {20u, 24u, 32u, 48u, 160u, 161u}) {
+    void *p = cas_owner_alloc(n);
+    assert(p);
+    std::memset(p, 0xab, n);
+    cas_owner_free(p);
+  }
+  assert(freeslot160 == UINT_MAX && freeslot24[0] == UINT_MAX && freeslot48[0] == UINT_MAX);
+  std::cout << "PASS: 40000 mixed resizes, " << failures << " allocation failures preserved data\n";
+}
+
 int main(){
+  exercise_buffers();
   exercise(16,optimized::ALLOC16,reinterpret_cast<unsigned char *>(optimized::tab16));
   exercise(24,optimized::ALLOC24,reinterpret_cast<unsigned char *>(optimized::tab24));
   exercise(48,ALLOC48,reinterpret_cast<unsigned char *>(optimized::tab48));

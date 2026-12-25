@@ -1529,9 +1529,11 @@ int get_free_memory() {
 
 #define GetOSVersion() ((char *)0x80020020)
 
+#if !defined(FXCG) || !defined(KMALLOC) || !defined(USTL)
 static void * my_bf_realloc(void * opaque, void * ptr, size_t size) {
   return realloc(ptr, size);
 }
+#endif
 
 int calculator = 0; // -1 means OS not checked, 0 unknown, 1 cg50 or 90, 2 emu 50 or 90, 3 other
 int cpu_speed = 0;  // initial speed
@@ -1695,7 +1697,11 @@ int main1() {
     for (;;)
       GetKey(&key);
   }
+#if defined(FXCG) && defined(KMALLOC) && defined(USTL)
+  bf_context_init((bf_context_t *)bf_ctx_ptr, cas_number_resize, NULL);
+#else
   bf_context_init((bf_context_t *)bf_ctx_ptr, my_bf_realloc, NULL);
+#endif
 
 #endif
   //confirm("main","2");

@@ -25,6 +25,9 @@ char * c_load_script(const char *);
 #ifdef VM_SIMPLIFY_CONTRACTS
 #include "simplify-structure.inc"
 #endif
+#ifdef VM_POOLED_OWNERS
+#include "owners.inc"
+#endif
 
 static void field(unsigned x) {
   char buf[10];
@@ -38,9 +41,11 @@ static void field(unsigned x) {
   vm_serial("\t");
 }
 
+#ifndef VM_POOLED_OWNERS
 static void * bf_resize(void *, void * p, size_t n) {
   return realloc(p, n);
 }
+#endif
 
 // QEMU SH4 TMU0 runs on the virtual clock. With -icount the number of
 // ticks reflects guest work, independent of the host's CPU frequency.
@@ -461,7 +466,11 @@ extern "C" void vm_main() {
   }
   kmalloc_gint_stats_t * stats = kmalloc_get_gint_stats(&ram3M);
   bf_ctx_ptr = malloc(sizeof(bf_context_t));
+#ifdef VM_POOLED_OWNERS
+  bf_context_init((bf_context_t *)bf_ctx_ptr, cas_number_resize, NULL);
+#else
   bf_context_init((bf_context_t *)bf_ctx_ptr, bf_resize, NULL);
+#endif
   giac::context ct;
   contextptr = &ct;
   // Batch CAS runs have no editor until the UI test calls Console_Init.
@@ -514,6 +523,34 @@ extern "C" void vm_main() {
       view_test(s + 7, true);
       continue;
     }
+#ifdef VM_POOLED_OWNERS
+#ifdef VM_PAIRED_ROWS
+    if (!strcmp(s, "@matrix-refusal")) {
+      unsigned used = stats->used_memory;
+      if (!matrix_refusal() || !vm_idle() ||
+          used != stats->used_memory || ram3M.stats.total_failures != 1) {
+        vm_serial("MATRIX_REFUSAL_FAILED\t");
+        field(ram3M.stats.total_failures);
+        field(stats->used_memory - used);
+        vm_stop();
+      }
+      vm_serial("@matrix-refusal\tOK\n");
+      continue;
+    }
+#endif
+    if (!strcmp(s, "@owner-refusal")) {
+      unsigned used = stats->used_memory;
+      if (!owner_refusal(48) || !owner_refusal(160) || !vm_idle() ||
+          used != stats->used_memory || ram3M.stats.total_failures != 2) {
+        vm_serial("OWNER_REFUSAL_FAILED\t");
+        field(ram3M.stats.total_failures);
+        field(stats->used_memory - used);
+        vm_stop();
+      }
+      vm_serial("@owner-refusal\tOK\n");
+      continue;
+    }
+#endif
 #ifdef VM_SIMPLIFY_CONTRACTS
     if (!strcmp(s, "@simplify-fragmentation")) {
       unsigned used = stats->used_memory;
@@ -541,6 +578,9 @@ extern "C" void vm_main() {
       bool menu = !strcmp(s, "@menu") || !strcmp(s, "@menufile");
       bool ok = (menu && menu_test(!strcmp(s, "@menufile"))) ||
 #ifndef VM_LEGACY
+#ifdef VM_POOLED_OWNERS
+                (!strcmp(s, "@owners") && owner_test()) ||
+#endif
 #ifdef VM_SIMPLIFY_CONTRACTS
                 (!strcmp(s, "@simplify-structure") && simplify_structure()) ||
                 (!strcmp(s, "@simplify-pairs") && simplify_pairs()) ||

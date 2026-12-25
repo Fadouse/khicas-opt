@@ -123,11 +123,11 @@ namespace giac {
   };
 
   struct twelve_int {
-    int i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12;
+    alignas(int) unsigned char data[48];
   };
 
   struct six_int {
-    int i1, i2, i3, i4, i5, i6;
+    alignas(int) unsigned char data[24];
   };
 
   struct four_int {
@@ -264,7 +264,22 @@ namespace giac {
                 "uSTL buffer slot ABI");
   extern "C" {
 #include "cas_buffers.inc"
+#ifdef KHICAS_OWNER_SLOTS
+#include "cas_owners.inc"
+#endif
   }
+#ifdef KHICAS_OWNER_SLOTS
+  static_assert(sizeof(cas_medium_buffer) == 160 &&
+                    alignof(cas_medium_buffer) >= alignof(twelve_int) && sizeof(six_int) == 24 &&
+                    sizeof(ref_index_t) <= 24 && sizeof(ref_identificateur) <= 24 &&
+                    sizeof(ref_mpz_t) <= 24 && sizeof(ref_polynome) <= 48 &&
+                    alignof(ref_index_t) <= alignof(six_int) &&
+                    alignof(ref_identificateur) <= alignof(six_int) &&
+                    alignof(ref_mpz_t) <= alignof(six_int) &&
+                    alignof(ref_polynome) <= alignof(twelve_int) &&
+                    alignof(limb_t) <= alignof(twelve_int),
+                "CG50 pooled reference and limb ABI");
+#endif
 #endif
 
   unsigned hamdist(unsigned val) {
@@ -279,6 +294,9 @@ namespace giac {
 
   size_t freeslotmem() {
     size_t res = 0;
+#if defined(ALLOC48) && defined(FXCG) && defined(KMALLOC)
+    res += sizeof(tab160[0]) * hamdist(freeslot160);
+#endif
     for (int i = 0; i < ALLOC16 / 32; ++i) {
       res += 16 * hamdist(freeslot16[i]);
     }
@@ -331,7 +349,7 @@ static void deletesymbolic(ref_symbolic * ptr) {
 
 #if defined(SMARTPTR64) || !defined(IMMEDIATE_VECTOR) || !defined(ALLOCSMALL)
   void delete_ref_vecteur(ref_vecteur * ptr) {
-#ifdef ALLOCSMALL
+#if defined(ALLOCSMALL) && !defined(KHICAS_OWNER_SLOTS)
     if ((size_t)ptr >= (size_t)tab24 && (size_t)ptr < (size_t)(tab24 + ALLOC24)) {
       ptr->~ref_vecteur();
       deletefast(ptr);
@@ -703,11 +721,11 @@ void setstabilityerr(GIAC_CONTEXT) {
   // as used by delete_ptr. A count of -1 denotes static storage.
   static_assert(sizeof(gen) == 8 && sizeof(ref_count_t) == 4 && sizeof(void *) == 4,
                 "packed gen ABI");
-  static inline __attribute__((always_inline)) bool counted(unsigned type) {
-    return type > _DOUBLE_ && type != _FUNC && type != _FLOAT_;
-  }
+  static_assert(_INT_ == 0 && _DOUBLE_ == 1 && _IDNT == 6 && _VECT == 7 && _SYMB == 8 &&
+                    _SPOL1 == 9 && _FRAC == 10 && _FUNC == 13 && _MOD == 15 && _FLOAT_ == 21,
+                "CG50 tag ABI");
   static inline __attribute__((always_inline)) void retain_gen(const gen & g) {
-    if (counted(g.type) && g.__ZINTptr)
+    if (cas_counted(g.type) && g.__ZINTptr)
       cas_retain(&g.__ZINTptr->ref_count);
   }
   static inline __attribute__((always_inline)) void copy_gen(gen & dst, const gen & src) {
@@ -719,7 +737,7 @@ void setstabilityerr(GIAC_CONTEXT) {
 
   gen::~gen() {
 #if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
-    if (counted(type) && __ZINTptr && cas_drop(&__ZINTptr->ref_count))
+    if (cas_counted(type) && __ZINTptr && cas_drop(&__ZINTptr->ref_count))
       delete_gen();
 #else
   if (type > _DOUBLE_ && type != _FLOAT_
@@ -1008,9 +1026,11 @@ void setstabilityerr(GIAC_CONTEXT) {
     static_assert(sizeof(ref_vecteur) <= sizeof(six_int) &&
                       alignof(ref_vecteur) <= alignof(six_int),
                   "vector slot ABI");
+#ifndef KHICAS_OWNER_SLOTS
     int pos = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
     if (pos >= 0)
       return new (tab24 + pos) ref_vecteur(v);
+#endif
 #endif
     return new ref_vecteur(v);
   }
@@ -1040,20 +1060,16 @@ void setstabilityerr(GIAC_CONTEXT) {
 
 #if defined(FXCG) && defined(KMALLOC) && defined(USTL)
   // Use the same header pool and delete_ref_vecteur lifetime as normal
-  // vectors. The target uSTL operator new delegates to malloc without
-  // exceptions. Test its result before invoking the placement constructor.
+  // vectors. Test the allocation before invoking the placement constructor.
   typedef gen cas_scratch_item;
   typedef ref_vecteur cas_scratch_owner;
   static ref_vecteur * cas_empty_owner() {
-    int pos = cas_take_slot(freeslot24, ALLOC24 / 32, &first_free24);
-    if (pos >= 0)
-      return new (tab24 + pos) ref_vecteur();
-    void *raw = ::operator new(sizeof(ref_vecteur));
+    void * raw = cas_owner_alloc(sizeof(ref_vecteur));
     if (!cas_scratch_span((uintptr_t)raw, sizeof(ref_vecteur))) {
-      ::operator delete(raw);
+      cas_owner_free(raw);
       return 0;
     }
-    return new (raw) ref_vecteur();
+    return ::new (raw) ref_vecteur();
   }
 #define cas_storage_address(ptr) ((uintptr_t)(ptr))
 #define cas_construct_cell(ptr) new (ptr) gen()
@@ -1969,7 +1985,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
       return *this;
     // Acquire and copy first: a can be a child of the old object.
     retain_gen(a);
-    if (!counted(type)) {
+    if (!cas_counted(type)) {
       copy_gen(*this, a);
       return *this;
     }
@@ -4667,29 +4683,7 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     return fraction(r.num, r.den);
   }
 
-  static bool plain_ratio(const fraction & f, cas_ratio & r) {
-    if (f.num.type != _INT_ || f.den.type != _INT_ || f.num.subtype || f.den.subtype)
-      return false;
-    r.num = f.num.val;
-    r.den = f.den.val;
-    return true;
-  }
-
-  static gen combine_fractions(const fraction & a, const fraction & b, cas_operation op) {
-    cas_ratio left, right, result;
-    if (plain_ratio(a, left) && plain_ratio(b, right) && cas_combine(left, right, op, &result))
-      return reduced_ratio(result);
-    switch (op) {
-    case CAS_ADD:
-      return a + b;
-    case CAS_SUB:
-      return a - b;
-    case CAS_MUL:
-      return a * b;
-    default:
-      return a / b;
-    }
-  }
+#include "cas_fraction_dispatch.inc"
 
   gen operator_plus(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     static bool warnextend = true;
@@ -4792,9 +4786,11 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _FRAC__FRAC:
       return combine_fractions(*a._FRACptr, *b._FRACptr, CAS_ADD);
     case _INT___FRAC:
+      return combine_integer(a, *b._FRACptr, CAS_ADD, true);
     case _ZINT__FRAC:
       return a + (*b._FRACptr);
     case _FRAC__INT_:
+      return combine_integer(b, *a._FRACptr, CAS_ADD, false);
     case _FRAC_ZINT:
       return (*a._FRACptr) + b;
     case _FRAC__DOUBLE_:
@@ -6336,9 +6332,11 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     case _FRAC__DOUBLE_:
       return double_times_frac(b, *a._FRACptr, contextptr);
     case _INT___FRAC:
+      return combine_integer(a, *b._FRACptr, CAS_MUL, true);
     case _ZINT__FRAC:
       return a * (*b._FRACptr);
     case _FRAC__INT_:
+      return combine_integer(b, *a._FRACptr, CAS_MUL, false);
     case _FRAC_ZINT:
       return (*a._FRACptr) * b;
     case _DOUBLE___ZINT:
@@ -8869,10 +8867,11 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
     return false;
   }
 
-  bool operator_equal(const gen & a, const gen & b, GIAC_CONTEXT) {
+  static bool equal_general(const gen & a, const gen & b, GIAC_CONTEXT);
+#include "cas_equal.inc"
+
+  static bool equal_general(const gen & a, const gen & b, GIAC_CONTEXT) {
     switch ((a.type << _DECALAGE) | b.type) {
-    case _INT___INT_:
-      return (a.val == b.val);
     case _INT___MOD:
     case _ZINT__MOD:
       return a == *b._MODptr;
@@ -8918,16 +8917,6 @@ ref_symbolic * new_ref_symbolic(const symbolic & s) {
         return true; // avoid infinite loop in evalf
       return absdouble(a._DOUBLE_val - b._DOUBLE_val) <
              absdouble(a._DOUBLE_val) * epsilon(contextptr);
-    case _IDNT__IDNT:
-      // return a.subtype==b.subtype && (a._IDNTptr->name==b._IDNTptr->name || *a._IDNTptr->name==*b._IDNTptr->name);
-      return a._IDNTptr->id_name == b._IDNTptr->id_name ||
-             strcmp(a._IDNTptr->id_name, b._IDNTptr->id_name) == 0;
-    case _SYMB__SYMB:
-      if (a._SYMBptr == b._SYMBptr)
-        return true;
-      if (a._SYMBptr->sommet != b._SYMBptr->sommet)
-        return false;
-      return (a._SYMBptr->feuille == b._SYMBptr->feuille);
     case _VECT__VECT:
       if (a._VECTptr == b._VECTptr)
         return true;

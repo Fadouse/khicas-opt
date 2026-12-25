@@ -12,6 +12,21 @@ typedef union {
   unsigned char bytes[CAP];
 } buffer;
 
+// Real 4-byte aligned SH4 migrations. Every word of the destination,
+// including its suffix, and every word of the source can be watched.
+void copy_slot(void) {
+  word_t source[40], destination[40];
+  __CPROVER_havoc_object(source);
+  __CPROVER_havoc_object(destination);
+  unsigned watch = nondet_uint(), n = nondet_uint();
+  __CPROVER_assume(watch < 40 && (n == 48 || n == 160));
+  __CPROVER_assume(!(((uintptr_t)destination | (uintptr_t)source) & 3));
+  word_t saved = source[watch], previous = destination[watch];
+  void * result = __wrap_memcpy(destination, source, n);
+  assert(result == destination && source[watch] == saved);
+  assert(destination[watch] == (watch * 4 < n ? saved : previous));
+}
+
 void move_bytes(void) {
   buffer storage;
   __CPROVER_havoc_object(&storage);

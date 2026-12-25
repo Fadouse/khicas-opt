@@ -927,7 +927,7 @@ namespace giac {
     if (e.type == _VECT) {
       const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
       for (; it != itend; ++it) {
-        if (has_op_list(*it, v))
+        if (cas_visit_operator(it->type) && has_op_list(*it, v))
           return true;
       }
     }
@@ -944,7 +944,7 @@ namespace giac {
     if (e.type == _VECT) {
       const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
       for (; it != itend; ++it) {
-        if (has_op(*it, u))
+        if (cas_visit_operator(it->type) && has_op(*it, u))
           return true;
       }
     }

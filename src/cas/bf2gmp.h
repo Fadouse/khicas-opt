@@ -423,12 +423,12 @@ inline void mpz_set_str(mpz_t & z, const char * s, int base) {
 inline void mpz_get_str(char * s, int base, const mpz_t & z) {
   char * ptr = bf_ftoa(NULL, &z, base, 0, BF_RNDZ | BF_FTOA_FORMAT_FRAC);
   strcpy(s, ptr);
-  free(ptr);
+  bf_free(z.ctx, ptr);
 }
 inline void mpz_out_str(FILE * f, int base, const mpz_t & z) {
   char * ptr = bf_ftoa(NULL, &z, base, 0, BF_RNDZ | BF_FTOA_FORMAT_FRAC);
   fprintf(f, "%s", ptr);
-  free(ptr);
+  bf_free(z.ctx, ptr);
 }
 inline void mpz_fac_ui(mpz_t & z, unsigned int i) {
   mpz_set_ui(z, 1);
@@ -655,7 +655,7 @@ inline char * mpfr_get_str(char * s, mp_exp_t * expo, int base, int prec, const 
   *expo = z.expn;
   //char buf[128]; sprintf(buf,"get_str %i %i",bf_global_prec,*expo); printmsg12(buf,ptr);
   strcpy(s, ptr);
-  free(ptr);
+  bf_free(z.ctx, ptr);
   return s;
 }
 inline int mpfr_set_str(mpfr_t & rop, const char * s, int base, mpfr_rnd_t rnd) {

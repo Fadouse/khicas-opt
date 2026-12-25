@@ -1,6 +1,7 @@
 // -*- mode:C++ ; compile-command: "g++ -I. -I.. -I../include -g -c vecteur.cc -fno-strict-aliasing -DGIAC_GENERIC_CONSTANTS -DHAVE_CONFIG_H -DIN_GIAC" -*-
 #include "giacPCH.h"
 #include "cas_bounds.h"
+#include "simplify_bounds.h"
 #include "determinant_small.h"
 #include "hyper.h"
 /*
@@ -3284,8 +3285,9 @@ inline int smod(int a, int b, int c, int m) {
             !allow_embedded_vect)
           return false;
         if (ckundef) {
+          const gen * cell = it->_VECTptr->begin();
           for (int i = 0; i < s; ++i)
-            if (is_undef((*it->_VECTptr)[i]))
+            if (cas_visit_coefficient(cell[i].type) && is_undef(cell[i]))
               return false;
         }
       }

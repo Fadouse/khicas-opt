@@ -100,7 +100,8 @@ namespace giac {
       }
       vecteur::iterator it = s.feuille._VECTptr->begin(), itend = s.feuille._VECTptr->end();
       for (; it != itend; ++it)
-        lvar(*it, l);
+        if (cas_visit_variable(it->type))
+          lvar(*it, l);
       return;
     }
     if ((s.sommet == at_neg) || (s.sommet == at_inv)) {
@@ -116,7 +117,8 @@ namespace giac {
   void lvar(const vecteur & v, vecteur & l) {
     vecteur::const_iterator it = v.begin(), itend = v.end();
     for (; it != itend; ++it)
-      lvar(*it, l);
+      if (cas_visit_variable(it->type))
+        lvar(*it, l);
   }
 
   void lvar(const sparse_poly1 & p, vecteur & l) {

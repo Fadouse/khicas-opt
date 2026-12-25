@@ -84,11 +84,13 @@ def prepare(profile, compiler):
         makefile += "CFLAGS += -ffunction-sections -fdata-sections\n"
         makefile += f"\n{FAST_OBJECTS}: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -finline-functions\n"
         # Avoid duplicating small arithmetic helpers in callers across the CAS.
-        makefile += "kgen.o: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -fno-inline-functions -fno-inline-small-functions\n"
+        makefile += "kgen.o: CXXFLAGS := $(filter-out -Os,$(CXXFLAGS)) -O2 -fno-inline-functions -fno-inline-small-functions -fno-reorder-blocks\n"
         # SH GCC otherwise duplicates large cold blocks in both code regions.
         makefile += "kgen.o kgausspol.o zintgab.o zifactor.o zlin.o: CXXFLAGS += -fno-guess-branch-probability\n"
         # Keep the checked syntax walker in AC2 without moving the heap.
         makefile += "zschool.o: CXXFLAGS += -fno-guess-branch-probability -fno-reorder-blocks\n"
+        # Keep a single copy of cold matrix helpers alongside the hot row loop.
+        makefile += "zvecteur.o: CXXFLAGS += -fno-inline-functions-called-once\n"
         makefile += "libbf.o: CFLAGS := $(filter-out -Os,$(CFLAGS)) -O2\n"
     (directory / "Makefile").write_text(makefile)
     marker.write_text(fingerprint)

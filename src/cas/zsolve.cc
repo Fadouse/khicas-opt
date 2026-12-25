@@ -5094,7 +5094,7 @@ namespace giac {
   bool has_num_coeff(const vecteur & v) {
     const_iterateur it = v.begin(), itend = v.end();
     for (; it != itend; ++it) {
-      if (has_num_coeff(*it))
+      if (cas_visit_coefficient(it->type) && has_num_coeff(*it))
         return true;
     }
     return false;

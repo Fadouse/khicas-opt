@@ -48,6 +48,14 @@ static inline int cas_release_slot(unsigned * slots, unsigned groups, unsigned *
   return 1;
 }
 
+// The packed SH4 gen tag is a byte. Use one lookup in each copy and drop.
+// All entries except INT, DOUBLE, FUNC and FLOAT keep the counted path.
+static inline int cas_counted(unsigned char type) {
+  static const unsigned char immediate[256] = {1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                               0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
+  return !immediate[type];
+}
+
 // Packed gen owners use signed 32-bit counts. Static objects carry -1.
 // A well-formed count is below 2^29 (each live gen takes eight bytes).
 // Treat nonpositive counts as immutable. Only the last owner destroys.

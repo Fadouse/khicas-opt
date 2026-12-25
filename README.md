@@ -181,6 +181,8 @@ python3 tools/check-signatures.py HEAD
 ```bash
 bash tools/setup-macos.sh
 python3.12 tools/build.py --vm optimized
+python3.12 -B tests/sh4/check_kernels.py --out .build/kernels.json
+python3.12 -B tests/sh4/check_simplify.py --out .build/structural.json
 python3.12 -B tests/sh4/run.py 'intsteps(x*exp(x),x,0,1)'
 python3.12 -B tests/sh4/tests.py
 python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv

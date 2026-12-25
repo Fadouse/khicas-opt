@@ -133,6 +133,11 @@ void lookup(void) {
   assert(gap.lo <= gap.hi && gap.hi - gap.lo <= old_width / 2);
 }
 
+void counted_tag(void) {
+  unsigned char type = (unsigned char)nondet_uint();
+  assert(cas_counted(type) == (type > 1 && type != 13 && type != 21));
+}
+
 void ownership(void) {
   int count = nondet_int(), before = count;
   cas_retain(&count);

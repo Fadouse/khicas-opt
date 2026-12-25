@@ -17,6 +17,16 @@ static bool int_matrix_bound(const matrice & a, unsigned width, unsigned & maxim
   return true;
 }
 
+typedef gen cas_matrix_cell;
+#include "cas_row.inc"
+static inline int cas_row_value(const gen * coeff, unsigned k) {
+  return coeff[k].val;
+}
+static inline const gen * cas_row_data(const gen * rows, unsigned k) {
+  return &rows[k]._VECTptr->front();
+}
+#include "cas_row_terms.inc"
+
 static bool small_int_product(const matrice & a, const matrice & b, matrice & result) {
   if (a.empty() || b.empty() || b.front().type != _VECT || &result == &a || &result == &b)
     return false;
@@ -34,27 +44,17 @@ static bool small_int_product(const matrice & a, const matrice & b, matrice & re
       result = vecteur(1, gensizeerr(context0));
       return true;
     }
-    result.push_back(new_ref_vecteur(0));
-    vecteur & dst = *result.back()._VECTptr;
-    dst.resize(cols);
-    const vecteur & v = *row->_VECTptr;
-    for (unsigned k = 0; k < n; ++k) {
-      int x = v[k].val;
-      if (!x)
-        continue;
-      const gen *in = &b[k]._VECTptr->front(), *end = in + (cols & ~3u);
-      gen * sum = &dst.front();
-      while (in != end) {
-        sum[0].val += x * in[0].val;
-        sum[1].val += x * in[1].val;
-        sum[2].val += x * in[2].val;
-        sum[3].val += x * in[3].val;
-        in += 4;
-        sum += 4;
-      }
-      for (unsigned j = 0; j < (cols & 3); ++j)
-        sum[j].val += x * in[j].val;
+    // Reuse the checked zero-filled allocation for bounded rows. Longer
+    // vectors retain their normal uSTL allocation and size semantics.
+    ref_vecteur * storage =
+        cols <= CAS_SCAN_NODES ? try_simplify_vector(cols) : new_ref_vecteur(cols);
+    if (!storage || storage->v.size() != cols) {
+      delete_ref_vecteur(storage);
+      result = vecteur(1, gensizeerr(context0));
+      return true;
     }
+    result.push_back(storage);
+    cas_matrix_row(&storage->v.front(), &row->_VECTptr->front(), &b.front(), n, cols);
   }
   return true;
 }

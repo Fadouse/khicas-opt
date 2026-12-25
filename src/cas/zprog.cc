@@ -5448,7 +5448,8 @@ const int rand_max2 = RAND_MAX;
   static void lidnt(const vecteur & v, vecteur & res, bool with_at) {
     const_iterateur it = v.begin(), itend = v.end();
     for (; it != itend; ++it)
-      lidnt(*it, res, with_at);
+      if (cas_visit_identifier(it->type))
+        lidnt(*it, res, with_at);
   }
 
   extern const unary_function_ptr * const at_int;

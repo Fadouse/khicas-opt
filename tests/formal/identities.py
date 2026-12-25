@@ -15,6 +15,22 @@ def lemmas():
     # subtree is "represented value = numerator / denominator, den != 0".
     # Children may be unreduced. Normalizing a result preserves the invariant.
     yield ('integer_leaf', 'Real', 'x', 'true', '(= (/ x 1) x)')
+    for op, name in [('+', 'add'), ('-', 'sub')]:
+        yield ('same_denominator_' + name, 'Real', 'a b d', '(> d 0)',
+               f'(= (/ ({op} a b) d) ({op} (/ a d) (/ b d)))')
+    yield ('wide_products', 'Int', 'a b c d',
+           '''(and (<= (- 2147483647) a 2147483647) (<= 1 b 2147483647)
+                   (<= (- 2147483647) c 2147483647) (<= 1 d 2147483647))''',
+           '''(and (< (- 9223372036854775808) (+ (* a d) (* c b)) 9223372036854775808)
+                   (< (- 9223372036854775808) (- (* a d) (* c b)) 9223372036854775808))''')
+    yield ('small_inputs_still_fit', 'Int', 'a b c d',
+           '''(and (<= (- 32767) a 32767) (<= 1 b 32767)
+                   (<= (- 32767) c 32767) (<= 1 d 32767))''',
+           '''(and (<= (- 2147483647) (+ (* a d) (* c b)) 2147483647)
+                   (<= (- 2147483647) (- (* a d) (* c b)) 2147483647)
+                   (<= (- 2147483647) (* a c) 2147483647)
+                   (<= (- 2147483647) (* b c) 2147483647)
+                   (<= (* b d) 2147483647))''')
     for op, num, den in [
         ('+', '(+ (* a d) (* c b))', '(* b d)'),
         ('-', '(- (* a d) (* c b))', '(* b d)'),

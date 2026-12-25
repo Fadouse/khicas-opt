@@ -74,6 +74,7 @@ namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
 
   size_t freeslotmem(); // non 0 if ALLOCSMALL is defined
+#include "cas_visit.inc"
 
 #ifdef USE_GMP_REPLACEMENTS
 #undef HAVE_GMPXX_H
@@ -144,6 +145,7 @@ namespace giac {
   int simplify(int & a, int & b);
 
   struct ref_mpz_t {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     mpz_t z;
     ref_mpz_t() : ref_count(1) {
@@ -808,6 +810,7 @@ struct alias_gen {
   };
 
   struct ref_vecteur {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     vecteur v;
     ref_vecteur() : ref_count(1) {}
@@ -1567,6 +1570,7 @@ std::ostream & operator<<(std::ostream & os, const monome & m);
     MakeCopyOfNameIfNotLocal(); ///< if the name is not dynamicaly allocated, create a copy for that id.
   };
   struct ref_identificateur {
+    KHICAS_POOLED_OWNER
     volatile ref_count_t ref_count;
     identificateur i;
     ref_identificateur(const char * s) : ref_count(1), i(s) {}

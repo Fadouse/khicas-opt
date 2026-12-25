@@ -14,11 +14,15 @@ python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 
 | 代码与验证入口 | 覆盖的性质及前提 |
 | --- | --- |
-| [固定槽](../../src/cas/cas_bounds.h) · [pool.c](pool.c) | 任意空闲位图与合法起始游标。最多 64 个 32 位字。分配选最低空位，耗尽时保持可恢复。释放仅改变对应位，拒绝槽内偏移、越界偏移和重复释放。16、24、48 字节池在当前固件中启用，另测 32 字节配置。 |
-| [小缓冲区](../../src/cas/cas_buffers.inc) · [cache.c](cache.c) | 池满或大请求交回堆。在槽内扩容保持地址，迁移成功复制全部 48 字节再归还。模拟分配失败时旧槽及内容保持不变。前提是传入空指针或仍由调用者持有的有效分配。 |
+| [固定槽](../../src/cas/cas_bounds.h) · [pool.c](pool.c) | 任意空闲位图与合法起始游标。最多 64 个 32 位字。分配选最低空位，耗尽时保持可恢复。释放仅改变对应位，拒绝槽内偏移、越界偏移和重复释放。16、24、48、160 字节池在当前固件中启用，另测 32 字节配置。 |
+| [缓冲区](../../src/cas/cas_buffers.inc) · [引用对象](../../src/cas/cas_owners.inc) · [cache.c](cache.c) | 对任意请求大小检查 48 和 160 字节槽的申请、原地缩放、跨档迁移与堆回退。迁移时记录源、目标、长度和位图状态，失败不释放原槽。另检查实际使用的 1 至 48 字节对象的选池、释放和零长度请求。 |
+| [引用赋值](../../src/cas/cas_index_assign.inc) · [index_owner.cpp](index_owner.cpp) | 对指针表示的多项式索引，验证自赋值和共享引用不改计数，替换时只归还最后一个旧引用。假定有效的活动计数在 1 至 2²⁹ 之间，检查止于传给 `delete` 的指针。 |
+| [比较](../../src/cas/cas_equal.inc) · [遍历](../../src/cas/cas_visit.inc) · [equality.cpp](equality.cpp) | 比较覆盖两项各 256 个字节标签，验证整数值、标识符、符号头与子表达式的分派。其余情况保留通用比较结果。名字内容、子表达式等价与重载回调使用抽象结果。分别检查查找变量、标识符、操作符以及检查系数时可跳过的标签。 |
 | [边界与引用计数](bounds.c) | 检查静态对象的负计数、最后一次释放、持有子引用再释放父对象的计数不变量。还检查栈地址区间、资源阈值、深度计数、查找区间、令牌转换、切片起点及每一步、字符串容量、点积范围与求导预算。 |
-| [小分数](../../src/cas/cas_exact.h) · [exact.c](exact.c) | 两个分子绝对值及正分母均不超过 32767 时，四则运算的交叉乘积和加减不溢出。排除零除数。对任意允许的 32 位输入检查欧几里得单步、符号归一和整除步骤。另对分子和非零分母在 −31 至 31 的输入完整展开约分循环并检查比例与互素性。 |
-| [复制与移动](../../src/runtime/memory.c) · [buffers.c](buffers.c) | 对 24 字节缓冲区内所有合法长度、对齐和偏移检查返回指针、任意观察字节及重叠移动。更长区间另有方向和未读字节的整数引理，以及主机逐字节对照。 |
+| [分数入口](../../src/cas/cas_fraction_dispatch.inc) · [fraction_dispatch.cpp](fraction_dispatch.cpp) | 直接编译两个 C++ 分派函数。检查整数标签、子类型、操作数与符号回退顺序。用任意成功或拒绝替代下层内核，另由下一组检查内核本身。 |
+| [精确分数](../../src/cas/cas_exact.h) · [exact.c](exact.c) · [exact_loop.c](exact_loop.c) | 对任意 32 位分量验证输入检查、同分母加减、64 位交叉乘积、窄化及拒绝时输出未改。排除零分母和 `INT_MIN` 后，用循环合约验证整个约分过程的范围和递减性。保留 −31 至 31 的端到端展开检查。 |
+| [矩阵行](../../src/cas/cas_row.inc) · [系数遍历](../../src/cas/cas_row_terms.inc) | [行宽归纳](row_span.c) 检查所有能放入 32 位地址空间的行宽，四列分组和尾部依次访问每列。[系数归纳](row_terms.c) 观察任意一项，证明零项跳过，非零项恰好参与一次。[单元格](row_cell.c) 验证任意观察位的读写与两项传参。[乘加](row_arithmetic.c) 在数学范围条件下检查实际有符号运算。 |
+| [复制与移动](../../src/runtime/memory.c) · [buffers.c](buffers.c) | 对 24 字节缓冲区内所有合法长度、对齐和偏移检查字节、返回指针和重叠移动。对 4 字节对齐且互不重叠的 48、160 字节迁移，额外检查实际复制函数中任意源字、目标字和未写后缀。 |
 | [字形像素](../../src/ui/mathpixels.h) · [pixels.c](pixels.c) | 检查全部 256 种压缩字节的大端像素顺序，验证把覆盖率乘 5 提到两次插值之前的等价性，最终调色板下标介于 0 和 15。 |
 
 观察位或观察字节由求解器自由选取。对每一个这样的选择均成立的结论覆盖整个相应数组。分配与释放的单步证明以之前所有组已满为不变量。它不检查陈旧指针指向已被再次分配的同一槽等所有权错误。
@@ -27,9 +31,9 @@ python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 
 [identities.py](identities.py) 逐条向 Z3 发送整数或实数公式，先确认假设可满足，再询问假设成立而结论不成立的模型。必须依次得到 `sat`、`unsat` 才接受。程序用代数恒等式验证局部推理，下面的归纳说明这些步骤如何组合。
 
-1. 有理数表达式的叶子表示为整数除以 1。若两个子表达式分别表示为 a/b 和 c/d，且分母为正，四条运算引理给出父节点的值，除法还要求 c 非零。小分数路径会拒绝超出范围的输入。一般 Giac 算术和大整数回退需单独测试。
-2. 欧几里得一步从 (x,y) 变为 (y,x−qy)。正除数在前后两对数上分别有整数见证，两个方向的见证由 `euclid_forward` 和 `euclid_backward` 给出。第二个数严格下降且非负，因此必然到达 (g,0)。此时 g 为最大正公因数，分子分母同时除以 g 保值。若还有公因数 d>1，则 gd 是更大的公因数，矛盾。机器路径在进入这个过程前已将 INT_MIN 提升为大整数。
-3. 矩阵点积的第 k 个部分和绝对值不超过 kAB，其中 A、B 是输入元素的绝对值上界。由零初值和 `dot_step` 得到每一个前缀均在范围内。幂差商的有限展开、乘积求导、商法则和变指数求导分别检查对应的代数步骤。
+1. [Exact.lean](Exact.lean) 的 `Fast` 只包含每一步都满足机器范围及非零分母条件的表达式。对任意深度的有限树，`expression_normal_form` 证明逐步约分和用无界整数构造整棵树的分子、分母后再约分，得到同一对整数。`mixed_order` 只对普通整数和分数的加法、乘法允许交换顺序。
+2. `euclid_correct` 用第二个参数归纳。余数为 0 时取前一项，余数为 1 时直接返回 1。`Int.tdiv` 对应 C 有符号整数向零截断。`reduce_exact`、`normal_form`、`unique` 和 `idempotent` 分别证明非零倍数关系、正分母和互素、规范结果唯一以及重复约分不变。
+3. [Matrix.lean](Matrix.lean) 的 `drive_exact` 证明跳过零项和合并相邻非零项不改变点积。若共享维度 n 及两输入绝对值上界 A、B 满足 nAB ≤ 2,147,483,647，则每个前缀的绝对值至多为其长度乘 AB。`single_safe`、`pair_safe` 给出机器乘法、两项相加和累加所需的局部界。`skip_inert` 证明从有限向量中跳过不改变遍历状态的项会保留最终状态。
 4. 取整积分把实数写成 n+f，其中 n 为下取整，0≤f<1。分别检查单段斜率与跨整数点的连续性。对分块余数还检查跨块衔接。换元、指数极点和三角公式均在各自前提下验证。已知函数的导数、极限、三角加法公式和特殊积分的解析结论属于数学前提。
 5. 令 `s=sin(u)`、`c=cos(u)`。在实数单位圆上，`periodic_root` 和 `periodic_slope` 验证主平方根为绝对值，且非零时商化为符号函数。交换 s、c 适用于另一项。`periodic_contact` 结合二倍角公式证明两个折点集合互斥。`periodic_join` 和 `periodic_cancel` 比较左右斜率，分别处理另一项光滑和相同内函数两种情形。`periodic_stationary` 用二次余项界验证驻点处的差商估计。这里以主值复合函数分段线性、每段斜率的绝对值为 1，及实多项式驻点的二次余项界为前提。
 
@@ -39,16 +43,21 @@ python3.12 -B tests/formal/verify.py --lean --out .build/proofs.json
 
 ## 边界与复验
 
-CBMC 直接读取上表中的生产辅助函数。Z3 验证的是数学模型。两者都没有证明整个 Giac 的模式选择、语法树等价、任意程序的终止性、浮点库精度、分配器实现或实体设备行为。低内存和深度保护属于在现有检查点执行的防护，不能保证所有资源耗尽路径都能恢复。
+各层证明通过列出的前置条件和后置条件衔接。Lean 检查无界数学模型，CBMC 检查 C/C++ 辅助函数，Z3 另验代数引理。尚未机械化证明从全部 C++ 到 Lean 模型的翻译或编译器生成的 SH4 指令。矩阵检查要求有效且等宽的输入行、独立的输出、正确的元素界及零初始化。普通 Giac 大数回退、整套符号改写、任意程序的终止性、浮点库精度、通用堆实现和实体设备行为均在这些结论之外。低内存和深度保护属于在现有检查点执行的防护，不能保证所有资源耗尽路径都能恢复。
 
 ```sh
 python3.12 -B tools/build.py --vm optimized
 python3.12 -B tools/check-resources.py --report .build/resources.json
+python3.12 -B tests/run-pool.py
+python3.12 -B tests/sh4/check_kernels.py --rounds 128 --out .build/kernels.json
+python3.12 -B tests/sh4/check_simplify.py --rounds 128 --out .build/structural.json
 python3.12 -B tests/sh4/assurance.py --corpus .build/corpus.csv
 python3.12 -B tests/sh4/history_math.py .build/corpus.csv --out .build/history.csv
 python3.12 -B tests/sh4/tests.py
 python3.12 -B tests/sh4/display.py --out .build/screens
 ```
+
+[内核联调](../sh4/check_kernels.py) 用 Python 分数和整数逐项独立对照。专用命令在实际固件中创建和销毁对象，并在独立虚拟机里制造扩容失败、矩阵行分配失败和化简期间的堆碎片。`tests/run-pool.py` 使用主机地址与未定义行为检查器，另核对实际槽适配器在反复扩缩容后的数据及位图状态。
 
 历史答案核对需要 mpmath。逐题结果区分文字一致、整理系数与顺序后同形、定积分数值采样、原函数数值求导。后两种使用 55 位十进制工作精度，跳过不在可计算域的点，每题至少取得三个有限样本。采样不证明全域等价或收敛性。48 道挑战题在历史批次中检查返回和恢复，数学对照以独立的专项检查为准。
 
@@ -61,6 +70,8 @@ gmake -C "$BASE_BUILD" -f Makefile -f "$VM_DIR/Makefile" VM_DIR="$VM_DIR" \
   CASIOLOCAL="$PWD/toolchain/macos/sh3eb-elf" -o khicasen.elf \
   vm-khicas50.bin vm-khicas50.os.bin
 python3.12 -B tests/sh4/assurance.py --baseline "$BASE_BUILD" --corpus .build/corpus.csv
+python3.12 -B tests/sh4/check_kernels.py --baseline "$BASE_BUILD" --repetitions 5 --rounds 128 --out .build/kernels.json
+python3.12 -B tests/sh4/check_simplify.py --baseline "$BASE_BUILD" --rounds 128 --out .build/structural.json
 python3.12 -B tests/sh4/compare.py --baseline "$BASE_BUILD" --repetitions 5 --csv .build/general.csv
 python3.12 -B tests/sh4/compare_integrals.py --baseline "$BASE_BUILD" --steps --csv .build/integrals.csv
 python3.12 -B tests/sh4/compare_views.py --baseline "$BASE_BUILD" --out .build/preview.csv

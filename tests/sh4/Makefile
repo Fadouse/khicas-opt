@@ -18,6 +18,15 @@ vm-driver.o: CXXFLAGS += -DVM_SIMPLIFY_CONTRACTS
 vm-driver.o: $(VM_DIR)/simplify-structure.inc simplify_bounds.h
 endif
 
+ifneq ($(wildcard cas_owners.h),)
+vm-driver.o: CXXFLAGS += -DVM_POOLED_OWNERS
+vm-driver.o: cas_owners.h $(VM_DIR)/owners.inc
+endif
+
+ifneq ($(wildcard cas_row_terms.inc),)
+vm-driver.o: CXXFLAGS += -DVM_PAIRED_ROWS
+endif
+
 vm-driver.o: $(VM_DIR)/driver.cc $(VM_DIR)/Makefile Makefile
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
