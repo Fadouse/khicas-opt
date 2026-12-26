@@ -42,72 +42,73 @@ static bool simplify_data_node(const gen & g, const gen * parent) {
 // borrows gen pointers; it neither copies expressions nor expands powers.
 // Heuristic recursion needs a tighter bound than a syntax-only depth limit.
 static bool simplify_preflight(const gen & input, bool & large_power, bool data = false) {
-  const gen *pending[unsigned(CAS_SCAN_DEPTH)];
-  unsigned cursor[unsigned(CAS_SCAN_DEPTH)];
-  unsigned char functions[unsigned(CAS_SCAN_DEPTH)];
-  cas_scan scan = {1, CAS_SCAN_NODES - 1};
+  static_assert(CAS_SCAN_NODES <= UINT16_MAX && CAS_SCAN_DEPTH <= UCHAR_MAX &&
+                    CAS_FUNCTION_DEPTH <= UCHAR_MAX,
+                "simplifier frame fields");
+  const gen * pending[unsigned(CAS_SCAN_DEPTH) - 1];
+  cas_frame stack[unsigned(CAS_SCAN_DEPTH) - 1];
+  cas_tree tree = {{1, CAS_SCAN_NODES - 1}, 0, 0};
+  const gen *node = &input, *symbolic_parent = 0;
   bool variable_power = false, logarithm = false;
-  pending[0] = &input;
-  cursor[0] = 0;
-  functions[0] = 0;
   large_power = false;
-  while (scan.used) {
-    unsigned top = scan.used - 1;
-    const gen & g = *pending[top];
-    if (!cursor[top]) {
-      if (data && !simplify_data_node(g, top ? pending[top - 1] : 0))
-        return false;
-      if (g.type == _SYMB) {
-        const unary_function_ptr & op = g._SYMBptr->sommet;
-        const gen & arg = g._SYMBptr->feuille;
-        if (!op.ptr() || ((op == at_pow || op == at_division || op == at_binary_minus ||
-                           op == at_equal) && (arg.type != _VECT || arg._VECTptr->size() != 2)))
-          return false;
-        if (op == at_ln)
-          logarithm = true;
-        if (op != at_plus && op != at_prod && op != at_neg && op != at_inv && op != at_division &&
-            op != at_equal) {
-          if (++functions[top] > CAS_FUNCTION_DEPTH)
-            return false;
-        }
-        if (op == at_pow) {
-          const vecteur & p = *arg._VECTptr;
-          if ((p[1].type == _IDNT || p[1].type == _SYMB) &&
-              (p[0].type == _IDNT || p[0].type == _SYMB))
-            variable_power = true;
-          // Match a half using tags only. Structural equality could recurse
-          // into an as yet uninspected fraction, outside the DFS budget.
-          bool half = input.type == _SYMB && p[1].type == _FRAC &&
-                      p[1]._FRACptr->num.type == _INT_ && p[1]._FRACptr->num.val == 1 &&
-                      p[1]._FRACptr->den.type == _INT_ && p[1]._FRACptr->den.val == 2;
-          if (half && p[0].is_symb_of_sommet(at_inv))
-            large_power = true;
-          // sqrt(a*b) and sqrt(a)*sqrt(b) can differ by a sign. Never
-          // choose a branch for two symbolic factors from a test point.
-          if (half && p[0].is_symb_of_sommet(at_prod) &&
-              p[0]._SYMBptr->feuille.type == _VECT) {
-            const vecteur & factors = *p[0]._SYMBptr->feuille._VECTptr;
-            if (factors.size() > CAS_SCAN_NODES)
-              return false;
-            unsigned unknown = 0;
-            for (unsigned j = 0; j < factors.size(); ++j)
-              if ((factors[j].type == _IDNT || factors[j].type == _SYMB) && ++unknown > 1) {
-                large_power = true;
-                break;
-              }
-          }
-          if (p[1].type == _INT_ && (p[1].val >= 64 || p[1].val <= -64) &&
-              p[0].type == _SYMB)
-            large_power = true;
-        }
-      }
-    }
-    int action = cas_tree_step(&scan, pending, cursor, CAS_SCAN_DEPTH);
-    if (action == CAS_STOP)
+  while (node) {
+    const gen & g = *node;
+    if (data && !simplify_data_node(g, symbolic_parent))
       return false;
-    if (action == CAS_PUSH)
-      functions[scan.used - 1] = functions[top];
+    if (g.type == _SYMB) {
+      const unary_function_ptr & op = g._SYMBptr->sommet;
+      const gen & arg = g._SYMBptr->feuille;
+      if (!op.ptr() || ((op == at_pow || op == at_division || op == at_binary_minus ||
+                         op == at_equal) && (arg.type != _VECT || arg._VECTptr->size() != 2)))
+        return false;
+      if (op == at_ln)
+        logarithm = true;
+      if (op != at_plus && op != at_prod && op != at_neg && op != at_inv && op != at_division &&
+          op != at_equal) {
+        if (++tree.functions > CAS_FUNCTION_DEPTH)
+          return false;
+      }
+      if (op == at_pow) {
+        const vecteur & p = *arg._VECTptr;
+        if ((p[1].type == _IDNT || p[1].type == _SYMB) &&
+            (p[0].type == _IDNT || p[0].type == _SYMB))
+          variable_power = true;
+        // Match a half using tags only. Structural equality could recurse
+        // into an as yet uninspected fraction, outside the DFS budget.
+        bool half = input.type == _SYMB && p[1].type == _FRAC &&
+                    p[1]._FRACptr->num.type == _INT_ && p[1]._FRACptr->num.val == 1 &&
+                    p[1]._FRACptr->den.type == _INT_ && p[1]._FRACptr->den.val == 2;
+        if (half && p[0].is_symb_of_sommet(at_inv))
+          large_power = true;
+        // sqrt(a*b) and sqrt(a)*sqrt(b) can differ by a sign. Never
+        // choose a branch for two symbolic factors from a test point.
+        if (half && p[0].is_symb_of_sommet(at_prod) &&
+            p[0]._SYMBptr->feuille.type == _VECT) {
+          const vecteur & factors = *p[0]._SYMBptr->feuille._VECTptr;
+          if (factors.size() > CAS_SCAN_NODES)
+            return false;
+          unsigned unknown = 0;
+          for (unsigned j = 0; j < factors.size(); ++j)
+            if ((factors[j].type == _IDNT || factors[j].type == _SYMB) && ++unknown > 1) {
+              large_power = true;
+              break;
+            }
+        }
+        if (p[1].type == _INT_ && (p[1].val >= 64 || p[1].val <= -64) &&
+            p[0].type == _SYMB)
+          large_power = true;
+      }
+      if (!cas_tree_unary(tree, CAS_SCAN_DEPTH))
+        return false;
+      symbolic_parent = node;
+      node = &arg;
+    } else {
+      symbolic_parent = 0;
+      node = cas_tree_next(tree, node, pending, stack, CAS_SCAN_DEPTH);
+    }
   }
+  if (tree.scan.used)
+    return false;
   // Keep factored logarithmic products with variable powers. Converting
   // u^v to exp(v*ln(u)) inside an existing product can duplicate v at
   // every level and change the domain of a real expression.

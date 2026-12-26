@@ -495,4 +495,63 @@ theorem scalar_shift (f : Nat → α) (inc : Nat → α → α) (n : Nat)
   | succ n ih =>
     rw [step n (by omega), accumulate, ih (by intro j hj; exact step j (by omega))]
 
+-- A vector is a concatenation of its children (empty is a cost-zero
+-- leaf). Opaque objects contribute taille but expose no operator bits.
+inductive SyntaxSpan where
+  | leaf (cost : Nat)
+  | apply (mask : Nat) (arg : SyntaxSpan)
+  | join (left right : SyntaxSpan)
+
+namespace SyntaxSpan
+
+def nodes : SyntaxSpan → Nat
+  | .leaf _ => 1
+  | .apply _ x => 1 + x.nodes
+  | .join x y => x.nodes + y.nodes
+
+def size : SyntaxSpan → Nat
+  | .leaf n => n
+  | .apply _ x => 1 + x.size
+  | .join x y => x.size + y.size
+
+def has (bit : Nat) : SyntaxSpan → Bool
+  | .leaf _ => false
+  | .apply op x => op.testBit bit || x.has bit
+  | .join x y => x.has bit || y.has bit
+
+def summary : SyntaxSpan → Nat × Nat
+  | .leaf n => (min n 257, 0)
+  | .apply op x => (1 + x.summary.1, op ||| x.summary.2)
+  | .join x y => (x.summary.1 + y.summary.1, x.summary.2 ||| y.summary.2)
+
+theorem operator_bits (t : SyntaxSpan) (bit : Nat) :
+    t.summary.2.testBit bit = t.has bit := by
+  induction t <;> simp_all [summary, has, Nat.testBit_or]
+
+theorem capped_size (t : SyntaxSpan) :
+    min t.summary.1 257 = min t.size 257 := by
+  induction t <;> simp only [summary, size] <;> omega
+
+theorem cutoff (t : SyntaxSpan) (k : Nat) (hk : k ≤ 256) :
+    t.summary.1 ≤ k ↔ t.size ≤ k := by
+  have := capped_size t
+  omega
+
+-- The original vector traversal can stop as soon as its partial sum
+-- exceeds the limit. All remaining contributions are nonnegative.
+theorem early_exit (partialSum rest k : Nat) :
+    (if k + 1 < partialSum then partialSum else partialSum + rest) ≤ k ↔
+    partialSum + rest ≤ k := by
+  split <;> omega
+
+theorem cost_bound (t : SyntaxSpan) : t.summary.1 ≤ 257 * t.nodes := by
+  induction t <;> simp only [summary, nodes] <;> omega
+
+theorem cost_fits (t : SyntaxSpan) (h : t.nodes ≤ 2048) :
+    t.summary.1 < 2 ^ 32 := by
+  have := cost_bound t
+  omega
+
+end SyntaxSpan
+
 end Simplify

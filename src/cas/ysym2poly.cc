@@ -86,32 +86,17 @@ namespace giac {
   }
 
   void addtolvar(const gen & e, vecteur & l) {
-    if (equalposcomp(l, e))
-      return;
-    l.push_back(e);
+    if (l.empty() || !equalposcomp(l, e))
+      l.push_back(e);
   }
 
-  static void lvar_symbolic(const gen & g, vecteur & l) {
-    const symbolic & s = *g._SYMBptr;
-    if ((s.sommet == at_plus) || (s.sommet == at_prod)) {
-      if (s.feuille.type != _VECT) {
-        lvar(s.feuille, l);
-        return;
-      }
-      vecteur::iterator it = s.feuille._VECTptr->begin(), itend = s.feuille._VECTptr->end();
-      for (; it != itend; ++it)
-        if (cas_visit_variable(it->type))
-          lvar(*it, l);
-      return;
-    }
-    if ((s.sommet == at_neg) || (s.sommet == at_inv)) {
-      lvar(s.feuille, l);
-      return;
-    }
-    if ((s.sommet == at_pow) && ((*s.feuille._VECTptr)[1].type == _INT_))
-      lvar(s.feuille._VECTptr->front(), l);
-    else
-      addtolvar(g, l);
+  // A null result means this entire symbolic node is one formal variable.
+  // Compare the built-in descriptors by value, ignoring both metadata bits.
+  static const gen * lvar_argument(const symbolic & s) {
+    if (s.sommet == *at_plus || s.sommet == *at_prod || s.sommet == *at_neg ||
+        s.sommet == *at_inv)
+      return &s.feuille;
+    return s.sommet == *at_pow ? cas_lvar_power(s.feuille) : 0;
   }
 
   void lvar(const vecteur & v, vecteur & l) {
@@ -141,11 +126,14 @@ namespace giac {
     case _REAL:
       return;
     case _IDNT:
-      if (strcmp(e._IDNTptr->id_name, string_undef))
+      if (*e._IDNTptr->id_name != *string_undef || strcmp(e._IDNTptr->id_name, string_undef))
         addtolvar(e, l);
       return;
     case _SYMB:
-      lvar_symbolic(e, l);
+      if (const gen * arg = lvar_argument(*e._SYMBptr))
+        lvar(*arg, l);
+      else
+        addtolvar(e, l);
       return;
     case _VECT:
       lvar(*e._VECTptr, l);
@@ -3150,6 +3138,26 @@ namespace giac {
     return normal(e, true, contextptr);
   }
 
+  // All lvar entries on these branches are inert in is_program. Retain
+  // the full ordered, duplicate-free list for any other expression.
+  static bool plain_lvar(const gen & g, unsigned & left, unsigned depth) {
+    if (g.type == _SYMB) {
+      if (!cas_program_descend(left, depth, 1))
+        return false;
+      const gen * arg = lvar_argument(*g._SYMBptr);
+      return arg && plain_lvar(*arg, left, depth - 1);
+    }
+    if (g.type != _VECT)
+      return cas_program_scalar(g.type);
+    const vecteur & v = *g._VECTptr;
+    if (!cas_program_descend(left, depth, v.size()))
+      return false;
+    for (const_iterateur it = v.begin(); it != v.end(); ++it)
+      if (!cas_program_scalar(it->type) && !plain_lvar(*it, left, depth - 1))
+        return false;
+    return true;
+  }
+
   // guess if g is a program/function: 1 func, 0 unknown, -1 not func
   static int is_program(const gen & g) {
 #ifdef GIAC_HAS_STO_38
@@ -3172,6 +3180,8 @@ namespace giac {
       for (; it != itend; ++it) {
         if (it->type == _STRNG)
           return 0;
+        if (cas_program_scalar(it->type))
+          continue;
         int res = is_program(*it);
         if (res)
           return res;
@@ -3180,17 +3190,22 @@ namespace giac {
     }
     if (g.type != _SYMB)
       return 0;
-    if (g.is_symb_of_sommet(at_of) && g._SYMBptr->feuille.type == _VECT) {
-      return is_program(g._SYMBptr->feuille._VECTptr->back());
-    }
-    if (g.is_symb_of_sommet(at_program))
+    const symbolic & s = *g._SYMBptr;
+    if (s.sommet == *at_of && s.feuille.type == _VECT)
+      return s.feuille._VECTptr->empty() ? 0 : is_program(s.feuille._VECTptr->back());
+    if (s.sommet == *at_program)
       return 1;
-    vecteur v(lvar(g));
-    if (v.size() == 1 && v.front() == g) {
-      if (g.type != _SYMB)
-        return 0;
+    const gen * arg = lvar_argument(s);
+    if (!arg)
+      return is_program(s.feuille);
+    // Probe at most 64 nodes (including the root) and 12 nested edges.
+    // A budget miss resumes normal variable collection.
+    unsigned left = 63;
+    if (plain_lvar(*arg, left, 12))
+      return 0;
+    vecteur v(lvar(*arg));
+    if (v.size() == 1 && v.front() == g)
       return is_program(g._SYMBptr->feuille);
-    }
     for (unsigned i = 0; i < v.size(); ++i) {
       int res = is_program(v[i]);
       if (res)

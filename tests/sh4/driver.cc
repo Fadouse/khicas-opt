@@ -104,6 +104,28 @@ static bool lookup_test() {
 // The parser normally represents 1/x as an inverse. Construct a genuine
 // internal _FRAC to test the quotient rule on a nonconstant denominator.
 static bool fraction_test() {
+  using namespace giac;
+  // Evaluate the same borrowed input twice. A returned fraction must not
+  // own or mutate either argument, even on a divide-by-zero path.
+  gen pair = makesequence(gen(-35), gen(15));
+  symbolic divide(at_division, pair), subtract(at_binary_minus, pair);
+  int owners = pair.ref_count();
+  for (unsigned i = 0; i < 2; ++i) {
+    gen q = divide.eval(1, contextptr);
+    if (q.type != _FRAC || q._FRACptr->num != -7 || q._FRACptr->den != 3 ||
+        subtract.eval(1, contextptr) != -50 || pair.ref_count() != owners ||
+        pair[0] != -35 || pair[1] != 15)
+      return false;
+  }
+  if (!is_undef(symbolic(at_division, makesequence(0, 0)).eval(1, contextptr)) ||
+      !is_inf(symbolic(at_division, makesequence(7, 0)).eval(1, contextptr)))
+    return false;
+  gen flag(1);
+  flag.subtype = _INT_BOOLEAN;
+  gen mixed = makesequence(flag, gen(3));
+  if (symbolic(at_division, mixed).eval(1, contextptr) != rdiv(flag, gen(3), contextptr) ||
+      mixed[0].subtype != _INT_BOOLEAN)
+    return false;
   giac::gen x(giac::identificateur("x"));
   giac::gen f(giac::fraction(x + 1, x - 1));
   giac::gen d = giac::derive(f, x, contextptr);
@@ -274,7 +296,53 @@ namespace giac {
 
 // Cross-check the display path and the CAS pixel path. A reversed line used
 // to step by 255 forever on the real big-endian target.
+#ifdef TURTLETAB
+namespace giac {
+  int turtle_stack_push_back(const logo_turtle &);
+}
+
+static bool turtle_storage() {
+  using namespace giac;
+  if (turtle_stack_size)
+    return false;
+  logo_turtle t;
+  if (t.s != -1 || t.turtle_length != 1)
+    return false;
+  // Check all widths in the serialized state, including those only
+  // accessible by restoring a drawing. Exercise the last physical row.
+  for (unsigned i = 1; i < 2048; ++i) {
+    t.x = i + 0.25;
+    t.color = i;
+    t.turtle_length = i & 255;
+    t.mark = (i & 1) != 0;
+    t.visible = (i & 2) != 0;
+    t.direct = (i & 4) != 0;
+    if (i <= 256) {
+      gen state = turtle2gen(t);
+      if (state.type != _VECT || state._VECTptr->size() != 6)
+        return false;
+      logo_turtle u = vecteur2turtle(*state._VECTptr);
+      if (u.turtle_length != (i & 255) || u.color != t.color || u.mark != t.mark ||
+          u.visible != t.visible || u.direct != t.direct || u.s != -1)
+        return false;
+    }
+    if (turtle_stack_push_back(t) != int(i + 1))
+      return false;
+  }
+  for (unsigned i = 1; i < 2048; ++i)
+    if (tablogo[i].x != i + 0.25 || tablogo[i].color != int(i) ||
+        tablogo[i].turtle_length != (i & 255))
+      return false;
+  turtle_stack_size = 0;
+  return true;
+}
+#endif
+
 static bool graphics_test() {
+#ifdef TURTLETAB
+  if (!turtle_storage())
+    return false;
+#endif
   volatile unsigned short * screen = (volatile unsigned short *)0x8d200000;
   for (int cas = 0; cas < 2; ++cas) {
     void (*line)(int, int, int, int, int) = cas ? giac::draw_line : drawLine;
@@ -582,6 +650,14 @@ extern "C" void vm_main() {
       continue;
     }
 #ifdef VM_CONSOLE_HISTORY
+    if (!strcmp(s, "@tokens")) {
+      if (!display_tokens() || !vm_idle() || ram3M.stats.total_failures) {
+        vm_serial("DISPLAY TOKEN FAILED\n");
+        vm_stop();
+      }
+      vm_serial("@tokens\tOK\n");
+      continue;
+    }
     if (!strcmp(s, "@history")) {
       if (!history_test() || !vm_idle() || ram3M.stats.total_failures != 1) {
         vm_serial("HISTORY FAILED\t");
@@ -610,7 +686,7 @@ extern "C" void vm_main() {
 #ifdef VM_PAIRED_ROWS
     if (!strcmp(s, "@matrix-refusal")) {
       unsigned used = stats->used_memory;
-      if (!matrix_refusal() || !vm_idle() ||
+      if (!wide_pressure() || !matrix_refusal() || !vm_idle() ||
           used != stats->used_memory || ram3M.stats.total_failures != 1) {
         vm_serial("MATRIX_REFUSAL_FAILED\t");
         field(ram3M.stats.total_failures);

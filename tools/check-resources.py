@@ -59,40 +59,60 @@ def cas_layout():
     source = d / "cas_pools.inc"
     if not source.exists():
         return {}
-    pools = {}
-    for words, width, label in re.findall(
-        r"^static CAS_POOL\((\d+),\s*(\d+)\) (pool\d+);", source.read_text(), re.M
-    ):
-        rows = re.findall(
-            r"^([0-9a-f]+)\s+\w+\s+O\s+\.bss\s+([0-9a-f]+) giac::" + label + "$",
-            symbols, re.M,
-        )
-        assert len(rows) == 1, f"Missing unique zero-initialized pool {label}"
-        address, size = (int(s, 16) for s in rows[0])
-        count, stride = int(words) * 32, int(width)
-        offset = ((int(words) + 1) * 4 + 31) & ~31
-        assert not (address & 31) and not (stride & 3) and 0 < int(words) <= 64
-        assert size == offset + stride * count
-        assert sections[".bss"][0] <= address < address + size <= sum(sections[".bss"])
-        pools[label] = dict(address=hex(address), payload=hex(address + offset),
-                            bytes=size, slots=count, stride=stride, header_bytes=offset)
-    assert set(pools) == {"pool16", "pool20", "pool32", "pool48", "pool160"}
-    ordered = sorted(pools, key=lambda k: int(pools[k]["address"], 16))
-    assert ordered == ["pool32", "pool48", "pool16", "pool160", "pool20"], (
-        "Pool order changed. Recheck the cache profiles."
+    classes = [(int(n), int(w)) for n, w in re.findall(
+        r"^  X\((\d+),\s*(\d+)\)", source.read_text(), re.M
+    )]
+    assert classes == [(34, 20), (9, 32), (3, 48), (1, 160), (64, 16)], (
+        "Pool capacity or order changed. Recheck the cache profiles."
     )
-    for a, b in zip(ordered, ordered[1:]):
-        assert int(pools[a]["address"], 16) + pools[a]["bytes"] == int(pools[b]["address"], 16)
-    lookups = {}
-    for name, expected in (("cas_counted(unsigned char)::immediate", 256),
-                           ("cas_low_bit(unsigned int)::bit", 32)):
+
+    def object_span(name, section, expected, alignment):
         rows = re.findall(
-            r"^([0-9a-f]+)\s+\w+\s+O\s+\.rodata\s+([0-9a-f]+) " + re.escape(name) + "$",
-            symbols, re.M,
+            r"^([0-9a-f]+)\s+\w+\s+O\s+" + re.escape(section) + r"\s+([0-9a-f]+) "
+            + re.escape(name) + "$", symbols, re.M,
         )
         assert len(rows) == 1, name
         address, size = (int(v, 16) for v in rows[0])
-        assert address % 32 == 0 and size == expected, name
+        assert address % alignment == 0 and size == expected, name
+        assert sections[section][0] <= address < address + size <= sum(sections[section])
+        return address, size
+
+    # Matching the exact sum of field sizes excludes any internal padding.
+    cells, payload = object_span("giac::cas_cells", ".bss", sum(n * 32 * w for n, w in classes), 32)
+    maps, metadata = object_span("giac::cas_maps", ".bss", sum(4 * (n + 1) for n, _ in classes), 32)
+    assert cells + payload == maps
+    # The poll, interrupt flags and default context must fit in one line.
+    runtime = {}
+    for marker in ("cas_runtime_begin", "cas_runtime_end"):
+        [value] = re.findall(r"^([0-9a-f]+)\s+.*?\.bss\s+0+ " + marker + "$", symbols, re.M)
+        runtime[marker] = int(value, 16)
+    start = runtime["cas_runtime_begin"]
+    assert start % 32 == 0 and start + 32 == runtime["cas_runtime_end"] == cells
+    state = {}
+    for name, size in (
+        ("giac::free_counter", 4), ("giac::outer_stack", 4), ("giac::cas_limit_hit", 1),
+        ("esc_flag", 4), ("ctrl_c", 1), ("interrupted", 1), ("giac::context0", 4), ("bf_ctx_ptr", 4),
+    ):
+        address, _ = object_span(name, ".bss", size, size)
+        assert start <= address < address + size <= cells, name
+        state[name] = hex(address)
+    pools = {}
+    cursor, data = maps, cells
+    for words, stride in classes:
+        count, header = words * 32, (words + 1) * 4
+        assert data % 32 == 0 and cursor % 32 <= 24
+        pools[f"pool{stride}"] = dict(address=hex(cursor), payload=hex(data), slots=count,
+                                      stride=stride, bytes=header + count * stride, header_bytes=header)
+        cursor += header
+        data += count * stride
+    assert cursor == maps + metadata and data == cells + payload
+    ordered = list(pools)
+    lookups = {}
+    for name, expected, alignment in (
+        ("cas_counted(unsigned char)::immediate", 256, 32), ("cas_bit_index(unsigned int)::bit", 32, 32),
+        ("giac::builtin_index", 234, 2), ("giac::keyword_index", 117, 1),
+    ):
+        address, size = object_span(name, ".rodata", expected, alignment)
         lookups[name] = dict(address=hex(address), bytes=size)
     bounds = {}
     for marker in ("cas_hot_begin", "cas_hot_end"):
@@ -101,13 +121,39 @@ def cas_layout():
         bounds[marker] = int(hit[0], 16)
     lo, hi = bounds["cas_hot_begin"], bounds["cas_hot_end"]
     assert lo % 32 == 0 and regions["rom"][0] <= lo < hi <= sum(regions["rom"])
-    for name in ("cas_owner_alloc", "cas_owner_free", "cas_buffer_resize", "cas_buffer_free",
+    for name in ("control_c", "cas_owner_alloc", "cas_owner_free", "cas_buffer_resize", "cas_buffer_free",
                  "giac::gen::~gen()", "giac::gen::gen(giac::gen const&)",
+                 "void ustl::dtors<giac::gen*>(giac::gen*, giac::gen*)",
                  "ustl::memblock::reserve(unsigned int, bool)"):
         hit = re.findall(r"^([0-9a-f]+)\s+.*?\bF\s+\.text\s+([0-9a-f]+) " + re.escape(name)
                          + "$", symbols, re.M)
         assert hit and all(lo <= int(a, 16) and int(a, 16) + int(s, 16) <= hi for a, s in hit), name
-    return dict(pools=pools, pool_order=ordered, pool_bytes=sum(x["bytes"] for x in pools.values()),
+    if (d / "cas_product.h").exists():
+        for name in ("ustl::vector<giac::gen>::append_hole", "giac::new_ref_symbolic",
+                     "giac::new_ref_vecteur", "giac::reduced_ratio", "giac::combine_fractions",
+                     "giac::combine_integer", "giac::plain_ratio", "giac::gen::in_eval",
+                     "giac::eval_VECT", "giac::in_eval_vect", "giac::gen::is_symb_of_sommet"):
+            hit = re.findall(r"^([0-9a-f]+)\s+.*?\bF\s+\.text\s+([0-9a-f]+) " + re.escape(name)
+                             + r"\(", symbols, re.M)
+            assert hit and all(lo <= int(a, 16) and int(a, 16) + int(s, 16) <= hi for a, s in hit), name
+        assert re.search(r"^\w+\s+\w+\s+O\s+\.bss\s+00014000 giac::tablogo$", symbols, re.M)
+    inspection = {}
+    cursor = None
+    for name in ("ordered_ratio", "symbolic::eval", "simplify_summary", "taille"):
+        [(address, length)] = re.findall(
+            r"^([0-9a-f]+)\s+\w+\s+F\s+\.rominram\s+([0-9a-f]+) giac::" + name + r"\(",
+            symbols, re.M,
+        )
+        address, length = int(address, 16), int(length, 16)
+        if cursor is None:
+            assert not address % 32
+        else:
+            assert address == cursor
+        inspection[name] = dict(address=hex(address), bytes=length)
+        cursor = address + length
+    assert cursor == sum(sections[".rominram"])
+    return dict(pools=pools, pool_order=ordered, pool_bytes=metadata + payload,
+                bitmap_bytes=metadata, payload_bytes=payload, poll_line=state, ac2_tail=inspection,
                 lookup_tables=lookups, hot_code_start=hex(lo), hot_code_bytes=hi - lo)
 
 
@@ -463,6 +509,7 @@ report = {
             "conditional_eval.h",
             "input_lexer.cc",
             "input_lexer.ll",
+            "lexer_tab_int.h",
             "zvecteur.cc",
             "determinant_small.h",
             "logarithmic_span.h",

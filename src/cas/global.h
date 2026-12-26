@@ -528,15 +528,24 @@ public:
     bool visible; // true if turtle visible
     bool mark;    // true if moving marks
     bool direct;  // true if rond/disque is done in the trigonometric direction
+#if defined(FXCG) && defined(TURTLETAB)
+    // The saved state dedicates eight bits to length. The pen command
+    // accepts 1..64. Use the padding after the three one-byte flags.
+    unsigned char turtle_length;
+    int color;
+#else
     int color;
     int turtle_length;
+#endif
     int radius; // 0 nothing, >0 -> draw a plain disk
     // bit 0-8=radius, bit9-17 angle1, bit 18-26 angle2, bit 27=1 filled  or 0
     // <0 fill a polygon from previous turtle positions
     int s; //std::string s;
     logo_turtle()
-        : x(100), y(100), theta(0), visible(true), mark(true), direct(true), color(0),
-          turtle_length(1), radius(0) {}
+        : x(100), y(100), theta(0), visible(true), mark(true), direct(true), radius(0), s(-1) {
+      turtle_length = 1;
+      color = 0;
+    }
     inline bool equal_except_nomark(const logo_turtle & t) const {
       return x == t.x && y == t.y && turtle_length == t.turtle_length && s == t.s &&
              radius == t.radius;

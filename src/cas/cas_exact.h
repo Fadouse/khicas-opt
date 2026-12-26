@@ -67,29 +67,36 @@ static inline int cas_combine(cas_ratio a, cas_ratio b, enum cas_operation op, c
   return cas_products(a, b, op, &raw) && cas_narrow_ratio(raw, out);
 }
 
-// Work on unsigned magnitudes, never on a signed INT_MIN / -1.
-static inline void cas_euclid_step(unsigned * x, unsigned * y) {
-  unsigned r = *x % *y;
-  *x = *y;
-  *y = r;
+// Both inputs are odd and distinct. Preserve the smaller one and strip
+// all powers of two from the difference. SH4A has a variable shift, but
+// calculating a general remainder needs a software division.
+static inline void cas_odd_step(unsigned * x, unsigned * y) {
+  unsigned lo = *x, hi = *y;
+  if (lo > hi) {
+    lo = *y;
+    hi = *x;
+  }
+  unsigned delta = hi - lo;
+  *x = lo;
+  *y = delta >> cas_low_bit(delta);
 }
 
-// Sorting avoids the first division on proper fractions. A remainder
-// of one establishes coprimality without a final modulo or two divides.
 static inline unsigned cas_common(unsigned numerator, unsigned denominator) {
-  unsigned x = numerator, y = denominator;
-  if (x < y) {
-    x = denominator;
-    y = numerator;
-  }
-  while (y > 1)
-#ifdef CAS_EUCLID_CONTRACT
-    CAS_EUCLID_CONTRACT
+  if (!numerator || denominator == 1)
+    return denominator;
+  if (!denominator || numerator == 1)
+    return numerator;
+  unsigned a = cas_low_bit(numerator), b = cas_low_bit(denominator);
+  unsigned shift = a < b ? a : b;
+  unsigned x = numerator >> a, y = denominator >> b;
+  while (x != y && x != 1 && y != 1)
+#ifdef CAS_ODD_CONTRACT
+    CAS_ODD_CONTRACT
 #endif
     {
-      cas_euclid_step(&x, &y);
+      cas_odd_step(&x, &y);
     }
-  return y ? 1u : x;
+  return (x == y ? x : 1u) << shift;
 }
 
 // The caller excludes zero denominators and promotes INT_MIN to a Giac

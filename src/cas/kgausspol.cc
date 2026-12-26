@@ -25,6 +25,7 @@
 
 using namespace std;
 #include "gausspol.h"
+#include "cas_product.h"
 #include "modpoly.h"
 #include "modfactor.h"
 #include "solve.h" // for has_num_coeff
@@ -421,21 +422,68 @@ ostream & operator<<(ostream & os, const int_unsigned & i) {
     }
   }
 
-  void addsamepower_gen(std::vector<monomial<gen>>::const_iterator & it,
-                        std::vector<monomial<gen>>::const_iterator & itend,
-                        std::vector<monomial<gen>> & new_coord) {
-    gen res;
-    while (it != itend) {
-      res = (*it).value;
-      index_m pow = (*it).index;
-      ++it;
-      while ((it != itend) && ((*it).index == pow)) {
-        res = res + (*it).value;
-        ++it;
-      }
-      if (!is_zero(res))
-        new_coord.push_back(monomial<gen>(res, pow));
+  typedef monomial<gen> cas_term;
+#ifdef KHICAS_OWNER_SLOTS
+  static_assert(sizeof(cas_term) == 12, "SH4 monomial storage");
+#endif
+#include "cas_collect.inc"
+
+  static bool pack_factors(cas_factor * out, const cas_term * in, unsigned n, unsigned dim) {
+    unsigned prev = UINT_MAX;
+    for (; n; --n, ++out, ++in) {
+      const gen & v = in->value;
+      if (v.type != _INT_ || v.subtype || in->index.size() != dim ||
+          !cas_pack_factor(out, v.val, &*in->index.begin(), dim) || out->key >= prev)
+        return false;
+      prev = out->key;
     }
+    return true;
+  }
+
+  // Small integer products can merge directly in descending key order.
+  // Only surviving sums allocate an exponent vector. Keep the bounded
+  // workspace out of the generic path and never alias the output.
+  static __attribute__((noinline)) bool packed_product(std::vector<cas_term> & terms,
+                                                       const cas_term * a, const cas_term * b,
+                                                       unsigned n, unsigned m, unsigned dim) {
+    // A square needs only one packed copy. Other products share the
+    // same 32 slots between the two input streams.
+    cas_factor x[CAS_FACTOR_LIMIT];
+    cas_factor * y = a == b && n == m ? x : x + n;
+    if (!pack_factors(x, a, n, dim) ||
+        (y != x && (n + m > CAS_FACTOR_LIMIT || !pack_factors(y, b, m, dim))))
+      return false;
+    terms.reserve(n + m - 1);
+    unsigned char cursor[CAS_FACTOR_LIMIT] = {};
+    // Zero denotes exhaustion. The constant term therefore has rank 1.
+    unsigned next = x[0].key + y[0].key + 1;
+    do {
+      unsigned key = next - 1;
+      int sum = 0;
+      next = 0;
+      for (unsigned i = 0; i < n; ++i) {
+        unsigned j = cursor[i];
+        next = cas_merge_head(x + i, y + j, m - j, cursor + i, key, &sum, next);
+      }
+      if (sum) {
+        index_m power(dim);
+        for (unsigned j = dim; j;) {
+          power[--j] = key & 255;
+          key >>= 8;
+        }
+        terms.emplace_back(gen(sum), power);
+      }
+    } while (next);
+    return true;
+  }
+
+  // Compare a+b directly with the previous power. Equal powers do not
+  // need a new reference-counted index or a temporary exponent buffer.
+  static bool same_power_sum(const index_m & a, const index_m & b, const index_m & previous) {
+    for (unsigned i = 0; i < a.size(); ++i)
+      if (deg_t(a[i] + b[i]) != previous[i])
+        return false;
+    return true;
   }
 
   void
@@ -451,86 +499,53 @@ ostream & operator<<(ostream & os, const int_unsigned & i) {
       new_coord.clear();
       return;
     }
-    int asize = int(ita_end - ita), bsize = int(itb_end - itb);
-    int d = int(ita->index.size());
-    std::vector<monomial<gen>> multcoord;
-    multcoord.reserve(asize * bsize); // correct for sparse polynomial
-    std::vector<monomial<gen>>::const_iterator ita_begin = ita, itb_begin = itb;
-    index_m old_pow = (*ita).index + (*itb).index;
-    gen res(0);
-    for (; ita != ita_end; ++ita) {
-      std::vector<monomial<gen>>::const_iterator ita_cur = ita;
-      std::vector<monomial<gen>>::const_iterator itb_cur = itb;
-      for (; itb_cur != itb_end; --ita_cur, ++itb_cur) {
-        index_m cur_pow = (*ita_cur).index + (*itb_cur).index;
-        if (cur_pow != old_pow) {
-          if (!is_zero(res))
-            multcoord.push_back(monomial<gen>(res, old_pow));
-          res = ((*ita_cur).value) * ((*itb_cur).value);
-          old_pow = cur_pow;
-        } else
-          res = res + ((*ita_cur).value) * ((*itb_cur).value);
-        if (ita_cur == ita_begin)
-          break;
+    unsigned asize = ita_end - ita, bsize = itb_end - itb;
+    std::vector<cas_term> terms;
+    unsigned dim = ita->index.size();
+    unsigned used;
+    if (dim && dim <= 4 && asize <= CAS_FACTOR_LIMIT && bsize <= CAS_FACTOR_LIMIT &&
+        is_strictly_greater == i_lex_is_strictly_greater &&
+        packed_product(terms, &*ita, &*itb, asize, bsize, dim)) {
+      used = terms.size();
+    } else {
+      terms.reserve(cas_product_reserve(asize, bsize, dim == 1));
+      index_m power = ita->index + itb->index;
+      gen sum(0);
+      for (unsigned k = 0; k < asize + bsize - 1; ++k) {
+        cas_diagonal span = cas_product_span(asize, bsize, k);
+        for (unsigned j = span.begin; j < span.end; ++j) {
+          const cas_term & a = ita[k - j], & b = itb[j];
+          if (same_power_sum(a.index, b.index, power))
+            sum = sum + a.value * b.value;
+          else {
+            if (!is_zero(sum))
+              terms.emplace_back(sum, power);
+            sum = a.value * b.value;
+            power = a.index + b.index;
+          }
+        }
       }
-    }
-    --ita;
-    ++itb;
-    for (; itb != itb_end; ++itb) {
-      std::vector<monomial<gen>>::const_iterator ita_cur = ita;
-      std::vector<monomial<gen>>::const_iterator itb_cur = itb;
-      for (; itb_cur != itb_end; --ita_cur, ++itb_cur) {
-        index_m cur_pow = (*ita_cur).index + (*itb_cur).index;
-        if (cur_pow != old_pow) {
-          if (!is_zero(res))
-            multcoord.push_back(monomial<gen>(res, old_pow));
-          res = ((*ita_cur).value) * ((*itb_cur).value);
-          old_pow = cur_pow;
-        } else
-          res = res + ((*ita_cur).value) * ((*itb_cur).value);
+      if (!is_zero(sum))
+        terms.emplace_back(sum, power);
 
-        if (ita_cur == ita_begin)
-          break;
-      }
+      if (terms.size() > 1)
+        sort(terms.begin(), terms.end(), sort_helper<gen>(m_is_strictly_greater));
+      used = cas_collect_terms(terms.empty() ? 0 : &terms.front(), terms.size());
     }
-    // push last monomial
-    if (!is_zero(res))
-      multcoord.push_back(monomial<gen>(res, old_pow));
-    // sort by asc. power
-#if 1 // def NSPIRE
-    sort(multcoord.begin(), multcoord.end(), sort_helper<gen>(m_is_strictly_greater));
-#else
-  sort(multcoord.begin(), multcoord.end(), m_is_strictly_greater);
-#endif
-    std::vector<monomial<gen>>::const_iterator it = multcoord.begin();
-    std::vector<monomial<gen>>::const_iterator itend = multcoord.end();
-    // adjust result size
-    // statistics about polynomial density
-    // a dense poly of deg. aa and d variables has binomial(aa+d,d) monomials
-    // we need to reserve at most asize*bsize
-    // but less for dense polynomials since
-    // binomial(aa+d,d)*binomial(bb+d,d) > binomial(aa+bb+d,d)
-    int aa = total_degree(ita_begin->index), bb = total_degree(itb_begin->index);
-    double r;
-    double factoriald = std::log(evalf_double(factorial(d + 1), 1, context0)._DOUBLE_val);
-    // double factorialaa=std::lgamma(aa+1),factorialbb=std::lgamma(bb+1);
-    // double factorialaad=std::lgamma(aa+d+1),factorialbbd=std::lgamma(bb+d+1);
-    double factorialaabbd =
-               std::log(evalf_double(factorial(aa + bb + d + 1), 1, context0)._DOUBLE_val),
-           factorialaabb = std::log(evalf_double(factorial(aa + bb + 1), 1, context0)._DOUBLE_val);
-    r = std::exp(factorialaabbd - (factorialaabb + factoriald));
-    if (0 && debug_infolevel > 1)
-      CERR << "// " << CLOCK() << " Mul degree " << aa << "+" << bb << " size " << asize << "*"
-           << bsize << "=" << asize * bsize << " max " << r << endl;
-    new_coord.clear();
-    if (my_isinf(r) || my_isnan(r) || r > 1e9)
-      new_coord.reserve(itend - it);
-    else
-      new_coord.reserve(giacmin(int(r), int(itend - it)));
-    // add terms with same power
-    addsamepower_gen(it, itend, new_coord);
-    if (0 && debug_infolevel > 1)
-      CERR << "// Actual mul size " << new_coord.size() << endl;
+    // All input reads precede publishing the result, even for aliases.
+    ita = ita_end - 1;
+    itb = itb_end;
+    if (used && used * 2 >= terms.capacity()) {
+      while (terms.size() > used)
+        terms.pop_back();
+      new_coord.swap(terms);
+    } else {
+      // Do not retain a large workspace in a sparse or cancelled result.
+      new_coord.clear();
+      new_coord.reserve(used);
+      for (unsigned i = 0; i < used; ++i)
+        new_coord.push_back(terms[i]);
+    }
   }
 
   bool is_integer_poly(const polynome & p, bool intonly) {
@@ -627,30 +642,14 @@ ostream & operator<<(ostream & os, const int_unsigned & i) {
       res = other;
       return;
     }
-    index_t d1 = th.degree(), d2 = other.degree(), d(th.dim);
-    double d10, d20;
-    if (0 && th.dim == 1 && (d10 = d1[0]) >= FFTMUL_SIZE && (d20 = d2[0]) >= FFTMUL_SIZE &&
-        (ita_end - ita) * double(itb_end - itb) > (d10 + d20) * std::log(double(d10 + d20)) &&
-        is_integer_poly(th, false) && is_integer_poly(other, false)) {
-      modpoly A = polynome2poly1(th, 1);
-      modpoly B = polynome2poly1(other, 1);
-      modpoly C;
-      mulmodpoly(A, B, 0, C);
-      poly12polynome(C, 1, res, 1);
-      return;
-    }
-    double lagrtime = 1., sumdeg = 0.;
+    index_t d1 = th.degree(), d2 = other.degree();
     for (int i = 0; i < th.dim; ++i) {
       int tmp = (d1[i] + d2[i] + 1);
       if (tmp >= (1 << 15)) {
         res = monomial<gen>(gensizeerr(gettext("Polynomial exponent overflow.")), th.dim);
         return;
       }
-      sumdeg += tmp;
-      lagrtime *= tmp;
     }
-    d10 = lagrtime;
-    lagrtime *= sumdeg;
     // Now look if length a=1 or length b=1, happens frequently
     // think of x^3*y^2*z translated to internal form
     int c1 = int(th.coord.size());

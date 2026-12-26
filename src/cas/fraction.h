@@ -26,6 +26,9 @@
 #define _GIAC_FRACTION_H_
 #include "first.h"
 #include "cas_owners.h"
+#ifdef KHICAS_OWNER_SLOTS
+#include "cas_exact.h"
+#endif
 #include "iostream"
 
 #ifndef NO_NAMESPACE_GIAC
@@ -36,6 +39,9 @@ namespace giac {
   public:
     T num;
     T den;
+#ifdef KHICAS_OWNER_SLOTS
+    explicit Tfraction(cas_ratio r) : num(r.num), den(r.den) {}
+#endif
     Tfraction<T>(const T & n, const T & d) : num(n), den(d){};
     Tfraction<T>(const T & n) : num(n), den(T(1)){}; // does not work properly??
     Tfraction<T>(const Tfraction<T> & f) : num(f.num), den(f.den){};
@@ -48,6 +54,9 @@ namespace giac {
     KHICAS_POOLED_OWNER
     ref_count_t ref_count;
     Tfraction<T> f;
+#ifdef KHICAS_OWNER_SLOTS
+    explicit Tref_fraction(cas_ratio r) : ref_count(1), f(r) {}
+#endif
     Tref_fraction(const Tfraction<T> & F) : ref_count(1), f(F) {}
   };
 

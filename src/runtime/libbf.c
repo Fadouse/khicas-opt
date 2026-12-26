@@ -1074,18 +1074,7 @@ static limb_t mp_mul1(limb_t * tabr, const limb_t * taba, limb_t n, limb_t b, li
 }
 
 /* tabr[] += taba[] * b, return the high word. */
-static limb_t mp_add_mul1(limb_t * tabr, const limb_t * taba, limb_t n, limb_t b) {
-  limb_t i, l;
-  dlimb_t t;
-
-  l = 0;
-  for (i = 0; i < n; i++) {
-    t = (dlimb_t)taba[i] * (dlimb_t)b + l + tabr[i];
-    tabr[i] = t;
-    l = t >> LIMB_BITS;
-  }
-  return l;
-}
+#include "libbf_limb.inc"
 
 /* size of the result : op1_size + op2_size. */
 static void mp_mul_basecase(limb_t * result, const limb_t * op1, limb_t op1_size,

@@ -915,21 +915,30 @@ namespace giac {
     return false;
   }
 
-  // Quick check if e contains v
-  bool has_op(const gen & e, const unary_function_ptr & u) {
-    if (e.type == _SYMB) {
-      if (u == e._SYMBptr->sommet)
+  static bool has_op_children(const vecteur & args, const unary_function_ptr & u);
+
+  // Strip a chain of symbolic applications before entering the vector walker.
+  // A scalar leaf or a direct match needs no recursive frame.
+  static inline __attribute__((always_inline)) bool has_op_branch(const gen & e,
+                                                                  const unary_function_ptr & u) {
+    const gen * node = &e;
+    while (node->type == _SYMB) {
+      if (node->_SYMBptr->sommet == u)
         return true;
-      return has_op(e._SYMBptr->feuille, u);
+      node = &node->_SYMBptr->feuille;
     }
-    if (e.type == _VECT) {
-      const_iterateur it = e._VECTptr->begin(), itend = e._VECTptr->end();
-      for (; it != itend; ++it) {
-        if (cas_visit_operator(it->type) && has_op(*it, u))
-          return true;
-      }
-    }
+    return node->type == _VECT && has_op_children(*node->_VECTptr, u);
+  }
+
+  static bool has_op_children(const vecteur & args, const unary_function_ptr & u) {
+    for (const_iterateur it = args.begin(), end = args.end(); it != end; ++it)
+      if (has_op_branch(*it, u))
+        return true;
     return false;
+  }
+
+  bool has_op(const gen & e, const unary_function_ptr & u) {
+    return has_op_branch(e, u);
   }
 
   gen subst(const gen & e, const unary_function_ptr * v, const gen_op_context * w, bool quotesubst,
@@ -3474,9 +3483,7 @@ namespace giac {
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((noinline, optimize("Os")))
 #endif
-  static bool simplify_root_domain(const gen & args) {
-    if (taille(args, 257) > 256)
-      return false;
+  static bool simplify_root_domain(const gen & args, unsigned ops) {
     // Preserve inherited holes of explicit factored quotients. Exact
     // shared-factor detection needs no expansion or polynomial root search.
     if (args.is_symb_of_sommet(at_prod) && args._SYMBptr->feuille.type == _VECT) {
@@ -3495,7 +3502,7 @@ namespace giac {
     // Algebraic normalization of an additive radical denominator can
     // multiply by a vanishing conjugate, creating new holes. Preserve the
     // original denominator through products and powers as well as 1/(a+r).
-    if (has_op(args, *at_sqrt) || has_op(args, *at_pow)) {
+    if ((ops & op_quotient) && (ops & (op_sqrt | op_power))) {
       vecteur quotients = mergevecteur(lop(args, at_inv), lop(args, at_division));
       for (unsigned j = 0; j < quotients.size(); ++j) {
         gen den = quotients[j]._SYMBptr->feuille;
@@ -3518,8 +3525,10 @@ namespace giac {
     }
     // Principal complex roots and real logarithm magnitudes carry domain
     // information that a real algebraic surrogate cannot discard.
-    if (has_i(args) || contains(args, *at_ln)) {
-      if (has_op(args, *at_sqrt))
+    const bool has_complex = (ops & (op_power | op_sqrt | op_log)) && has_i(args);
+    if ((ops & (op_sqrt | op_power)) &&
+        (has_complex || ((ops & op_log) && contains(args, *at_ln)))) {
+      if (ops & op_sqrt)
         return true;
       vecteur powers = lop(args, at_pow);
       for (unsigned j = 0; j < powers.size(); ++j) {
@@ -3530,7 +3539,7 @@ namespace giac {
     }
     // Logarithms of even powers encode excluded zeros. Combining them
     // with a quotient log can otherwise erase its sign/domain restriction.
-    if (!has_i(args) && has_op(args, *at_ln)) {
+    if (!has_complex && (ops & op_log)) {
       vecteur logs = lop(args, at_ln);
       bool square = false, quotient = false;
       for (unsigned j = 0; j < logs.size() && logs.size() > 1; ++j) {
@@ -3548,7 +3557,7 @@ namespace giac {
     }
     // Half-angle root quotients retain periodic domain information in abs.
     // Conjugate rationalization can cancel a separate cosine denominator.
-    if (has_op(args, *at_abs) && (has_op(args, *at_sin) || has_op(args, *at_cos))) {
+    if ((ops & op_abs) && (ops & op_sincos)) {
       vecteur inverses = lop(args, at_inv), divisions = lop(args, at_division);
       for (unsigned j = 0; j < inverses.size(); ++j) {
         const gen & den = inverses[j]._SYMBptr->feuille;
@@ -3564,11 +3573,11 @@ namespace giac {
     }
     // Rationalizing a trig atan argument can multiply numerator and
     // denominator by a vanishing conjugate, adding holes to a global chart.
-    if (has_op(args, *at_atan) && (has_op(args, *at_sin) || has_op(args, *at_cos)))
+    if ((ops & op_atan) && (ops & op_sincos))
       return true;
     // Rational inner arguments of real roots must not be replaced by a
     // principal complex power during algebraic normalization.
-    if (has_op(args, *at_surd) || has_op(args, *at_NTHROOT)) {
+    if (ops & op_root) {
       vecteur roots = mergevecteur(lop(args, at_surd), lop(args, at_NTHROOT));
       for (unsigned j = 0; j < roots.size(); ++j) {
         const gen & f = roots[j]._SYMBptr->feuille;
@@ -3588,8 +3597,7 @@ namespace giac {
   __attribute__((noinline, optimize("Os")))
 #endif
   static bool simplify_atan_addition(const gen & g, gen & result, GIAC_CONTEXT) {
-    if (complex_mode(contextptr) || complex_variables(contextptr) || !angle_radian(contextptr) ||
-        taille(g, 129) > 128)
+    if (complex_mode(contextptr) || complex_variables(contextptr) || !angle_radian(contextptr))
       return false;
     vecteur angles = lop(g, at_atan);
     if (angles.size() != 3)
@@ -3657,7 +3665,7 @@ namespace giac {
 #endif
   static bool simplify_minmax_clamp(const gen & g, gen & result, GIAC_CONTEXT) {
     if (complex_mode(contextptr) || complex_variables(contextptr) ||
-        !g.is_symb_of_sommet(at_plus) || taille(g, 65) > 64)
+        !g.is_symb_of_sommet(at_plus))
       return false;
     const gen & terms = g._SYMBptr->feuille;
     if (terms.type != _VECT || terms._VECTptr->size() != 2)
@@ -3716,7 +3724,7 @@ namespace giac {
 #endif
   static bool simplify_conjugate_roots(const gen & g, gen & result, GIAC_CONTEXT) {
     if (complex_mode(contextptr) || complex_variables(contextptr) ||
-        !g.is_symb_of_sommet(at_plus) || taille(g, 97) > 96)
+        !g.is_symb_of_sommet(at_plus))
       return false;
     const gen & f = g._SYMBptr->feuille;
     if (f.type != _VECT || f._VECTptr->size() != 2)
@@ -3861,12 +3869,16 @@ namespace giac {
   }
 
   static gen simplify_admitted(const gen & args, GIAC_CONTEXT) {
+    // All guards below inspect the same admitted value. Recompute for any
+    // later rewrite, since operators in a replacement can differ.
+    unsigned ops = 0;
+    const unsigned weight = simplify_summary(args, ops);
     gen atan_addition;
     if (args.type == _SYMB &&
         (args.is_symb_of_sommet(at_plus) || args.is_symb_of_sommet(at_prod) ||
          args.is_symb_of_sommet(at_pow)) &&
         !complex_mode(contextptr) && !complex_variables(contextptr) && !approx_mode(contextptr) &&
-        !step_infolevel(contextptr) && taille(args, 97) <= 96) {
+        !step_infolevel(contextptr) && weight <= 96) {
       if (args.is_symb_of_sommet(at_plus) && args._SYMBptr->feuille.type == _VECT &&
           args._SYMBptr->feuille._VECTptr->size() == 2) {
         const vecteur & v = *args._SYMBptr->feuille._VECTptr;
@@ -3883,20 +3895,21 @@ namespace giac {
           school_hyperbolic_pair(args, atan_addition, contextptr) ||
           scaled_double_angles(args, atan_addition, contextptr))
         return atan_addition;
-      if (has_op(args, *at_ln) && log_monomials().read(args, atan_addition, contextptr))
+      if ((ops & op_log) && log_monomials().read(args, atan_addition, contextptr))
         return atan_addition;
       if (school_collected_sum(args, atan_addition, contextptr))
         return atan_addition;
     }
-    if (simplify_minmax_clamp(args, atan_addition, contextptr) ||
-        simplify_conjugate_roots(args, atan_addition, contextptr) ||
-        simplify_atan_addition(args, atan_addition, contextptr))
+    if ((weight <= 64 && simplify_minmax_clamp(args, atan_addition, contextptr)) ||
+        (weight <= 96 && (ops & (op_sqrt | op_power)) &&
+         simplify_conjugate_roots(args, atan_addition, contextptr)) ||
+        (weight <= 128 && (ops & op_atan) && simplify_atan_addition(args, atan_addition, contextptr)))
       return atan_addition;
-    if (simplify_root_domain(args)) {
+    if (weight <= 256 && simplify_root_domain(args, ops)) {
       // Closed positive radicals have no variable-dependent holes. Only
       // use identities whose factors are proved positive by the matcher.
       if (args.type == _SYMB && !complex_mode(contextptr) && !complex_variables(contextptr) &&
-          has_op(args, *at_ln) && has_op(args, *at_pow) && !has_i(args) && lidnt(args).empty()) {
+          (ops & op_log) && (ops & op_power) && !has_i(args) && lidnt(args).empty()) {
         gen reduced;
         bool negative = args.is_symb_of_sommet(at_neg);
         const gen & term = negative ? args._SYMBptr->feuille : args;
@@ -3910,8 +3923,8 @@ namespace giac {
     }
     // surd2pow's algebraic surrogate may be assumed nonnegative while a
     // real odd root changes sign. Keep real logarithm magnitudes intact.
-    if (taille(args, 129) <= 128 && contains(args, *at_ln) && contains(args, *at_abs) &&
-        (has_op(args, *at_surd) || has_op(args, *at_NTHROOT)))
+    if ((ops & op_root) && weight <= 128 && contains(args, *at_ln) &&
+        contains(args, *at_abs))
       return ratnormal(args, contextptr);
     gen var, res;
     if (is_algebraic_program(args, var, res))
@@ -3945,7 +3958,7 @@ namespace giac {
       simplify_setting<int> silent(step_infolevel(contextptr), 0);
       simplify_setting<int> ordinary(calc_mode(contextptr), 0);
       vecteur sub1, sub2;
-      if (has_op(args, *at_surd) || has_op(args, *at_NTHROOT))
+      if (ops & op_root)
         surd2pow(args, sub1, sub2, contextptr);
       if (!sub2.empty())
         sub2 = subst(sub2, at_abs, at_nop, false, contextptr);

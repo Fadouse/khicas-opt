@@ -35,3 +35,27 @@ static gen combine_integer(const gen & i, const fraction & f, cas_operation op, 
     return first ? i * f : f * i;
   return first ? i + f : f + i;
 }
+
+// A plain integer contributes denominator one. Keep the order of the two
+// machine pairs, and leave the destination untouched on generic fallback.
+static bool ordered_ratio(const gen & a, const gen & b, cas_operation op, cas_ratio & result) {
+  if (a.subtype || b.subtype)
+    return false;
+  const bool first = a.type == _INT_;
+  const gen * i = first ? &a : &b;
+  const gen * f = first ? &b : &a;
+  cas_ratio r;
+  if (i->type != _INT_ || f->type != _FRAC || !plain_ratio(*f->_FRACptr, r))
+    return false;
+  if (r.den <= 1 || r.num == INT_MIN)
+    return false;
+  // Only accept canonical fractions. A nonprimitive input may have
+  // its original scale preserved by the general mixed operators.
+  cas_ratio n = {i->val, 1};
+  cas_ratio trial;
+  if (!cas_combine(first ? n : r, first ? r : n, op, &trial) ||
+      cas_common(cas_magnitude(r.num), r.den) != 1)
+    return false;
+  result = trial;
+  return true;
+}

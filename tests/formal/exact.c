@@ -69,12 +69,22 @@ void combine(void) {
   assert(result.num != INT_MIN && result.den != INT_MIN && result.den);
 }
 
-void euclid(void) {
+// The unique factorization used by split_unique in Exact.lean.
+void factor_twos(void) {
+  unsigned n = nondet_uint();
+  __CPROVER_assume(n);
+  unsigned k = cas_low_bit(n), odd = n >> k;
+  assert(k < 32 && (odd & 1) && ((uint64_t)odd << k) == n);
+}
+
+void odd_step(void) {
   unsigned x = nondet_uint(), y = nondet_uint(), a = x, b = y;
-  __CPROVER_assume(x <= INT_MAX && y > 0 && y <= INT_MAX);
-  cas_euclid_step(&x, &y);
-  assert(x == b && y == a % b);
-  assert(x > 0 && x <= INT_MAX && y < b);
+  __CPROVER_assume((x & 1) && (y & 1) && x != y);
+  cas_odd_step(&x, &y);
+  unsigned delta = a < b ? b - a : a - b;
+  assert(x == (a < b ? a : b) && (y & 1));
+  assert(((uint64_t)y << cas_low_bit(delta)) == delta);
+  assert((uint64_t)x + y < (uint64_t)a + b);
 }
 
 void cancel(void) {

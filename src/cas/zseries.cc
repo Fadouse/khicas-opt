@@ -2141,8 +2141,11 @@ namespace giac {
 
   bool contains(const vecteur & v, const gen & elem) {
     vecteur::const_iterator it = v.begin(), itend = v.end();
+    // An integer leaf cannot equal an identifier, vector or symbolic node.
+    // In particular, keep all numeric conversions and user-defined matches.
+    const bool skip_integers = cas_visit_identifier(elem.type);
     for (; it != itend; ++it)
-      if (contains(*it, elem))
+      if ((!skip_integers || it->type != _INT_) && contains(*it, elem))
         return true;
     return false;
   }

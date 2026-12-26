@@ -7235,6 +7235,11 @@ const int rand_max2 = RAND_MAX;
       return apply_to_equal(g, _simplifier, contextptr);
     if (g.type != _VECT)
       return simplifier(g, contextptr);
+#ifdef KHICAS_OWNER_SLOTS
+    gen result;
+    if (simplify_plain_row(g, result))
+      return result;
+#endif
     return apply(g, _simplifier, contextptr);
   }
 

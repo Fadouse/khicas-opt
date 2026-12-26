@@ -1,10 +1,11 @@
-// Inductive safety and progress for the actual machine reducer. The
-// decreasing second operand is also the recursion argument in Exact.lean.
-#define CAS_EUCLID_CONTRACT \
+// Both odd components fit after restoring the common power of two.
+// The smaller component never increases. The sum strictly decreases.
+#define CAS_ODD_CONTRACT \
   __CPROVER_assigns(x, y) \
-  __CPROVER_loop_invariant(0 < x && x <= INT_MAX && y <= x && y <= denominator && \
-                           (y != 0 || x <= denominator)) \
-  __CPROVER_decreases(y)
+  __CPROVER_loop_invariant((x & 1) && (y & 1) && shift < 31 && \
+      x <= (INT_MAX >> shift) && y <= (INT_MAX >> shift) && \
+      (x <= (denominator >> shift) || y <= (denominator >> shift))) \
+  __CPROVER_decreases(x + y)
 #include "../../src/cas/cas_exact.h"
 #include <assert.h>
 extern int nondet_int(void);

@@ -55,8 +55,8 @@ static void * mock_realloc(void * p, size_t size) {
 // each destination independently has a free slot zero or is exhausted.
 #define CONFIGURE(pool, room) do { \
   (room) = nondet_bool(); \
-  (pool).first = (room) ? 0 : CAS_GROUPS(pool); \
-  if (!(room)) memset((pool).used, 0xff, sizeof((pool).used)); \
+  cas_maps.pool.first = (room) ? 0 : CAS_GROUPS(pool); \
+  if (!(room)) memset(cas_maps.pool.used, 0xff, sizeof(cas_maps.pool.used)); \
 } while (0)
 
 static void prepare(void) {
@@ -72,20 +72,20 @@ static void * destination(unsigned n, int header) {
   if (!n)
     return NULL;
   if (header && n > 16 && n <= 20)
-    return room20 ? &pool20.cells[0][0] : &heap[0];
+    return room20 ? &cas_cells.pool20[0][0] : &heap[0];
   if (n <= 16 && room16)
-    return pool16.cells[0];
+    return cas_cells.pool16[0];
   if (n <= 32 && room32)
-    return pool32.cells[0];
+    return cas_cells.pool32[0];
   if (n <= 48 && room48)
-    return pool48.cells[0];
+    return cas_cells.pool48[0];
   if (n > 48 && n <= 160 && room160)
-    return pool160.cells[0];
+    return cas_cells.pool160[0];
   return heap;
 }
 
 #define MATCH(pool, room, p) \
-  ((pool).used[0] == ((room) ? (unsigned)((p) == (pool).cells[0]) : UINT_MAX))
+  (cas_maps.pool.used[0] == ((room) ? (unsigned)((p) == cas_cells.pool[0]) : UINT_MAX))
 static int bitmap_matches(void * p) {
   return MATCH(pool16, room16, p) && MATCH(pool20, room20, p) && MATCH(pool32, room32, p) &&
          MATCH(pool48, room48, p) && MATCH(pool160, room160, p);
@@ -117,11 +117,11 @@ void MIGRATION(void) {
   unsigned cap = CAS_STRIDE(SOURCE);
   unsigned slot = nondet_uint(), n = nondet_uint();
   __CPROVER_assume(slot < 32 * CAS_GROUPS(SOURCE));
-  memset(SOURCE.used, 0xff, sizeof(SOURCE.used));
-  SOURCE.first = CAS_GROUPS(SOURCE);
-  source_word = &SOURCE.used[slot / 32];
+  memset(cas_maps.SOURCE.used, 0xff, sizeof(cas_maps.SOURCE.used));
+  cas_maps.SOURCE.first = CAS_GROUPS(SOURCE);
+  source_word = &cas_maps.SOURCE.used[slot / 32];
   source_bit = 1u << (slot % 32);
-  void * p = SOURCE.cells[slot];
+  void * p = cas_cells.SOURCE[slot];
   void * target = n > cap ? destination(n, 0) : NULL;
   void * out = cas_number_resize(NULL, p, n);
   int to_heap = target == heap;
@@ -134,10 +134,10 @@ void MIGRATION(void) {
   else
     assert(!copied);
   if (!n || moved) {
-    assert(SOURCE.first == slot / 32);
+    assert(cas_maps.SOURCE.first == slot / 32);
     assert(*source_word == (UINT_MAX ^ source_bit));
   } else {
-    assert(SOURCE.first == CAS_GROUPS(SOURCE));
+    assert(cas_maps.SOURCE.first == CAS_GROUPS(SOURCE));
     assert(*source_word == UINT_MAX);
   }
   if (moved && !to_heap) {
@@ -154,8 +154,8 @@ void delegated(void) {
   assert(requested == size && reallocated == (size != 0));
   assert(released == (size == 0) && !copied);
   assert(out == (size && !fail ? heap : NULL));
-  assert(!pool16.used[0] && !pool20.used[0] && !pool32.used[0] &&
-         !pool48.used[0] && !pool160.used[0]);
+  assert(!cas_maps.pool16.used[0] && !cas_maps.pool20.used[0] && !cas_maps.pool32.used[0] &&
+         !cas_maps.pool48.used[0] && !cas_maps.pool160.used[0]);
 }
 
 // Verify the constant-stride addressing used by CAS_TAKE at every index.
@@ -164,10 +164,12 @@ void slot_address(void) {
   unsigned slot = nondet_uint();
   __CPROVER_assume(slot < 32 * CAS_GROUPS(SELECTED));
   unsigned stride = CAS_STRIDE(SELECTED);
-  void * p = cas_slot_address(&SELECTED.cells, stride, (int)slot);
-  assert(p == SELECTED.cells[slot] && CAS_CONTAINS(SELECTED, p));
+  void * p = NULL;
+  assert(cas_slot_address(&cas_cells.SELECTED, stride, (int)slot, &p));
+  assert(p == cas_cells.SELECTED[slot] && CAS_CONTAINS(SELECTED, p));
   assert(CAS_OFFSET(SELECTED, p) == slot * stride);
-  assert(CAS_OFFSET(SELECTED, p) + stride <= sizeof(SELECTED.cells));
-  assert(!cas_slot_address(&SELECTED.cells, stride, -1));
+  assert(CAS_OFFSET(SELECTED, p) + stride <= sizeof(cas_cells.SELECTED));
+  assert(!cas_slot_address(&cas_cells.SELECTED, stride, -1, &p));
+  assert(p == cas_cells.SELECTED[slot]);
 }
 #endif

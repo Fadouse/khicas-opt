@@ -1,5 +1,5 @@
 {
-  "scope": "Cas50 SH4 add-in, macOS VM, SDK and build verification. The cg50_vm, cg50_ai and esp32_bridge sections identify their own earlier binaries. No device installation or full ROM boot is claimed for this build.",
+  "scope": "The cas50_sh4, lookup and pool checks use the current working tree. Other sections retain the builds and inputs named in those sections. No device installation or full ROM boot.",
   "checks": {
     "objects": {
       "scope": "Same SH4 compiler/flags; compare complete relocatable object bytes after removing debug information. Formatting and relocation of source files should preserve objects except the previously pending MRV intersection fix.",
@@ -407,11 +407,19 @@
     },
     "pool": {
       "configurations": 2,
-      "allocation_reuse_and_exhaustion": "passed",
-      "near_full_bitmap_probes": {
-        "reference": 6400000,
-        "current": 100000,
-        "allocations": 100000
+      "optimization": [
+        "-Os",
+        "-O2"
+      ],
+      "sanitizers": [
+        "address",
+        "undefined"
+      ],
+      "per_configuration": {
+        "mixed_resizes": 40000,
+        "failures_with_preserved_data": 4658,
+        "near_full_allocations": 100000,
+        "bitmap_probes": 100000
       }
     },
     "symbolic": {
@@ -426,12 +434,28 @@
       "passed": true
     },
     "lookup": {
-      "release_commands": 930,
-      "debug_commands": 924,
-      "all_upstream_aliases_preserved": true,
-      "quoted": [
-        "ai",
-        "intsteps"
+      "scope": "Original and candidate lookup bodies with repository builtin and keyword tables, mock parser constants and gen/pointer objects.",
+      "cases": [
+        {
+          "builtin_count": 935,
+          "all_tokens_aliases_identical": true,
+          "first_call_reentry": true,
+          "keyword_count": 173,
+          "keyword_symbol_cases": 9872,
+          "long_name_allocations_before": 1,
+          "long_name_allocations_after": 0,
+          "release": false
+        },
+        {
+          "builtin_count": 941,
+          "all_tokens_aliases_identical": true,
+          "first_call_reentry": true,
+          "keyword_count": 173,
+          "keyword_symbol_cases": 9920,
+          "long_name_allocations_before": 1,
+          "long_name_allocations_after": 0,
+          "release": true
+        }
       ]
     },
     "layout": {
@@ -561,411 +585,282 @@
       "icon_source": "User-approved blue integral artwork; existing glyph reduced and panel positioned at (5,6)."
     },
     "cas50_sh4": {
-      "emulator": "Native macOS QEMU 11.1.3, SH7785 big-endian, R2D, virtual TMU0, icount shift 0",
-      "test_double_scope": "OS key waits, display, Bfile, timers and other OS services. Actual add-in code, heap and VRAM writes. No firmware or physical key hardware.",
-      "driver": {
-        "vm-khicas50.bin": {
-          "size": 7844,
-          "sha256": "3ffd382a5cd5f1834bcd8c73d9d8490a1724d0de6327dbb958badb0623067dcb"
+      "scope": "Paired SH4EB VM and host contracts. No device installation or hardware timing.",
+      "target": "Cas50",
+      "images": {
+        "before": {
+          "khicas50.g3a": "f361917c6bf884e2d6082d591f6f36d0b250f25def5830c097e23f42f8cb044d",
+          "khicas50.ac2": "3c64e404747040e3539b1ebae00e40b3c18e144ab003d21d38ba4aafd7473764",
+          "vm-khicas50.bin": "26202818e494b1e07277db3c2e4fcc876ae10dfbc1f1b8fd95c1b7e6b4c8aec5",
+          "vm-khicas50.os.bin": "24f224ff25063bc1c9e7cb584cb76cb8818d63b363e739a440bef85ce4f652b5"
         },
-        "vm-khicas50.os.bin": {
-          "size": 20,
-          "sha256": "c4d93a0b6cd6c08715d7a8ce28c2b46d4c3023f20df8a98ed4b2f045836180f6"
+        "after": {
+          "khicas50.g3a": "69fb995f79d960b064ed871efe7a3abe89eaf35c6bf0dceb6ee70c13bb1116a0",
+          "khicas50.ac2": "530b51da36a13a988408626cf92f84e44c93b8529b19a5352cadebe8fb7f628a",
+          "vm-khicas50.bin": "f6844873e07c3a88c6943835770e8741eb0c1da16344808e53f6656f98fc47b4",
+          "vm-khicas50.os.bin": "8e606ee17e59cba2f97ea98aead40abb0c767fe9b5f60b9fa12759553229e70e"
         }
       },
-      "source_sha256": {
-        "tests/sh4/Makefile": "138150ab30e04817fbe254d1b1b8112d35eca4463a5fe9dee56c6d18ad1e892b",
-        "tests/sh4/alevel.py": "66b7e434fed23be3b60fb1b8077f1a189e7edef8636e17d2280e59d16e892e76",
-        "tests/sh4/bench.txt": "dfa52a6e005b56694aaaf21a1028b50ede5c7a393b6e393927152ce2bed61cbb",
-        "tests/sh4/cambridge.py": "5edb06792c2da6bf6a27d2f3083ec952a393a52a7fd4c63bf3f850af39aae5a7",
-        "tests/sh4/check_work.py": "51d2d8defda0d66c4d745cf38a0c33a6f314019304fbdd57cccdf3382d057018",
-        "tests/sh4/compare.py": "af430f9b2145aeb8bab83ee0e381fd8e61ad8e2c540adb56484870143443fa4c",
-        "tests/sh4/compare_integrals.py": "7f0641d1d70febf8574f1cee124ca1e86d7178d9c9f3f5737cb01a52d8ea7635",
-        "tests/sh4/display.py": "9582943f1397ac34d9525affc102826717be9b68c4010a11ad7d5de1e10bc816",
-        "tests/sh4/driver.cc": "260c050b8ea8dab5958ee53781fba4fc8cecbc7f55f09263a27407de128d7687",
-        "tests/sh4/memory-test.c": "641b86aa68632d8c7041a87d73179d5820f3cd3325ecbe50700b4f3d42625b35",
-        "tests/sh4/os.c": "202d81294655f00395ab225972298bcf1f3436ff64e9454b10a7358ebb85d4ab",
-        "tests/sh4/oxford_area.tsv": "4ea67a1cd838d4f3134e8e179b67928f11af1bd906925234856045b1c4c5c933",
-        "tests/sh4/oxford_math.py": "fc94e3e8e6f356523c14048658f0391c9922bf1219baf017d9bdb884b1436d1f",
-        "tests/sh4/oxfordaqa.html": "4f7d0a5fac236e802c50cc77e7097351f5f8f2138d638028ec623f440e59455d",
-        "tests/sh4/oxfordaqa.py": "501309776de9ca06fd29397b316fe1b6d6a62f4911e7a63dc809d94822520d51",
-        "tests/sh4/oxfordaqa.tsv": "0aa7a068cec2b0c47eaf0535a4bfe5f680957ffe21033c839c02421f54cf0039",
-        "tests/sh4/paper_audit.html": "42780d51c005c11ac58a2613109e8e45febabdd9ad9e7e06332a603050f5ad86",
-        "tests/sh4/paper_audit.py": "0898c8a333e4353e83cb186f3a996c3768c9570985ed45b84ec47fb2af611d88",
-        "tests/sh4/papers.tsv": "25b78976effcb78029aa9b2392024ab19ad4f2e300c656f6c3ef8bc16a5c9f6c",
-        "tests/sh4/qemu-r2d-ram.patch": "340c5d7e25659fc951fe07535136fc9db03bdb40b23474e4a70fa9433f9a0e96",
-        "tests/sh4/qemu-sh4-rotate.patch": "8fb502dbce2d2cd1ad2b42aec4521a50b3c1761c44eed13ca7a87b310a3547c3",
-        "tests/sh4/quantiles.py": "f1096ca54f7090e250c3da95c09df716f0ffa329bcdd6aac1a1a4d2b8bce7938",
-        "tests/sh4/r2d.ld": "68595f2137be1948204b4efa4397f5a8f2cc3fbefdd58cd10560d9c126fa7062",
-        "tests/sh4/run.py": "632a1ddc772e474c17f2f3d028b0def6868ff9cb35098df92ac1764a4110e28a",
-        "tests/sh4/school.py": "51f73b96fb064c7ddd51c1bb1431aebe620d2a5633977fb3d7c6ef9c3a2b9c99",
-        "tests/sh4/start.S": "76a1d849a966a836b1a069aa0fdb15a8d0c9d47b0c931536de2479caae68d870",
-        "tests/sh4/stress.py": "dee069a508dcc86399054d8625f31731351748151847df65071bedf7b8e5422b",
-        "tests/sh4/tests.py": "56078471b08707d601c58de6366649c5ac2c2254308232d068239d132ab92cc7",
-        "tests/sh4/view_audit.py": "fd1ba6342778a471236db7a059c3e3cb5070f172b6cea127e20c67c507df00b7"
-      },
-      "menu": {
-        "tested": [
-          "12 rounds of F1, F2 and F3 using EXIT or AC",
-          "Numeric selection and Shift-F1",
-          "128 alternating F keys followed by Up, Up, Down and EXE",
-          "CRLF, long labels, oversized command, missing final newline",
-          "Reverse vertical, horizontal and diagonal pixels through both plotters",
-          "Further CAS evaluation after each configuration",
-          "ALPHA+G inserts G. Plain G previews the active line through Console_GetKey, including repeated keys."
-        ]
-      },
-      "vm_boot_load_faults": 10,
-      "recovery_inputs_and_controls": 56,
-      "soak_evaluations": 2000,
-      "native": {
-        "memcpy_memmove_memset_comparisons_with_sanitizers": 789504,
-        "help_entries": 2080,
-        "checked_fields_per_entry": 5,
-        "lexer_mappings": {
-          "debug": 935,
-          "release": 941
-        },
-        "generated_font_reproduced": true
-      },
-      "limits": [
-        "Native memory checks and linked big-endian SH4 execution. No host Giac linking or protected host stack run for this build.",
-        "The keyboard, timer, Bfile and status line are test implementations. No physical installation, full vendor ROM or ESP32 end-to-end run for this pair."
+      "compiler": "sh3eb-elf-g++ 7.3.0",
+      "cpu_flags": [
+        "-mb",
+        "-m4a-nofpu",
+        "-mhitachi"
       ],
-      "math": {
-        "results": 1378,
-        "quadratures": 160,
-        "rules": 266,
-        "exact_angles": 630,
-        "reductions": 128,
-        "poles": 480,
-        "cambridge_integrals": 17,
-        "cambridge_recurrences": 3,
-        "independent_algebra": {
-          "symbolic_sum_differences": 9,
-          "integer_ranges": 30,
-          "root_sets": 13,
-          "positive_root_assumption": 1,
-          "domain_and_presentation": 41,
-          "invalid_implicit_orders_or_variables": 3,
-          "open_closed_bounds": 7
+      "source_stamp": "752ba07be9c002ba595ccf54783a09f403e03611c8b77969cafe951ddb4d1857",
+      "contracts": {
+        "lean": 135,
+        "cbmc": 16633,
+        "cbmc_entries": 133,
+        "z3": 93,
+        "source_mutants": 118,
+        "machine_mutants": 38
+      },
+      "tools": {
+        "cbmc": "6.11.0 (cbmc-6.11.0)",
+        "goto-cc": "clang version 21.0.0 (goto-cc 6.11.0 (cbmc-6.11.0))\n\nCopyright (C) 2006-2018 Daniel Kroening, Christoph Wintersteiger\nCBMC version: 6.11.0 (cbmc-6.11.0)\nArchitecture: arm64\nOS: macos\nclang: 21.0.0",
+        "goto-instrument": "6.11.0 (cbmc-6.11.0)",
+        "lean": "Lean (version 4.16.0, arm64-apple-darwin23.6.0, commit 128a1e6b0a82, Release)",
+        "z3": "Z3 version 5.4.1 - 64 bit"
+      },
+      "machine": {
+        "sh4_lookup": {
+          "symbols": {
+            "identificateur::in_eval": "0x3d9ed8",
+            "lookup_default": "0x3d9e00",
+            "lookup_scoped": "0x3d9838"
+          },
+          "code": "61f221188b02d003402b0009d002402b00090009003d9e00003d9838",
+          "image_sha256": "69fb995f79d960b064ed871efe7a3abe89eaf35c6bf0dceb6ee70c13bb1116a0",
+          "context_bits": 32,
+          "counterexample": "unsat",
+          "rejected_mutants": 3
         },
-        "inverse_distributions": {
-          "precision_digits": 45,
-          "normal": 10,
-          "student": 70,
-          "chi_square": 60,
-          "F": 60,
-          "endpoints": 6,
-          "invalid_arguments": 5
+        "sh4_product": {
+          "address": "0x8c329e22",
+          "code": "53f7e50052f550f930208943673273085772667267227208367d061a070a316eaff2357e",
+          "pair_address": "0x8c2fddc0",
+          "pair_code": "346089136a527508694274085aa23a7c6ba25aa239bd0c1a0b0a39ad31ce30be0a1a090a000833aeafea389e",
+          "ac2_sha256": "530b51da36a13a988408626cf92f84e44c93b8529b19a5352cadebe8fb7f628a",
+          "counterexample": "unsat",
+          "rejected_mutants": 10
         },
-        "oxford_integrals": {
-          "sessions": 15,
-          "first": "2018-06",
-          "last": "2026-06",
-          "pure": 184,
-          "applied": 96,
-          "unconditional": 274,
-          "separate_assumption_checks": 6,
-          "derivative_samples": 280,
-          "first_steps": 120,
-          "substitution_checks": 25,
-          "numerical_strips": 19,
-          "matching_forms": 255,
-          "baseline_matching_forms": 253,
-          "scope": "Numeric and derivative probes are finite checks. Conditional results are separate from the default score. The paper steps below overlap and are not added.",
-          "implicit_x_matches": 119
+        "sh4_limb": {
+          "address": "0x41718c",
+          "image_sha256": "69fb995f79d960b064ed871efe7a3abe89eaf35c6bf0dceb6ee70c13bb1116a0",
+          "rejected_mutants": 25,
+          "counterexample": "unsat",
+          "chains": [
+            "0x4171b8",
+            "0x4171ea",
+            "0x417200",
+            "0x417216",
+            "0x41722e"
+          ],
+          "code_sha256": "679641143b6f0e22cca8ca8c6c457b354852e464e8a37c58ae0c5c0c5f436341"
         }
       },
-      "paper_audit": {
-        "scope": "Identified calculations from 10 OxfordAQA 2026-01 papers and 10 Cambridge 2024-06 9709/9231 papers ending in 1. Excludes grading derivations, diagrams and written responses. Some references are intermediate values.",
-        "questions": 189,
-        "units": 20,
-        "assessment": {
-          "measured": 479,
-          "written": 40,
-          "paired": 465,
-          "old": {
-            "ticks": 11256674,
-            "parse": 719005,
-            "allocations": 494202,
-            "checks": {
-              "精确相符": 354,
-              "舍入相符": 106,
-              "未求出": 13,
-              "导数相符": 5,
-              "中止或报错": 1
-            },
-            "passed": 465,
-            "form": {
-              "同形": 260,
-              "异形": 95,
-              "条件式": 4,
-              "按精度": 106,
-              "—": 14
-            }
+      "cbmc_timeout_seconds": 1800,
+      "assurance": [
+        "registered names checked 941",
+        "rational_cases 1207",
+        "derivative_cases 76",
+        "periodic_cases 724",
+        "floor_cases 129",
+        "slice_cases 188",
+        "point_modes 35",
+        "differential_checks 172",
+        "pole_checks 72",
+        "branch_checks 40",
+        "moment_checks 56",
+        "supplemental_checks 22",
+        "recovery_checks 20"
+      ],
+      "history": {
+        "same_output": 782,
+        "rechecked": 690,
+        "methods": {
+          "value": 164,
+          "literal": 226,
+          "derivative": 155,
+          "form": 145
+        }
+      },
+      "solve": {
+        "exact": 172,
+        "refused": 28,
+        "recoveries": 28,
+        "pressure": {
+          "limit": 237,
+          "exact": 153,
+          "unchanged": 101
+        }
+      },
+      "stress": {
+        "rounds": 128,
+        "checks": [
+          "@owners",
+          "@buffers",
+          "@pool",
+          "@alias",
+          "@fractions",
+          "@simplify-storage"
+        ],
+        "isolated": [
+          "@owner-refusal",
+          "@matrix-refusal",
+          "@simplify-fragmentation"
+        ],
+        "simplifier": {
+          "budget": {
+            "heap": 65536,
+            "stack": 3076
           },
-          "new": {
-            "ticks": 3975570,
-            "parse": 719454,
-            "allocations": 164282,
-            "checks": {
-              "精确相符": 358,
-              "舍入相符": 115,
-              "导数相符": 5,
-              "区间内": 1
-            },
-            "passed": 479,
-            "form": {
-              "同形": 290,
-              "异形": 71,
-              "按精度": 116,
-              "条件式": 2
-            }
+          "editor": {
+            "heap": 0,
+            "stack": 1740
           },
-          "faster": 322
-        },
-        "by_board": {
-          "OxfordAQA": {
-            "measured": 283,
-            "written": 22,
-            "paired": 281,
-            "old": {
-              "ticks": 6757161,
-              "parse": 420348,
-              "allocations": 292430,
-              "checks": {
-                "精确相符": 213,
-                "舍入相符": 66,
-                "未求出": 1,
-                "导数相符": 2,
-                "中止或报错": 1
-              },
-              "passed": 281,
-              "form": {
-                "同形": 155,
-                "异形": 57,
-                "条件式": 3,
-                "按精度": 66,
-                "—": 2
-              }
-            },
-            "new": {
-              "ticks": 2399554,
-              "parse": 420638,
-              "allocations": 96738,
-              "checks": {
-                "精确相符": 215,
-                "舍入相符": 66,
-                "导数相符": 2
-              },
-              "passed": 283,
-              "form": {
-                "同形": 174,
-                "异形": 43,
-                "按精度": 66
-              }
-            },
-            "faster": 190
+          "pairs": {
+            "heap": 48,
+            "stack": 228
           },
-          "Cambridge": {
-            "measured": 196,
-            "written": 18,
-            "paired": 184,
-            "old": {
-              "ticks": 4499513,
-              "parse": 298657,
-              "allocations": 201772,
-              "checks": {
-                "精确相符": 141,
-                "舍入相符": 40,
-                "未求出": 12,
-                "导数相符": 3
-              },
-              "passed": 184,
-              "form": {
-                "同形": 105,
-                "按精度": 40,
-                "条件式": 1,
-                "异形": 38,
-                "—": 12
-              }
-            },
-            "new": {
-              "ticks": 1576016,
-              "parse": 298816,
-              "allocations": 67544,
-              "checks": {
-                "精确相符": 143,
-                "舍入相符": 49,
-                "导数相符": 3,
-                "区间内": 1
-              },
-              "passed": 196,
-              "form": {
-                "同形": 116,
-                "按精度": 50,
-                "异形": 28,
-                "条件式": 2
-              }
-            },
-            "faster": 132
+          "pressure": {
+            "heap": 1538132,
+            "stack": 516
+          },
+          "storage": {
+            "heap": 34852,
+            "stack": 396
+          },
+          "structure": {
+            "heap": 704,
+            "stack": 3544
           }
         },
-        "first_pass": {
-          "images": {
-            "old": {
-              "khicas50.g3a": "a4912fe4e7418326c2e5771995b33e14200b47c7b30ce4e830a3e6f7725d1606",
-              "khicas50.ac2": "2b7c6bbcb92af2902d572c962a941a3a1c5cfc6ef91a712918445f7e7fc73009",
-              "vm-khicas50.bin": "354e6639009ef993ca422fb3449bbad92ad48c4edf26bd75f432455d988bb504",
-              "vm-khicas50.os.bin": "4b47ab83787e0a73778c1ab210aefb4b87f6253d4d3002e041bd779ad30c24e5"
-            },
-            "new": {
-              "khicas50.g3a": "4882c2ae5b14d1bddc4438671339ad41cf600c6fc34f4ab0236f19651ee58d1f",
-              "khicas50.ac2": "be20319548c5e1fbb821563112b684e92e42783fe1388a60e54229db4f8ae647",
-              "vm-khicas50.bin": "7a6bc211744ae777f73dad6c2c8b9f288800b15a71ae84dcab8162d72ac59a58",
-              "vm-khicas50.os.bin": "2d183bd77dc7222b6bdad83deefbb986c57d18611f84e45fe4dbd48c216fd9a3"
-            }
-          },
-          "repetitions": 1,
-          "counts": {
-            "measured": 479,
-            "written": 40,
-            "paired": 460,
-            "old": {
-              "ticks": 11228412,
-              "parse": 710518,
-              "allocations": 493167,
-              "checks": {
-                "精确相符": 347,
-                "采样相符": 6,
-                "需核对": 4,
-                "舍入相符": 106,
-                "未求出": 13,
-                "导数相符": 1,
-                "中止或报错": 1,
-                "未相符": 1
-              },
-              "passed": 460,
-              "form": {
-                "同形": 260,
-                "异形": 94,
-                "—": 19,
-                "按精度": 106
-              }
-            },
-            "new": {
-              "ticks": 7380614,
-              "parse": 710414,
-              "allocations": 315598,
-              "checks": {
-                "精确相符": 353,
-                "采样相符": 6,
-                "舍入相符": 115,
-                "导数相符": 1,
-                "需核对": 1,
-                "未相符": 1,
-                "区间内": 1,
-                "未求出": 1
-              },
-              "passed": 476,
-              "form": {
-                "同形": 269,
-                "异形": 91,
-                "按精度": 116,
-                "—": 3
-              }
-            },
-            "faster": 78
-          },
-          "exceptions": [
-            {
-              "paper": "9709_11",
-              "item": "4c",
-              "reference": "25/4",
-              "new_value": "((2=(2/3))?undef:25/4)",
-              "new_check": "需核对"
-            },
-            {
-              "paper": "9709_11",
-              "item": "6b",
-              "reference": "-sqrt(2/(x-4))",
-              "new_value": "-1/sqrt((x-4)/2)",
-              "new_check": "未相符"
-            },
-            {
-              "paper": "9709_51",
-              "item": "3b",
-              "reference": "[16,48,124,188,200]",
-              "new_value": "cumSum([16,32,76,64,12])",
-              "new_check": "未求出"
-            }
-          ],
-          "note": "First 479-step run. Missing cumSum was a product failure. Two checks needed the stated x>4 domain and constant conditional selection. Six provisional sampled matches were later checked symbolically. Reference and input changes are recorded below.",
-          "input_differences": []
-        },
-        "inputs_sha256": "25b78976effcb78029aa9b2392024ab19ad4f2e300c656f6c3ef8bc16a5c9f6c",
-        "reports_sha256": {
-          "papers.html": "616799465331ad714405679ef8d2a790c574afc009844199b9d42047b4fa9cc6",
-          "papers.csv": "bd131891c522975f0a37dde1b736e3413912ca93758a05b253edf93f06afba8e",
-          "papers.json": "e11a291b8d6a4e77e6b452a32eced3719c95074238ab43a03fee6e4d55ec3514",
-          "oxfordaqa-ms.html": "4690da839923d23067880ceed527533d7dd07b2fd58e1077af5ca481e62818d7",
-          "oxfordaqa-ms.csv": "31e0d84125c901f9d2cd9c7e50cb30676df531e420b1665d21955e3527996cf9"
-        },
-        "website": "Local macOS WebKit: 519 records, 20 unit filters, both boards, status filters, polar search, reset and 1038 row links. Checked at 1360 and 412 CSS pixels."
+        "soak": 2000,
+        "interrupt_positions": 11,
+        "raw_ordered": 1800,
+        "host_graphs_per_stack": 60622
       },
-      "display": {
-        "user_area": [
-          384,
-          192
-        ],
-        "system_status_rows": 24,
-        "math_viewport": [
-          368,
-          168
-        ],
-        "native_footer": {
-          "service": "PrintMini",
-          "origin": [
-            0,
-            174
-          ],
-          "foreground": 0,
-          "background": 34800,
-          "height": 18,
-          "width_limit_characters": 42
-        },
-        "reviewed_frames": 84,
-        "result_views": 54,
-        "input_views": 30,
-        "golden_pixel_checks": 64,
-        "distinct_golden_frames": 55,
-        "controls": 24,
-        "result_controls": 16,
-        "input_controls": 8,
-        "post_warmup_heap_stable": true,
-        "paper_compound_results": 341,
-        "integral_pages": 798,
-        "handbook_input_previews": 86,
-        "handbook_matching_results": 86,
-        "handbook_embedded_screens": 29,
-        "checks": "Flat outputs, step order, unchanged ordinary lists, same default font and layout on G and EXE. Mode, nonempty math, OS status region, native footer arguments, lesson order, bounded integrals, bracket scripts, independent expressions and horizontal pan, zoom reflow, F5/F6 hold, clamps and reset, stable source, cursor and CAS result, no draft assignment or last write, clipboard, F3, held G and 1903-character input. Native OS fonts are not rasterized in this VM. Page counts are not independent exam questions.",
-        "page_csv_sha256": "e6bf018c69be31d7909e0fdeba7b226c6e86bec97bda7ae077acc7a3f1e98e3a",
-        "draft_csv_sha256": "3385fc4d3641b0e2c6efa0bee12602ab98caabf4b8438a9c2613f0b10b972d4e",
-        "guide_commands_sha256": "15023803791cf10d2fa309e18707358b667d420696faee238d5042dec493b136",
-        "screen_log_sha256": "3b480f279368351376c9e4ff4d405302563efe1434832e98f1bfef02d909cffc",
-        "list_parity": {
-          "cases": 280,
-          "comparisons": 661,
-          "same_pixels": 661,
-          "additional_control_frames": 22,
-          "csv_sha256": "fbaafb2b01d4b7e33e8d1ad5857d7748ac74903004d43667e5d3be3542d73800",
-          "scope": "Default EXE result, G on the returned text and saved value. RGB565 formula area only. Joined lists sampled once, long lists sampled with successive Down presses."
-        }
+      "views": {
+        "total": 90,
+        "input": 34,
+        "result": 56,
+        "matched": "RGB565, soft keys"
       },
-      "retained_measurements": {
-        "commit": "29b02214ae99e6274fe01ec3374079af4f0e3a36",
-        "scope": "Cross-subject scoring and website checks, independent algebra, distribution quantiles and native help/lexer counts from the earlier commit. Current build ran the SH4 suite including memory, menu and recovery checks, OxfordAQA and Cambridge integral probes, display, page audit, guide inputs and flat list rendering. Font regeneration and the font source are unchanged from 997a224."
+      "limbs": {
+        "vm_cases": 56,
+        "groups": {
+          "cancellation": {
+            "cases": 10,
+            "before": {
+              "ticks": 2059,
+              "allocations": 8,
+              "peak": 568
+            },
+            "after": {
+              "ticks": 1875,
+              "allocations": 8,
+              "peak": 568
+            },
+            "slower": 5,
+            "higher_peak": 0
+          },
+          "carry": {
+            "cases": 17,
+            "before": {
+              "ticks": 7715,
+              "allocations": 6,
+              "peak": 792
+            },
+            "after": {
+              "ticks": 5689,
+              "allocations": 6,
+              "peak": 792
+            },
+            "slower": 5,
+            "higher_peak": 0
+          },
+          "mixed": {
+            "cases": 16,
+            "before": {
+              "ticks": 2523,
+              "allocations": 5,
+              "peak": 764
+            },
+            "after": {
+              "ticks": 2027,
+              "allocations": 5,
+              "peak": 764
+            },
+            "slower": 4,
+            "higher_peak": 0
+          },
+          "small": {
+            "cases": 4,
+            "before": {
+              "ticks": 36,
+              "allocations": 0,
+              "peak": 0
+            },
+            "after": {
+              "ticks": 36,
+              "allocations": 0,
+              "peak": 0
+            },
+            "slower": 0,
+            "higher_peak": 0
+          },
+          "sqrt": {
+            "cases": 9,
+            "before": {
+              "ticks": 3253,
+              "allocations": 4,
+              "peak": 256
+            },
+            "after": {
+              "ticks": 3077,
+              "allocations": 4,
+              "peak": 256
+            },
+            "slower": 4,
+            "higher_peak": 0
+          },
+          "all": {
+            "cases": 56,
+            "before": {
+              "ticks": 15586,
+              "allocations": 23,
+              "peak": 792
+            },
+            "after": {
+              "ticks": 12704,
+              "allocations": 23,
+              "peak": 792
+            },
+            "slower": 18,
+            "higher_peak": 0
+          }
+        },
+        "host_bits": [
+          32,
+          64
+        ],
+        "host_native_per_width": 127008,
+        "host_overlap_per_width": 135168,
+        "weight_comparisons": 1179102,
+        "weight_exceptions": 400053
+      },
+      "recorded_accesses": {
+        "kernel_cases": 300,
+        "replay_cases": 782,
+        "profiled_answers_unchanged": true
+      },
+      "independent_layout_cases": 200,
+      "other_workloads": {
+        "commands": 1994,
+        "independent": 1966,
+        "fallback": 28
       }
     }
   },

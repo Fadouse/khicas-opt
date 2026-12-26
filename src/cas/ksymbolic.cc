@@ -910,15 +910,18 @@ int archive_function_tab_length = sizeof(archive_function_tab_alias) / sizeof(si
       }
       // A previously returned list may contain intentionally held calls.
       // Let simplify inspect its elements before any further evaluation.
-      bool data = feuille.type == _VECT && feuille.subtype == _LIST__VECT && sommet == at_simplify;
-      ans = (*sommet.ptr())(!data && feuille.in_eval(level, ans, contextptr) ? ans : feuille,
+      bool ready = feuille.type == _VECT && feuille.subtype == _LIST__VECT && sommet == at_simplify;
+      if (feuille.type == _VECT && feuille.subtype == _SEQ__VECT &&
+          (sommet == at_division || sommet == at_binary_minus) && cas_integer_pair(*feuille._VECTptr)) {
+        // Preserve the poll that in_eval performs on entry. A pending
+        // cancellation still runs its normal error and cleanup path.
+#ifdef TIMEOUT
+        control_c();
+#endif
+        ready = !ctrl_c && !interrupted;
+      }
+      ans = (*sommet.ptr())(!ready && feuille.in_eval(level, ans, contextptr) ? ans : feuille,
                              contextptr);
-      /*
-	if (feuille.in_eval(level,ans,contextptr))
-	ans=(*sommet.ptr())(ans,contextptr);
-	else
-	ans=(*sommet.ptr())(feuille,contextptr);
-      */
       last = save_last;
       lastarg = save_lastarg;
       return ans;
@@ -1114,7 +1117,7 @@ int archive_function_tab_length = sizeof(archive_function_tab_alias) / sizeof(si
       unsigned res = 0;
       const_iterateur it = g._VECTptr->begin(), itend = g._VECTptr->end();
       for (; it != itend; ++it) {
-        res += taille(*it, max);
+        res += cas_unit_weight(it->type) ? 1 : taille(*it, max);
         if (max && res > max)
           return res;
       }

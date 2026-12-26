@@ -106,6 +106,37 @@ static int name_matches(unsigned a, const char * file) {
   return !*name && !*file;
 }
 
+// PrintMini does not advance x in this test double. Observe the entire
+// token and require every native call to end at a character boundary.
+static const unsigned char * expected_text;
+static int mismatched;
+void vm_expect_text(const unsigned char * text) {
+  expected_text = text;
+  mismatched = 0;
+}
+
+int vm_text_matched(void) {
+  int ok = !mismatched && expected_text && !*expected_text;
+  expected_text = NULL;
+  return ok;
+}
+
+static void check_text(const unsigned char * s) {
+  unsigned count = 0;
+  int trail = 0;
+  while (*s && !mismatched) {
+    if (++count >= 128 || *s != *expected_text) {
+      mismatched = 1;
+      return;
+    }
+    trail = !trail && (*s == 0x7f || *s == 0xf7 || *s == 0xf9 || *s == 0xe5 || *s == 0xe6 || *s == 0xe7);
+    ++s;
+    ++expected_text;
+  }
+  if (trail)
+    mismatched = 1;
+}
+
 int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, unsigned p6,
                unsigned p7, unsigned fg, unsigned bg, unsigned writeflag, unsigned p11) {
   switch (vm_call) {
@@ -119,6 +150,8 @@ int vm_syscall(unsigned a, unsigned b, unsigned c, unsigned d, unsigned limit, u
   case 0x1d77:
     return 0;    // DefineStatusMessage
   case 0x023c: { // PrintMini, selected popup entry in reverse video
+    if (expected_text)
+      check_text((const unsigned char *)c);
     int x = *(int *)a, y = *(int *)b;
     // The menu cache can span several waits while a key is held. Track
     // the most recent row, including transitions from the console.

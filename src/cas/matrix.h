@@ -1,19 +1,32 @@
-// Included inside namespace giac. Scan each input once. The bound below
-// guarantees that all partial sums (not just the final sum) fit in int.
+static inline __attribute__((always_inline)) bool
+int_matrix_entry(const gen & item, unsigned & largest) {
+  if (item.type != _INT_ || item.subtype)
+    return false;
+  unsigned magnitude = cas_magnitude(item.val);
+  if (magnitude > largest)
+    largest = magnitude;
+  return true;
+}
+
+// Scan once per input. The resulting bound limits every prefix of a dot
+// product, including prefixes whose large terms cancel in the final sum.
 static bool int_matrix_bound(const matrice & a, unsigned width, unsigned & maximum) {
-  maximum = 0;
-  for (const_iterateur row = a.begin(); row != a.end(); ++row) {
+  unsigned largest = 0;
+  for (const_iterateur row = a.begin(), end = a.end(); row != end; ++row) {
     if (row->type != _VECT || row->_VECTptr->size() != width)
       return false;
     const vecteur & v = *row->_VECTptr;
-    for (const_iterateur it = v.begin(); it != v.end(); ++it) {
-      if (it->type != _INT_ || it->subtype)
+    const_iterateur it = v.begin(), stop = v.end();
+    // Peel the short prefix once. Each full block spans four adjacent cells.
+    for (unsigned j = width & 3u; j; --j, ++it)
+      if (!int_matrix_entry(*it, largest))
         return false;
-      unsigned magnitude = cas_magnitude(it->val);
-      if (magnitude > maximum)
-        maximum = magnitude;
-    }
+    for (; it != stop; it += 4)
+      if (!int_matrix_entry(it[0], largest) || !int_matrix_entry(it[1], largest) ||
+          !int_matrix_entry(it[2], largest) || !int_matrix_entry(it[3], largest))
+        return false;
   }
+  maximum = largest;
   return true;
 }
 
@@ -26,35 +39,93 @@ static inline const gen * cas_row_data(const gen * rows, unsigned k) {
   return &rows[k]._VECTptr->front();
 }
 #include "cas_row_terms.inc"
+typedef const cas_matrix_cell * cas_pair_cursor;
+#include "cas_row_pair.inc"
+
+static bool wide_int_row(gen * dst, const gen * coeff, const gen * rows, unsigned n,
+                         unsigned cols) {
+  int64_t other = 0;
+  for (unsigned j = 0; j < cols; ++j) {
+#ifdef TIMEOUT
+    control_c();
+#endif
+    if (ctrl_c || interrupted)
+      return false;
+    int64_t sum = cas_wide_select(coeff, rows, n, j, cols, &other);
+    if (sum == INT64_MIN)
+      return false;
+    if (sum >= -INT_MAX && sum <= INT_MAX) {
+      dst[j].val = (int)sum;
+      continue;
+    }
+#if defined(KHICAS_OWNER_SLOTS) && defined(BF2GMP)
+    // INT_MIN must be promoted too. Publish only after the owner and
+    // both limbs are available. A failed conversion retains no owner.
+    if (!cas_require_room(sizeof(ref_mpz_t) + sizeof(int64_t)))
+      return false;
+#endif
+    dst[j] = gen((longlong)sum);
+  }
+  return !ctrl_c && !interrupted;
+}
+
+static bool matrix_product_error(matrice & result) {
+  // Release all completed and partial rows before allocating the diagnostic.
+  result.clear();
+  result.push_back(gensizeerr(context0));
+  return true;
+}
 
 static bool small_int_product(const matrice & a, const matrice & b, matrice & result) {
   if (a.empty() || b.empty() || b.front().type != _VECT || &result == &a || &result == &b)
     return false;
   unsigned n = b.size(), cols = b.front()._VECTptr->size(), left, right;
-  if (!cols || !int_matrix_bound(a, n, left) || !int_matrix_bound(b, cols, right) ||
-      !cas_dot_fits(n, left, right))
+  if (!cols || !int_matrix_bound(a, n, left) || !int_matrix_bound(b, cols, right))
+    return false;
+  // Keep the cheaper paired rows for small coefficients. If even a
+  // signed 64-bit prefix is not guaranteed, retain Giac's general path.
+  bool wide = !cas_dot_fits(n, left, right);
+  if (wide && (!cas_wide_fits(n, (uint64_t)left * right) || a.size() > CAS_SCAN_NODES ||
+               cols > CAS_SCAN_NODES))
     return false;
 
-  // Traverse B in row order, keeping just one result row live. No transpose,
-  // flattened copies, modular buffers or temporary gen objects in the inner loop.
+  // Both shapes and all tags have been checked. A zero bound leaves the
+  // zero-filled rows final, with no coefficients or right rows to read.
+  if (!left || !right)
+    n = 0;
+
+  // Use checked storage for both levels on the wide path. No transpose,
+  // flattened copies or modular buffers are needed.
   result.clear();
-  result.reserve(a.size());
+  if (wide) {
+    ref_vecteur * outer = try_simplify_vector(a.size());
+    if (!outer)
+      return matrix_product_error(result);
+    result.swap(outer->v);
+    delete_ref_vecteur(outer);
+  } else
+    result.reserve(a.size());
   for (const_iterateur row = a.begin(); row != a.end(); ++row) {
-    if (ctrl_c || interrupted) {
-      result = vecteur(1, gensizeerr(context0));
-      return true;
-    }
+    if (ctrl_c || interrupted)
+      return matrix_product_error(result);
     // Reuse the checked zero-filled allocation for bounded rows. Longer
     // vectors retain their normal uSTL allocation and size semantics.
     ref_vecteur * storage =
         cols <= CAS_SCAN_NODES ? try_simplify_vector(cols) : new_ref_vecteur(cols);
     if (!storage || storage->v.size() != cols) {
       delete_ref_vecteur(storage);
-      result = vecteur(1, gensizeerr(context0));
-      return true;
+      return matrix_product_error(result);
     }
-    result.push_back(storage);
-    cas_matrix_row(&storage->v.front(), &row->_VECTptr->front(), &b.front(), n, cols);
+    gen * dst = &storage->v.front();
+    const gen * coeff = &row->_VECTptr->front();
+    if (wide) {
+      result[row - a.begin()] = storage;
+      if (!wide_int_row(dst, coeff, &b.front(), n, cols))
+        return matrix_product_error(result);
+    } else {
+      result.push_back(storage);
+      cas_matrix_row(dst, coeff, &b.front(), n, cols);
+    }
   }
   return true;
 }

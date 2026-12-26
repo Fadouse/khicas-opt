@@ -129,6 +129,23 @@ namespace {
     if (try_simplify_vector(0) || try_simplify_vector(CAS_SCAN_NODES + 1) ||
         try_simplify_vector(~0u))
       return false;
+    // Repeated input rows must produce independent writable storage.
+    gen source(vecteur(31, gen(-0.125)), _LIST__VECT);
+    source._VECTptr->front() = change_subtype(gen(1), _INT_BOOLEAN);
+    gen duplicate(vecteur(2, source), _MATRIX__VECT);
+    gen copied = _simplifier(duplicate, contextptr);
+    if (!same_container(copied, duplicate))
+      return false;
+    gen & first = copied._VECTptr->front(), & last = copied._VECTptr->back();
+    if (!same_container(first, source) || !same_container(last, source) ||
+        first._VECTptr == last._VECTptr || first._VECTptr == source._VECTptr ||
+        last._VECTptr == source._VECTptr ||
+        memcmp(first._VECTptr->begin(), source._VECTptr->begin(), 31 * sizeof(gen)) ||
+        memcmp(last._VECTptr->begin(), source._VECTptr->begin(), 31 * sizeof(gen)))
+      return false;
+    first._VECTptr->back() = 42;
+    if (source._VECTptr->back()._DOUBLE_val != -0.125 || last._VECTptr->back()._DOUBLE_val != -0.125)
+      return false;
     gen marker = symbolic(at_quote, plus_one);
     int before = marker.ref_count();
     {

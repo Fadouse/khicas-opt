@@ -101,6 +101,21 @@ extern "C" uint32_t mainThreadStack[];
 #include <fxcg/serial.h>
 #endif
 
+#ifdef KHICAS_OWNER_SLOTS
+namespace ustl {
+  // This vector holds a plain memblock with zero trailing bytes. A linked
+  // span has capacity zero and still goes through the normal detach path.
+  template <> giac::gen * vector<giac::gen>::append_hole(size_type n) {
+    size_type old = m_Data.size(), bytes = old + n * sizeof(giac::gen);
+    if (bytes > m_Data.capacity())
+      m_Data.reserve(bytes);
+    m_Data.memlink::resize(bytes);
+    char * data = m_Data.data();
+    return reinterpret_cast<giac::gen *>(old ? data + old : data);
+  }
+}
+#endif
+
 #ifndef NO_NAMESPACE_GIAC
 namespace giac {
 #endif // ndef NO_NAMESPACE_GIAC
@@ -125,19 +140,22 @@ namespace giac {
                     alignof(ref_eqwdata) <= 4 && alignof(gen) <= 4 && alignof(limb_t) <= 4,
                 "CG50 slot alignment");
 
-  template <class Pool> static size_t available_bytes(const Pool & pool) {
-    size_t available = sizeof(pool.cells);
-    for (unsigned word : pool.used)
+  template <class Map, class Cells>
+  static size_t available_bytes(const Map & map, const Cells & cells) {
+    size_t available = sizeof(cells);
+    for (unsigned word : map.used)
       for (; word; word &= word - 1)
-        available -= CAS_STRIDE(pool);
+        available -= sizeof(cells[0]);
     return available;
   }
 #endif
 
   size_t freeslotmem() {
 #ifdef KHICAS_OWNER_SLOTS
-    return available_bytes(pool16) + available_bytes(pool20) + available_bytes(pool32) +
-           available_bytes(pool48) + available_bytes(pool160);
+#define CAS_FREE(words, bytes) +available_bytes(cas_maps.pool##bytes, cas_cells.pool##bytes)
+    return 0 CAS_CLASSES(CAS_FREE);
+#undef CAS_FREE
+#undef CAS_CLASSES
 #else
     return 0;
 #endif
@@ -501,7 +519,8 @@ void setstabilityerr(GIAC_CONTEXT) {
   static_assert(_INT_ == 0 && _DOUBLE_ == 1 && _IDNT == 6 && _VECT == 7 && _SYMB == 8 &&
                     _SPOL1 == 9 && _FRAC == 10 && _FUNC == 13 && _MOD == 15 && _FLOAT_ == 21,
                 "CG50 tag ABI");
-  static void destroy_owner(unsigned tag, void * p);
+  // Keep the type-specific destruction dispatch out of the contiguous vector loop.
+  static __attribute__((noinline)) void destroy_owner(unsigned tag, void * p);
   static inline __attribute__((always_inline)) void copy_gen(gen & dst, const gen & src) {
     typedef ulonglong gen_bits __attribute__((may_alias));
     static_assert(alignof(gen) >= alignof(gen_bits), "gen word alignment");
@@ -513,7 +532,7 @@ void setstabilityerr(GIAC_CONTEXT) {
   gen::~gen() {
 #if defined(FXCG) && !defined(DOUBLEVAL) && !defined(SMARTPTR64)
     if (cas_counted(type) && __ZINTptr && cas_drop(&__ZINTptr->ref_count))
-      delete_gen();
+      destroy_owner(type, __ZINTptr);
 #else
   if (type > _DOUBLE_ && type != _FLOAT_
 #if !defined SMARTPTR64 // || defined STATIC_BUILTIN_LEXER_FUNCTIONS
@@ -552,75 +571,9 @@ void setstabilityerr(GIAC_CONTEXT) {
 #endif
   }
 
-  gen::gen(long i) {
-#ifdef COMPILE_FOR_STABILITY
-    control_c();
-#endif
-#ifdef SMARTPTR64
-    *((ulonglong *)this) = 0;
-#endif
-    val = (int)i;
-    //    longlong temp=val;
-    if (val == i && val != INT_MIN) {
-#ifndef SMARTPTR64
-      type = _INT_;
-      subtype = 0;
-#endif
-    } else {
-#ifdef SMARTPTR64
-      *((ulonglong *)this) = ulonglong(new ref_mpz_t(64)) << 16;
-#else
-    __ZINTptr = new ref_mpz_t(64);
-#endif
-      type = _ZINT;
-      subtype = 0;
-      // convert longlong to mpz_t
-      bool signe = (i < 0);
-      ulonglong magnitude = signe ? 0 - ulonglong(i) : ulonglong(i);
-      unsigned int i1 = magnitude >> 32;
-      unsigned int i2 = (unsigned int)magnitude;
-      mpz_set_ui(*_ZINTptr, i1);
-      mpz_mul_2exp(*_ZINTptr, *_ZINTptr, 32);
-      mpz_add_ui(*_ZINTptr, *_ZINTptr, i2);
-      if (signe)
-        mpz_neg(*_ZINTptr, *_ZINTptr);
-    }
-  }
+  gen::gen(long i) : gen((longlong)i) {}
 
-  gen::gen(longlong i) {
-#ifdef COMPILE_FOR_STABILITY
-    control_c();
-#endif
-#ifdef SMARTPTR64
-    *((ulonglong *)this) = 0;
-#endif
-    val = (int)i;
-    //    longlong temp=val;
-    if (val == i && val != INT_MIN) {
-#ifndef SMARTPTR64
-      type = _INT_;
-      subtype = 0;
-#endif
-    } else {
-#ifdef SMARTPTR64
-      *((ulonglong *)this) = ulonglong(new ref_mpz_t(64)) << 16;
-#else
-    __ZINTptr = new ref_mpz_t(64);
-#endif
-      type = _ZINT;
-      subtype = 0;
-      // convert longlong to mpz_t
-      bool signe = (i < 0);
-      ulonglong magnitude = signe ? 0 - ulonglong(i) : ulonglong(i);
-      unsigned int i1 = magnitude >> 32;
-      unsigned int i2 = (unsigned int)magnitude;
-      mpz_set_ui(*_ZINTptr, i1);
-      mpz_mul_2exp(*_ZINTptr, *_ZINTptr, 32);
-      mpz_add_ui(*_ZINTptr, *_ZINTptr, i2);
-      if (signe)
-        mpz_neg(*_ZINTptr, *_ZINTptr);
-    }
-  }
+  gen::gen(longlong i) : gen(i, 64) {}
 
   gen::gen(longlong i, int nbits) {
 #ifdef COMPILE_FOR_STABILITY
@@ -629,8 +582,24 @@ void setstabilityerr(GIAC_CONTEXT) {
 #ifdef SMARTPTR64
     *((ulonglong *)this) = 0;
 #endif
+#if defined(KHICAS_OWNER_SLOTS) && defined(BF2GMP) && !defined(SMARTPTR64)
+    type = _INT_;
+    subtype = 0;
+    if (i >= -INT_MAX && i <= INT_MAX) {
+      val = (int)i;
+      return;
+    }
+    // libbf accepts the whole signed input, including INT64_MIN. One
+    // allocation replaces separate high-word, shift and low-word operations.
+    ref_mpz_t * p = new ref_mpz_t;
+    if (!p || bf_set_si(&p->z, i) || !ref_mpz_t2gen(p, *this)) {
+      delete p;
+      cas_limit_hit = true;
+      ctrl_c = interrupted = true;
+      *this = undef;
+    }
+#else
     val = (int)i;
-    //    longlong temp=val;
     if (val == i && val != INT_MIN) {
 #ifndef SMARTPTR64
       type = _INT_;
@@ -655,6 +624,7 @@ void setstabilityerr(GIAC_CONTEXT) {
       if (signe)
         mpz_neg(*_ZINTptr, *_ZINTptr);
     }
+#endif
   }
 
 #ifdef INT128
@@ -771,7 +741,7 @@ void setstabilityerr(GIAC_CONTEXT) {
   }
 #if defined(FXCG) && defined(KMALLOC)
   ref_vecteur * new_ref_vecteur(unsigned size) {
-    return new ref_vecteur(size);
+    return size ? new ref_vecteur(size) : new ref_vecteur();
   }
 #endif
 
@@ -795,6 +765,25 @@ void setstabilityerr(GIAC_CONTEXT) {
 #undef cas_adopt_cells
 #undef cas_construct_cell
 #undef cas_storage_address
+
+#include "cas_plain.inc"
+  bool simplify_plain_row(const gen & row, gen & result) {
+    const vecteur & v = *row._VECTptr;
+    unsigned n = v.size();
+    if (!cas_plain_row(v.begin(), n))
+      return false;
+    ref_vecteur * storage = try_simplify_vector(n);
+    if (!storage) {
+      result = gensizeerr(context0);
+      return true;
+    }
+    // New cells are zero gens. These tags own no pointers and all eight
+    // bytes (including the packed double's low bits) are significant.
+    for (unsigned i = 0; i < n; ++i)
+      copy_gen(storage->v[i], v[i]);
+    result = gen(storage, row.subtype);
+    return true;
+  }
 
   // uSTL can also represent a borrowed span. Copy that case. For an
   // owning temporary transfer the allocation and its live gen references
@@ -4132,11 +4121,28 @@ ref_vecteur * take_vector(vecteur & v) {
     cas_ratio r = cas_reduce(value);
     if (r.den == 1)
       return r.num;
+#if defined(KHICAS_OWNER_SLOTS) && !defined(SMARTPTR64)
+    // The reducer guarantees a nonzero numerator and a positive denominator
+    // greater than one here. Construct both plain ints in the final owner.
+    ref_fraction * p = new ref_fraction(r);
+    if (!p)
+      return gensizeerr(context0);
+    gen out;
+    out.__FRACptr = p;
+    out.type = _FRAC;
+    return out;
+#else
     return fraction(r.num, r.den);
+#endif
   }
 
 #include "cas_fraction_dispatch.inc"
 
+  // Keep the three wide type switches compact. The scalar arithmetic
+  // helpers outside these dispatchers retain the normal speed settings.
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((optimize("Os")))
+#endif
   gen operator_plus(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     static bool warnextend = true;
     // if (!( (++control_c_counter) & control_c_counter_mask))
@@ -4924,6 +4930,9 @@ ref_vecteur * take_vector(vecteur & v) {
     return a = operator_minus(a, b, contextptr);
   }
 
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((optimize("Os")))
+#endif
   gen operator_minus(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     // if (!( (++control_c_counter) & control_c_counter_mask))
 #ifdef TIMEOUT
@@ -5037,6 +5046,13 @@ ref_vecteur * take_vector(vecteur & v) {
 #endif
     case _REAL__REAL:
       return (*a._REALptr) - (*b._REALptr);
+    case _INT___FRAC:
+    case _FRAC__INT_: {
+      cas_ratio result;
+      if (ordered_ratio(a, b, CAS_SUB, result))
+        return reduced_ratio(result);
+    }
+    // Fall through for tagged, noncanonical or oversized operands.
     default:
       if (is_undef(a))
         return a;
@@ -5673,6 +5689,9 @@ ref_vecteur * take_vector(vecteur & v) {
     return string2gen(result, false);
   }
 
+#if defined(__GNUC__) && !defined(__clang__)
+  __attribute__((optimize("Os")))
+#endif
   static gen operator_times(const gen & a, const gen & b, unsigned t, GIAC_CONTEXT) {
     static bool warnpy = true;
     // if (!( (++control_c_counter) & control_c_counter_mask))
@@ -6179,6 +6198,11 @@ ref_vecteur * take_vector(vecteur & v) {
     return res;
   }
 
+  // Called after the exponent-one shortcut and the program and domain guards.
+  static inline gen symbolic_integer_power(const gen & base, const gen & exponent) {
+    return exponent.val ? symb_pow(base, exponent) : gen(1);
+  }
+
   gen pow(const gen & base, const gen & exponent, GIAC_CONTEXT) {
     // if (!( (++control_c_counter) & control_c_counter_mask))
 #ifdef TIMEOUT
@@ -6192,6 +6216,9 @@ ref_vecteur * take_vector(vecteur & v) {
     if (exponent.type == _INT_) {
       if (exponent.val == 1)
         return base;
+      if (exponent.val > 1 && cas_natural_identifier(exponent, base) && !is_undef(base) &&
+          !is_inf(base))
+        return pow(base, exponent.val);
       if (exponent.val == 2 && base.type <= _CPLX) {
         if (base.type == _CPLX && base.subtype == 3) {
           double a = base._CPLXptr->_DOUBLE_val, b = (base._CPLXptr + 1)->_DOUBLE_val;
@@ -6302,6 +6329,8 @@ ref_vecteur * take_vector(vecteur & v) {
     }
     if (base.type == _SYMB) {
       unary_function_ptr & u = base._SYMBptr->sommet;
+      if (exponent.type == _INT_ && (u == at_plus || u == at_prod))
+        return symbolic_integer_power(base, exponent);
       if (u == at_unit) {
         vecteur & v = *base._SYMBptr->feuille._VECTptr;
         gen v1 = v[1];
@@ -6376,13 +6405,8 @@ ref_vecteur * take_vector(vecteur & v) {
             symbolic(base._SYMBptr->sommet, makesequence(pow(vb.front(), exponent, contextptr),
                                                          pow(vb.back(), exponent, contextptr))));
       }
-      if (exponent.type == _INT_) {
-        if (exponent.val == 0)
-          return 1;
-        if (exponent.val == 1)
-          return base;
-        return new_ref_symbolic(symbolic(at_pow, gen(makevecteur(base, exponent), _SEQ__VECT)));
-      }
+      if (exponent.type == _INT_)
+        return symbolic_integer_power(base, exponent);
     }
     if (abs_calc_mode(contextptr) == 38 && !complex_mode(contextptr) && is_exactly_zero(base) &&
         is_exactly_zero(
@@ -6597,7 +6621,7 @@ ref_vecteur * take_vector(vecteur & v) {
                                                     inv(subexponent_deno, contextptr)),
                                      _SEQ__VECT)));
           if (r != 1)
-            res = new_ref_symbolic(symbolic(at_pow, gen(makenewvecteur(res, r), _SEQ__VECT)));
+            res = symb_pow(res, r);
         }
         if (!q)
           return res;
@@ -6628,7 +6652,7 @@ ref_vecteur * take_vector(vecteur & v) {
           return pow_iterative(base, exponent, contextptr);
         return exp(exponent * log(base, contextptr), contextptr);
       }
-      return new_ref_symbolic(symbolic(at_pow, gen(makenewvecteur(base, exponent), _SEQ__VECT)));
+      return symb_pow(base, exponent);
     }
   }
 
@@ -6645,6 +6669,15 @@ ref_vecteur * take_vector(vecteur & v) {
       return a;
     if (is_undef(b))
       return b;
+    // Preserve the order of the product. Programs, exceptional values
+    // and negative coefficients require the remaining rules below.
+    if (cas_natural_identifier(a, b) && !is_inf(b)) {
+      if (a.val == 0)
+        return a;
+      if (a.val == 1)
+        return b;
+      return symb_prod2(a, b);
+    }
     if (is_inequality(a) && !is_equal(a)) {
       int bs = fastsign(b, contextptr);
       if (bs == -1)
@@ -6968,7 +7001,7 @@ ref_vecteur * take_vector(vecteur & v) {
           if (b._SYMBptr->sommet == at_prod)
             return new_ref_symbolic(symbolic(a, b._SYMBptr->sommet, b._SYMBptr->feuille));
           else
-            return new_ref_symbolic(symbolic(at_prod, gen(makenewvecteur(a, b), _SEQ__VECT)));
+            return symb_prod2(a, b);
         }
       }
     }
@@ -6976,7 +7009,7 @@ ref_vecteur * take_vector(vecteur & v) {
       if (b._SYMBptr->sommet == at_prod)
         return new_ref_symbolic(symbolic(a, b._SYMBptr->sommet, b._SYMBptr->feuille));
       else
-        return new_ref_symbolic(symbolic(at_prod, gen(makenewvecteur(a, b), _SEQ__VECT)));
+        return symb_prod2(a, b);
     }
     if (a.type == _SYMB) {
       if (a._SYMBptr->sommet == at_prod)
@@ -6987,12 +7020,12 @@ ref_vecteur * take_vector(vecteur & v) {
                                   _SEQ__VECT)));
     }
     if ((a.type == _IDNT) || (b.type == _IDNT))
-      return new_ref_symbolic(symbolic(at_prod, gen(makenewvecteur(a, b), _SEQ__VECT)));
+      return symb_prod2(a, b);
     if (a.type == _MOD)
       return a * makemod(b, *(a._MODptr + 1));
     if (b.type == _MOD)
       return b * makemod(a, *(b._MODptr + 1));
-    return new_ref_symbolic(symbolic(at_prod, gen(makenewvecteur(a, b), _SEQ__VECT)));
+    return symb_prod2(a, b);
     // settypeerr(gettext("sym_mult"));
   }
 
@@ -7629,7 +7662,12 @@ ref_vecteur * take_vector(vecteur & v) {
     case _ZINT__POLY:
     case _CPLX__POLY:
       return divpoly(a, *b._POLYptr);
-    case _INT___FRAC:
+    case _INT___FRAC: {
+      cas_ratio result;
+      if (ordered_ratio(a, b, CAS_DIV, result))
+        return reduced_ratio(result);
+    }
+    // Fall through for tagged, noncanonical or oversized operands.
     case _ZINT__FRAC:
       if (is_positive(-b._FRACptr->num, contextptr)) {
         // if (is_one(a)) return fraction(-b._FRACptr->den,-b._FRACptr->num);
@@ -7658,6 +7696,12 @@ ref_vecteur * take_vector(vecteur & v) {
         interrupted = true;
         ctrl_c = false;
         return gensizeerr(gettext("Stopped by user interruption."));
+      }
+      // Division by one keeps the existing owner via chkmod.
+      if (a.type == _FRAC && b.type == _INT_ && b.val != 1) {
+        cas_ratio result;
+        if (ordered_ratio(a, b, CAS_DIV, result))
+          return reduced_ratio(result);
       }
       if (is_undef(a))
         return a;
@@ -9993,15 +10037,9 @@ ref_vecteur * take_vector(vecteur & v) {
   }
 
   int gcd(int a, int b) {
-    if (a != b) {
-      int r;
-      while (b) {
-        r = a % b;
-        a = b;
-        b = r;
-      }
-    }
-    return absint(a);
+    unsigned g = cas_common(cas_magnitude(a), cas_magnitude(b));
+    // Preserve absint's saturation for gcd(INT_MIN, 0) and its aliases.
+    return g > INT_MAX ? INT_MAX : int(g);
   }
 
 #ifdef EMCC
@@ -10079,8 +10117,8 @@ bool my_mpz_invert(mpz_t & ainv, const mpz_t & a, const mpz_t & m) {
 
   int simplify(int & a, int & b) {
     int d = gcd(a, b);
-    if (!d)
-      return 0;
+    if (d <= 1)
+      return d;
     a = a / d;
     b = b / d;
     return d;
@@ -14654,3 +14692,14 @@ istream & operator>>(istream & is, gen & a) {
 #ifndef NO_NAMESPACE_GIAC
 } // namespace giac
 #endif // ndef NO_NAMESPACE_GIAC
+
+#ifdef KHICAS_OWNER_SLOTS
+namespace ustl {
+  // Keep the tag lookup in the loop and call the actual destructor in
+  // forward order. uSTL resize also passes a reversed range on growth.
+  template <> __attribute__((flatten)) void dtors(giac::gen * first, giac::gen * last) noexcept {
+    for (; uintptr_t(first) < uintptr_t(last); ++first)
+      first->~gen();
+  }
+}
+#endif

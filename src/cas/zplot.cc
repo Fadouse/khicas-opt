@@ -15179,6 +15179,9 @@ gen plotcontour(const gen & f0, bool contour, GIAC_CONTEXT) {
 #if 1 //TURTLE
 #ifdef TURTLETAB
   const int MAX_LOGO = 2048; //128; // 1024
+#ifdef FXCG
+  static_assert(sizeof(logo_turtle) == 40, "CG50 turtle record layout");
+#endif
   logo_turtle tablogo[MAX_LOGO];
   int turtle_stack_size = 0;
   int turtle_stack_push_back(const logo_turtle & l) {

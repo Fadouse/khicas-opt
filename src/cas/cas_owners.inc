@@ -2,10 +2,10 @@
 // owners can use this pool. Resizable buffers use the other size classes.
 void * cas_owner_alloc(size_t n) {
   if (n > CAS_STRIDE(pool16) && n <= CAS_STRIDE(pool20)) {
-    void * p = CAS_TAKE(pool20);
-    return p ? p : malloc(n);
+    void * p;
+    return CAS_TAKE(pool20, p) ? p : malloc(n);
   }
-  return cas_buffer_resize(0, n);
+  return n ? cas_fresh_buffer(n) : 0;
 }
 
 void cas_owner_free(void * p) {

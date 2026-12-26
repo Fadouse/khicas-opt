@@ -81,6 +81,10 @@ def stage_school(directory, ref="current", *, integration=False):
     if '#include "simplify_bounds.h"' in subst:
         names += ["cas_bounds.h", "simplify_bounds.h", "simplify_scan.inc",
                   "simplify_columns.inc", "simplify_control.inc", "simplify_list.inc"]
+        if '#include "cas_tree.inc"' in source(ref, "simplify_scan.inc"):
+            names.append("cas_tree.inc")
+    if '#include "simplify_ops.inc"' in source(ref, "simplify.h"):
+        names.append("simplify_ops.inc")
     if integration:
         text = source(ref, "zschool.cc")
         if '#include "cas_bounds.h"' in text:
@@ -89,6 +93,9 @@ def stage_school(directory, ref="current", *, integration=False):
         names.extend(re.findall(r'^#include "(school_\w+\.inc)"', text, re.M))
     for name in dict.fromkeys(names):
         text = source(ref, name)
+        # The host uses its own gen.h and needs the calculator's leaf predicate.
+        if name == "simplify_ops.inc" and "cas_unit_weight(" in text:
+            text = function(source(ref, "cas_visit.inc"), "static inline bool cas_unit_weight(") + text
         # The host ABI copies a vecteur into gen. Only the calculator
         # constructor supports taking ownership of the uSTL buffer.
         if name == "zschool.cc" or name.startswith("school_"):

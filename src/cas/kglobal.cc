@@ -60,7 +60,7 @@ using namespace std;
 #include "usual.h"
 #include "tex.h"
 #include "path.h"
-#include "input_lexer.h"
+#include "cas_lexer_index.h"
 #include "giacintl.h"
 #ifdef HAVE_LOCALE_H
 #include <locale.h>
@@ -2692,12 +2692,31 @@ static void newlinestobr(string & s, const string & add) {
     return false;
   }
 
-  const charptr_gen_unary builtin_lexer_functions[] = {
+  constexpr charptr_gen_unary builtin_lexer_functions[] = {
 #include "static_lexer.h"
   };
 
   const unsigned builtin_lexer_functions_number =
       sizeof(builtin_lexer_functions) / sizeof(charptr_gen_unary);
+
+  static_assert(lexer_names_valid(builtin_lexer_functions, builtin_lexer_functions_number),
+                "invalid built-in name for prefix lookup");
+  static constexpr lexer_index<unsigned short> builtin_index(builtin_lexer_functions);
+
+  template <class T>
+  static int lexer_find(const T * table, cas_range range, const char * suffix) {
+    while (range.lo < range.hi) {
+      unsigned mid = cas_middle(range);
+      const char * key = lexer_name(table[mid]) + 1;
+      int cmp = (unsigned char)suffix[0] - (unsigned char)key[0];
+      if (!cmp)
+        cmp = strcmp(suffix + 1, key + 1);
+      if (!cmp)
+        return mid;
+      cas_narrow(&range, mid, cmp);
+    }
+    return -1;
+  }
 
   int find_or_make_symbol(const string & s, gen & res, void * scanner, bool check38, GIAC_CONTEXT) {
     // Bind references at link time. Only touch the matching entry during lookup.
@@ -2709,48 +2728,43 @@ static void newlinestobr(string & s, const string & add) {
     };
     static_assert(sizeof(functions) / sizeof(*functions) == builtin_lexer_functions_number,
                   "lexer metadata and target counts differ");
-    cas_range range = {0, builtin_lexer_functions_number};
-    while (range.lo < range.hi) {
-      unsigned mid = cas_middle(range);
-      const charptr_gen_unary & entry = builtin_lexer_functions[mid];
-      int cmp = strcmp(s.c_str(), entry.s);
-      if (cmp)
-        cas_narrow(&range, mid, cmp);
-      else {
-        res = gen(functions[mid].pointer);
+
+    // No one-byte identifier occurs in either table. The bucket fixes
+    // the first byte, so each comparison starts at the second.
+    const char * name = s.c_str();
+    unsigned first = (unsigned char)name[0] - 'A';
+    if (first <= 'z' - 'A' && name[1]) {
+      unsigned bucket = lexer_bucket(name);
+      int i = lexer_find(builtin_lexer_functions, builtin_index.range(bucket), name + 1);
+      if (i >= 0) {
+        const charptr_gen_unary & entry = builtin_lexer_functions[i];
+        res = gen(functions[i].pointer);
         if (entry._FUNC_ & 1)
           res._FUNC_ |= 1;
-        int token = entry.subtype;
-        index_status(contextptr) = (token == T_UNARY_OP - 256);
+        index_status(contextptr) = (entry.subtype == T_UNARY_OP - 256);
         return cas_token(entry.subtype);
       }
-    }
-    lexer_tab_int_type tst = {s.c_str(), 0, 0, 0, 0};
-#ifdef USTL
-    ustl::pair<const lexer_tab_int_type *, const lexer_tab_int_type *> pp =
-        ustl::equal_range(lexer_tab_int_values, lexer_tab_int_values_end, tst, tri1);
-#else
-  std::pair<const lexer_tab_int_type *, const lexer_tab_int_type *> pp =
-      equal_range(lexer_tab_int_values, lexer_tab_int_values_end, tst, tri1);
-#endif
-    if (pp.first != pp.second && pp.first != lexer_tab_int_values_end) {
-      index_status(contextptr) = pp.first->status;
-      res = int(pp.first->value);
-      res.subtype = pp.first->subtype;
-      return pp.first->return_value;
+      i = lexer_find(lexer_tab_int_values, keyword_index.range(bucket), name + 1);
+      if (i >= 0) {
+        const lexer_tab_int_type & entry = lexer_tab_int_values[i];
+        index_status(contextptr) = entry.status;
+        res = int(entry.value);
+        res.subtype = entry.subtype;
+        return entry.return_value;
+      }
     }
     lock_syms_mutex();
-    sym_string_tab::const_iterator i2 = syms().find(s), i2end = syms().end();
-    if (i2 == i2end) {
+    sym_string_tab & symbols = syms();
+    sym_string_tab::const_iterator found = symbols.find(s);
+    if (found == symbols.end()) {
       unlock_syms_mutex();
-      const char * S = s.c_str();
       res = identificateur(s);
       lock_syms_mutex();
       syms()[s] = res;
       unlock_syms_mutex();
       return T_SYMBOL;
-    } // end if ==syms.end()
-    res = i2->second;
+    }
+    res = found->second;
     unlock_syms_mutex();
     return T_SYMBOL;
   }

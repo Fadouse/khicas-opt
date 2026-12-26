@@ -1048,7 +1048,7 @@ static yyconst flex_int16_t yy_chk[1422] =
 #include <stdexcept>
 
 #include "gen.h"
-#include "input_lexer.h"
+#include "cas_lexer_index.h"
 #include "help.h"
 #include "identificateur.h"
 #include "usual.h"
@@ -1081,7 +1081,6 @@ static yyconst flex_int16_t yy_chk[1422] =
   int isatty (int ){ return 0; }
 #endif
 
-
   using namespace std;
   using namespace giac;
   void giac_yyset_column (int  column_no , yyscan_t yyscanner);
@@ -1108,7 +1107,6 @@ static yyconst flex_int16_t yy_chk[1422] =
       return * ans;
     }
 
-
     bool tri1(const lexer_tab_int_type & a,const lexer_tab_int_type & b){
       int res= strcmp(a.keyword,b.keyword);
       return res<0;
@@ -1118,12 +1116,14 @@ static yyconst flex_int16_t yy_chk[1422] =
       return strcmp(a,b)<0;
     }
 
-    const lexer_tab_int_type lexer_tab_int_values []={
+    constexpr lexer_tab_int_type lexer_tab_int_values[] = {
 #include "lexer_tab_int.h"
     };
-
     const lexer_tab_int_type * const lexer_tab_int_values_begin = lexer_tab_int_values;
     const unsigned lexer_tab_int_values_n=sizeof(lexer_tab_int_values)/sizeof(lexer_tab_int_type);
+    static_assert(lexer_names_valid(lexer_tab_int_values, lexer_tab_int_values_n),
+                  "invalid keyword for prefix lookup");
+    constexpr lexer_index<unsigned char> keyword_index(lexer_tab_int_values);
     const lexer_tab_int_type * const lexer_tab_int_values_end = lexer_tab_int_values+lexer_tab_int_values_n;
 #ifndef NO_NAMESPACE_GIAC
   } // namespace giac

@@ -3226,18 +3226,19 @@ void PrintRev(const unsigned char * s, int color = TEXT_COLOR_BLACK) {
 #endif
 }
 
+#include "console_token.inc"
+
 int print_color(int print_x, int print_y, const char * s, int color, bool invert, bool minimini,
                 GIAC_CONTEXT) {
   int python = python_compat(contextptr);
   const char * src = s;
-  char singleword[128];
+  char singleword[CONSOLE_TOKEN_BYTES];
   bool linecomment = false;
   int couleur = color;
-  while (*src && print_y < LCD_WIDTH_PX) {
+  while (*src && print_x < LCD_WIDTH_PX) {
     const char * oldsrc = src;
     if ((python && *src == '#') || (!python && *src == '/' && *(src + 1) == '/')) {
       linecomment = true;
-      couleur = 4;
     }
     if (linecomment)
       src = (char *)toksplit((unsigned char *)src, ' ', (unsigned char *)singleword,
@@ -3250,9 +3251,6 @@ int print_color(int print_x, int print_y, const char * s, int color, bool invert
         }
         if (*src == '"')
           ++src;
-        int i = src - oldsrc;
-        strncpy(singleword, oldsrc, i);
-        singleword[i] = 0;
       } else {
         size_t i = 0;
         for (; *src == ' '; ++src) { // skip initial whitespaces
@@ -3271,14 +3269,24 @@ int print_color(int print_x, int print_y, const char * s, int color, bool invert
               break;
           }
         }
-        strncpy(singleword, oldsrc, i);
-        singleword[i] = 0;
-        if (i == 0) {
-          puts(src);      // free(singleword);
-          return print_x; // FIXME KEY_CTRL_F2;
+      }
+      if (src == oldsrc)
+        return print_x;
+      unsigned n = console_piece(singleword, oldsrc, src - oldsrc);
+      if (oldsrc + n != src) {
+        // A prefix of a long identifier is not a command. Only the
+        // display is segmented, the original token stays intact.
+        int ink = *oldsrc == '"' ? COLOR_MAGENTA : COLOR_BLACK;
+        for (;;) {
+          print(print_x, print_y, singleword, ink, invert, false, minimini);
+          oldsrc += n;
+          if (oldsrc == src || print_x >= LCD_WIDTH_PX)
+            break;
+          n = console_piece(singleword, oldsrc, src - oldsrc);
         }
-      } // end normal case
-    } // end else linecomment case
+        continue;
+      }
+    }
     couleur = linecomment ? 5 : find_color(singleword);
     if (couleur == 1)
       couleur = COLOR_BLUE;

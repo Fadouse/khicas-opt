@@ -11,20 +11,27 @@ template <class Pool> static void empty_pool(const Pool & pool) {
   assert(!pool.first);
 }
 
-template <class Pool> static void exercise(Pool & pool) {
+template <class Map, class Cells, class Get, class Release>
+static void exercise(Map & pool, Cells & cells, Get get, Release release) {
   using namespace optimized;
-  const unsigned size = CAS_STRIDE(pool), capacity = 32 * CAS_GROUPS(pool);
-  assert(!(uintptr_t(pool.cells) & 31));
+  const unsigned size = sizeof(cells[0]), capacity = sizeof(cells) / size;
+  assert(capacity == 32 * sizeof(pool.used) / sizeof(unsigned));
+  assert(!(uintptr_t(cells) & 31));
   std::vector<void *> live(capacity, nullptr);
-  auto take = [&]() { return CAS_TAKE(pool); };
-  auto drop = [&](void * p) { assert(CAS_RELEASE(pool, p)); };
+  auto take = [&]() {
+    void * p = nullptr;
+    bool ok = get(p);
+    assert(ok == (p != nullptr));
+    return p;
+  };
+  auto drop = [&](void * p) { assert(release(p)); };
   for (unsigned i = 0; i < capacity; ++i) {
     live[i] = take();
-    assert(live[i] == pool.cells[i]);
+    assert(live[i] == cells[i]);
     std::memset(live[i], i & 255, size);
   }
   assert(!take());
-  assert(!CAS_RELEASE(pool, pool.cells[0] + 1));
+  assert(!release(cells[0] + 1));
   std::mt19937 rng(size);
   for (unsigned n = 0; n < 40000; ++n) {
     unsigned i = rng() % capacity;
@@ -32,14 +39,14 @@ template <class Pool> static void exercise(Pool & pool) {
       for (unsigned j = 0; j < size; ++j)
         assert(static_cast<unsigned char *>(live[i])[j] == (i & 255));
       drop(live[i]);
-      assert(!CAS_RELEASE(pool, live[i]));
+      assert(!release(live[i]));
       live[i] = nullptr;
     } else {
       unsigned first = 0;
       while (live[first])
         ++first;
       live[first] = take();
-      assert(live[first] == pool.cells[first]);
+      assert(live[first] == cells[first]);
       std::memset(live[first], first & 255, size);
     }
   }
@@ -60,21 +67,21 @@ static void exhaust_classes() {
   using namespace optimized;
   std::vector<void *> live;
   fail_alloc = true;
-  for (auto & cell : pool16.cells) {
+  for (auto & cell : cas_cells.pool16) {
     live.push_back(cas_buffer_resize(nullptr, 8));
     assert(live.back() == cell);
   }
-  for (auto & cell : pool32.cells) {
+  for (auto & cell : cas_cells.pool32) {
     live.push_back(cas_buffer_resize(nullptr, 8));
     assert(live.back() == cell);
   }
-  for (auto & cell : pool48.cells) {
+  for (auto & cell : cas_cells.pool48) {
     live.push_back(cas_buffer_resize(nullptr, 8));
     assert(live.back() == cell);
   }
   assert(!cas_buffer_resize(nullptr, 8));
   void *header = cas_owner_alloc(20), *medium = cas_buffer_resize(nullptr, 96);
-  assert(header == pool20.cells[0] && medium == pool160.cells[0]);
+  assert(header == cas_cells.pool20[0] && medium == cas_cells.pool160[0]);
   cas_owner_free(header);
   cas_buffer_free(medium);
   fail_alloc = false;
@@ -130,21 +137,20 @@ static void exercise_buffers() {
     std::memset(p, 0xab, n);
     cas_owner_free(p);
   }
-  empty_pool(pool16);
-  empty_pool(pool20);
-  empty_pool(pool32);
-  empty_pool(pool48);
-  empty_pool(pool160);
+#define CHECK_EMPTY(words, bytes) empty_pool(cas_maps.pool##bytes);
+  CAS_CLASSES(CHECK_EMPTY)
+#undef CHECK_EMPTY
   std::cout << "PASS: 40000 mixed resizes, " << failures << " allocation failures preserved data\n";
 }
 
 int main() {
   using namespace optimized;
-  exercise(pool16);
-  exercise(pool20);
-  exercise(pool32);
-  exercise(pool48);
-  exercise(pool160);
+#define EXERCISE(words, bytes)                                                                     \
+  exercise(cas_maps.pool##bytes, cas_cells.pool##bytes,                                            \
+           [](void *& p) { return CAS_TAKE(pool##bytes, p); },                                    \
+           [](void * p) { return CAS_RELEASE(pool##bytes, p); });
+  CAS_CLASSES(EXERCISE)
+#undef EXERCISE
   exhaust_classes();
   exercise_buffers();
   // Sustained near-full symbolic pool: count bitmap words inspected, not timing.

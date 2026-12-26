@@ -1311,19 +1311,24 @@ inline int smod(int a, int b, int c, int m) {
       return a;
     vecteur v(a);
     vecteur::const_iterator it = b.begin(), itend = b.end();
-    if ((itend - it) > std::log(double(a.size()))) {
+    // Both sets are nonempty. For one incoming element the sort branch
+    // is taken exactly when |a| < e, i.e. |a| is 1 or 2.
+    if (a.size() <= 2 || (b.size() > 1 && b.size() > std::log(double(a.size())))) {
       v.reserve(a.size() + (itend - it));
       for (; it != itend; ++it)
         v.push_back(*it);
       islesscomplexthanf_sort(v.begin(), v.end());
-      vecteur res(1, v.front());
-      res.reserve(v.size());
-      it = v.begin() + 1, itend = v.end();
-      for (; it != itend; ++it) {
-        if (*it != res.back())
-          res.push_back(*it);
+      unsigned used = 1;
+      for (unsigned i = 1; i < v.size(); ++i) {
+        if (v[i] != v[used - 1]) {
+          if (used != i)
+            v[used] = v[i];
+          ++used;
+        }
       }
-      return res;
+      while (v.size() > used)
+        v.pop_back();
+      return v;
     }
     for (; it != itend; ++it) {
       if (!equalposcomp(v, *it))

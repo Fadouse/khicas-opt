@@ -10,15 +10,16 @@ COLUMNS = CAS / 'simplify_columns.inc'
 LIST = CAS / 'simplify_list.inc'
 CONTROL = CAS / 'simplify_control.inc'
 SCAN = CAS / 'simplify_scan.inc'
+SUMMARY = CAS / 'simplify_ops.inc'
 STORAGE = CAS / 'simplify_storage.inc'
 TREE = CAS / 'cas_tree.inc'
-HEADERS = [BOUNDS, TREE, PAIRS, COLUMNS, LIST, CONTROL, SCAN, STORAGE]
+HEADERS = [BOUNDS, TREE, PAIRS, COLUMNS, LIST, CONTROL, SCAN, SUMMARY, STORAGE]
 LEAN = HERE / 'Simplify.lean'
 
 # Every loop is checked with unwinding assertions. Small object layouts
 # complement the unrestricted transition proofs in simplify.c and Lean.
 UNWIND = {'simplify.c': 12, 'pairs.c': 7, 'columns.c': 6, 'lists.c': 9,
-          'scope.cpp': 4, 'scan.cpp': 12,
+          'scope.cpp': 4, 'scan.cpp': 12, 'tree.cpp': 2, 'summary.cpp': 3,
           'list_span.c': 8, 'pair_span.c': 8, 'column_span.c': 8, 'storage_span.c': 8}
 # The transformed loops have explicit base, inductive and ranking obligations.
 # These counts prevent accidentally running an uninstrumented or partial check.
@@ -39,12 +40,16 @@ CHECKS = [
     (HERE / 'lists.c', 'list_map', UNSIGNED),
     (HERE / 'lists.c', 'list_invalid', UNSIGNED),
     (HERE / 'scope.cpp', 'scope_cpp', UNSIGNED),
+    *((HERE / 'summary.cpp', name, ('--cpp11', *UNSIGNED))
+      for name in ('summary_operators', 'summary_walk')),
     (HERE / 'list_span.c', 'full_list_span', ('--z3', *UNSIGNED)),
     (HERE / 'storage_span.c', 'full_storage', ('--z3', *UNSIGNED)),
     (HERE / 'column_span.c', 'full_column', ('--z3', *UNSIGNED)),
     *((HERE / 'pair_span.c', name, ('--z3', *UNSIGNED))
       for name in ('full_align', 'full_order', 'full_find')),
-    *((HERE / 'scan.cpp', name, UNSIGNED) for name in
+    *((HERE / 'tree.cpp', name, ('--cpp11', '--conversion-check', *UNSIGNED))
+      for name in ('scan_enter', 'scan_saved', 'scan_single')),
+    *((HERE / 'scan.cpp', name, ('--cpp11', *UNSIGNED)) for name in
       ('scan_head', 'scan_sorted', 'scan_atom', 'scan_descendants', 'scan_fraction', 'scan_container', 'scan_cycle')),
 ]
 
@@ -54,6 +59,8 @@ INPUTS = [*HEADERS, *[HERE / name for name in UNWIND], LEAN, Path(__file__).reso
           ROOT / 'src/ui/main.cc', ROOT / 'src/ui/zdisplay.cc']
 
 EDITS = [
+    ('summary_operators', SUMMARY, 'op == at_surd || op == at_NTHROOT', 'op == at_surd'),
+    ('summary_walk', SUMMARY, 'cost < 257 ? cost : 257', 'cost < 257 ? cost : 128'),
     ('scratch_span', BOUNDS, '!cas_stack_alias(address + (bytes - 1))', '1'),
     ('branch_index', BOUNDS, 'rounded <= 2147483647.0', 'rounded < 2147483647.0'),
     ('trig_split', BOUNDS, 'e % 2', 'e % 3'),
@@ -81,6 +88,9 @@ EDITS = [
     ('scan_sorted', SCAN, 'g.subtype == _SORTED__VECT && parent', 'false && parent'),
     ('scan_atom', SCAN, 'return !is_undef(g);', 'return true;'),
     ('scan_head', SCAN, 'arg._VECTptr->size() != 2', 'arg._VECTptr->size() > 2'),
+    ('scan_enter', TREE, 'if (next < width)', 'if (next <= width)'),
+    ('scan_saved', TREE, 'tree.functions = f.functions;', 'tree.functions = 0;'),
+    ('scan_single', TREE, '&cursor, 1, limit', '&cursor, 0, limit'),
     ('scan_descendants', TREE, '&(*g._VECTptr)[index]', '&(*g._VECTptr)[0]'),
 ]
 
@@ -88,6 +98,8 @@ EDITS = [
 REQUIRED = {
     'rollback', 'same_position', 'held_unchanged', 'semantics', 'no_nested_call',
     'pairs_stay_together', 'duplicates_stable', 'ordered_lookup_domain',
+    'SyntaxSpan.operator_bits', 'SyntaxSpan.capped_size', 'SyntaxSpan.cutoff',
+    'SyntaxSpan.early_exit', 'SyntaxSpan.cost_bound', 'SyntaxSpan.cost_fits',
     'align_index', 'call_fuel', 'scan_terminates', 'saturated_power',
     'shortcut', 'rebase', 'factorial_shift', 'scalar_shift', 'DataTree.nested_shape',
     'DataTree.nested_held', 'DataTree.nested_rollback', 'DataTree.flat_agreement',

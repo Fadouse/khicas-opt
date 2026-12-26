@@ -21,8 +21,8 @@ CHECKS = [
     (HERE / 'identifier_lookup.cpp', 'lookup_context', UNSIGNED),
     (HERE / 'solve_augmented.cpp', 'augmented', UNSIGNED),
     (HERE / 'solve_bounds.c', 'solve_signs', UNSIGNED),
-    (HERE / 'scan.cpp', 'solve_shape_head', UNSIGNED),
-    (HERE / 'scan.cpp', 'solve_shape_cycle', UNSIGNED),
+    (HERE / 'scan.cpp', 'solve_shape_head', ('--cpp11', *UNSIGNED)),
+    (HERE / 'scan.cpp', 'solve_shape_cycle', ('--cpp11', *UNSIGNED)),
     (HERE / 'solve_rows.cpp', 'solve_row_read', UNSIGNED),
     *((HERE / 'solve_bounds.c', name, UNSIGNED)
       for name in ('solve_entry', 'solve_tree_step', 'solve_dense', 'solve_rhs_shape',

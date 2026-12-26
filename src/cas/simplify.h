@@ -1,5 +1,6 @@
 // Helpers for ksubst.cc, inside namespace giac.
 #include "scalar.h"
+#include "simplify_ops.inc"
 
 // All possible roots of a positive 64-bit perfect power fit in 32 bits.
 // Check the multiplication bound before computing a trial power. The common

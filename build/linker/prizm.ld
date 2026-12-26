@@ -173,6 +173,12 @@ SECTIONS
 		z*.o(.text.*)
 		z*.o(.rodata)
 		z*.o(.rodata.*)
+    /* Keep expression inspection together at the end of AC2. */
+    . = ALIGN(32);
+    kgen.o(.text.*13ordered_ratio*)
+    ksymbolic.o(.text._ZNK4giac8symbolic4evalEi*)
+    ksubst.o(.text.*simplify_summary*)
+    ksymbolic.o(.text._ZN4giac6tailleE*)
 	} > r8c2
 
         /* Code, in ROM */
@@ -184,12 +190,24 @@ SECTIONS
                 /* Group gen lifetimes with fixed-slot and uSTL allocation. */
                 . = ALIGN(32);
                 _cas_hot_begin = .;
-                kgen.o(.text.*13destroy_owner*)
                 kgen.o(.text._ZN4giac3genC2ERKS0_ .text._ZN4giac3genD2Ev)
                 kgen.o(.text._ZN4giac3genaSERKS0_ .text._ZN4giac3genaSEi)
+                kgen.o(.text._ZN4ustl6vectorIN4giac3genEE11append_holeEj)
+                kgen.o(.text._ZN4ustl5dtorsIPN4giac3genEEEvT_S4_)
+                /* Larger destruction and allocation paths follow the tiny operations. */
+                kgen.o(.text.*13destroy_owner*)
+                kgen.o(.text.*15new_ref_vecteur* .text.*16new_ref_symbolic*)
                 kgen.o(.text.cas_owner_* .text.cas_number_resize)
                 kgen.o(.text.cas_*buffer* .text.cas_resize_owned)
                 cas-memblock.o(.text.*)
+                /* Plain fraction decoding and the exact arithmetic kernel. */
+                kgen.o(.text.*11plain_ratio*)
+                kgen.o(.text.*13reduced_ratio* .text.*17combine_fractions* .text.*15combine_integer*)
+                /* Keep evaluation, tag checks and polling together. */
+                kgen.o(.text.*17is_symb_of_sommet*)
+                kglobal.o(.text.control_c)
+                kgen.o(.text.*9eval_VECT* .text.*12in_eval_vect*)
+                kgen.o(.text._ZNK4giac3gen7in_evalEi*)
                 _cas_hot_end = .;
                 *(.text.*)
         } > rom
@@ -199,7 +217,7 @@ SECTIONS
                 . = ALIGN(32);
                 /* One line for common type tags, one for the bit-index table. */
                 kgen.o(.rodata.*11cas_counted*)
-                kgen.o(.rodata.*11cas_low_bit*)
+                kgen.o(.rodata.*13cas_bit_index*)
                 *(.mathfont)
                 *(.rodata)
                 *(.rodata.*)
@@ -217,6 +235,17 @@ SECTIONS
         /* Uninitialized data (fill with 0), in RAM */
         .bss ALIGN(4) : ALIGN(4) {
                 _bbss = . ;
+                /* One line for the state read during interruption checks.
+                   The SH libc stdlib object owns ctrl_c and interrupted. */
+                . = ALIGN(32);
+                _cas_runtime_begin = .;
+                kglobal.o(.bss.*12free_counterE .bss.*11outer_stackE .bss.*13cas_limit_hitE)
+                main.o(.bss.esc_flag)
+                *stdlib.o(COMMON)
+                kglobal.o(.bss.*8context0E .bss.bf_ctx_ptr)
+                _cas_runtime_end = .;
+                /* The fixed-width arrays precede the smaller occupancy maps. */
+                kgen.o(.bss.*9cas_cellsE .bss.*8cas_mapsE)
                 *(.bss)
                 *(.bss*)
                 *(COMMON)

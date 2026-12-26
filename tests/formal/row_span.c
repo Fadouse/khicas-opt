@@ -1,4 +1,4 @@
-// Check the production four-column loop and its tail at all target widths.
+// Check the production prefix and four-column loop at all target widths.
 // Each call is observed before touching the cells. row_cell.c checks the
 // actual field accesses and signed arithmetic of that call separately.
 #include <limits.h>
@@ -23,13 +23,13 @@ static void cas_row_cell(cas_matrix_cell * dst, const cas_matrix_cell * a,
   ++calls;
 }
 
+#define CAS_ROW_PREFIX_CONTRACT \
+  __CPROVER_assigns(j, calls) \
+  __CPROVER_loop_invariant(j == calls && j <= stop && stop <= cols) \
+  __CPROVER_decreases(stop - j)
 #define CAS_ROW_BLOCK_CONTRACT \
   __CPROVER_assigns(j, calls) \
-  __CPROVER_loop_invariant(j == calls && j <= stop && (j & 3u) == 0) \
-  __CPROVER_decreases(stop - j)
-#define CAS_ROW_TAIL_CONTRACT \
-  __CPROVER_assigns(j, calls) \
-  __CPROVER_loop_invariant(j == calls && stop <= j && j <= cols) \
+  __CPROVER_loop_invariant(j == calls && j <= cols && (j & 3u) == stop) \
   __CPROVER_decreases(cols - j)
 #include "../../src/cas/cas_row.inc"
 

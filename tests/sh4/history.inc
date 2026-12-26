@@ -1,3 +1,32 @@
+// OS test doubles can collect every rendered chunk without clipping.
+extern int print_color(int, int, const char *, int, bool, bool, GIAC_CONTEXT);
+extern "C" void vm_expect_text(const unsigned char *);
+extern "C" int vm_text_matched();
+
+static bool display_tokens() {
+  unsigned char text[EDIT_LINE_MAX + 1];
+  const unsigned lengths[] = {125, 126, 127, 128, 129, 255, 256, 257, 1023, EDIT_LINE_MAX - 1};
+  for (unsigned n : lengths) {
+    for (unsigned kind = 0; kind < 5; ++kind) {
+      memset(text, kind == 0 ? ' ' : kind == 1 ? '7' : 't', n);
+      if (kind >= 3) {
+        text[0] = text[n - 1] = '"';
+        if (kind == 4)
+          for (unsigned i = 1; i + 2 < n; i += 2) {
+            text[i] = 0xe5;
+            text[i + 1] = 0x9b;
+          }
+      }
+      text[n] = 0;
+      vm_expect_text(text);
+      print_color(0, 0, (const char *)text, 0, false, false, contextptr);
+      if (!vm_text_matched())
+        return false;
+    }
+  }
+  return true;
+}
+
 // Exercise the linked console with real allocations and screen indices.
 extern int Start_Line, Last_Line;
 

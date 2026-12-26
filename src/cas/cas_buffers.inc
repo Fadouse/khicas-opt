@@ -3,14 +3,14 @@
 // medium vectors, even when a smaller pool is exhausted.
 static void * cas_fresh_buffer(size_t size) {
   void * p;
-  if (size <= CAS_STRIDE(pool16) && (p = CAS_TAKE(pool16)))
+  if (size <= CAS_STRIDE(pool16) && CAS_TAKE(pool16, p))
     return p;
-  if (size <= CAS_STRIDE(pool32) && (p = CAS_TAKE(pool32)))
+  if (size <= CAS_STRIDE(pool32) && CAS_TAKE(pool32, p))
     return p;
   if (size <= CAS_STRIDE(pool48)) {
-    if ((p = CAS_TAKE(pool48)))
+    if (CAS_TAKE(pool48, p))
       return p;
-  } else if (size <= CAS_STRIDE(pool160) && (p = CAS_TAKE(pool160)))
+  } else if (size <= CAS_STRIDE(pool160) && CAS_TAKE(pool160, p))
     return p;
   return malloc(size);
 }

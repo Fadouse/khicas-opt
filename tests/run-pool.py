@@ -22,8 +22,8 @@ for size in (16, 24, 32, 48):
         f"if (!(freeslot{size}[i] || freeslot{size}[i+1]))",
         f"if ((probes+=2,!(freeslot{size}[i] || freeslot{size}[i+1])))",
     )
-new, count = re.subn(r"word = slots\[i\];", "word = (++probes, slots[i]);", new)
-assert count == 2, "Count both the hot word and full-word scans"
+new, count = re.subn(r"word = (slots\[[0i]\]);", r"word = (++probes, \1);", new)
+assert count == 3, "Count the first word, current word and full-word scans"
 prefix = """
 size_t probes = 0;
 bool fail_alloc = false;

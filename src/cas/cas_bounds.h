@@ -11,17 +11,37 @@
 #endif
 
 // SH4A has no trailing-zero instruction. Multiplication wraps modulo 2^32.
-static inline unsigned cas_low_bit(unsigned n) {
+static inline unsigned cas_bit_index(unsigned mask) {
   static const unsigned char bit[32] = {0,  1,  28, 2,  29, 14, 24, 3,  30, 22, 20,
                                         15, 25, 17, 4,  8,  31, 27, 13, 23, 21, 19,
                                         16, 7,  26, 12, 18, 6,  11, 5,  10, 9};
-  return n ? bit[((n & (0u - n)) * 0x077cb531u) >> 27] : 31;
+  return bit[(mask * 0x077cb531u) >> 27];
+}
+
+static inline unsigned cas_low_bit(unsigned n) {
+  return n ? cas_bit_index(n & (0u - n)) : 31;
+}
+
+// Set exactly the first zero bit of a word known not to be full.
+static inline unsigned cas_claim_bit(unsigned * address, unsigned word) {
+  unsigned next = word | (word + 1);
+  *address = next;
+  // The changed bit is already isolated, including when it is bit 31.
+  return cas_bit_index(word ^ next);
 }
 
 // A set bit denotes an occupied slot, so empty pools need no ROM image.
 // Words before *first are full. Release can recover an exhausted cursor.
 static inline int cas_take_slot(unsigned * slots, unsigned groups, unsigned * first) {
   unsigned i = *first;
+  // Specialize only the three large pools (cursor plus bitmap > 32 B).
+  // The first 32 slots need neither a variable word address nor a group offset.
+  if (!i && groups >= 8) {
+    unsigned word = slots[0];
+    if (word != UINT_MAX)
+      return (int)cas_claim_bit(slots, word);
+    *first = ++i;
+  }
   if (i >= groups)
     return -1;
   // The common path fills the current word without a cursor write.
@@ -36,8 +56,7 @@ static inline int cas_take_slot(unsigned * slots, unsigned groups, unsigned * fi
     } while (word == UINT_MAX);
     *first = i;
   }
-  slots[i] = word | (word + 1);
-  return (int)(i * 32 + cas_low_bit(~word));
+  return (int)(i * 32 + cas_claim_bit(slots + i, word));
 }
 
 // Check the byte offset, including alignment, before changing the bitmap.
@@ -65,7 +84,8 @@ static inline int cas_release_slot(unsigned * slots, unsigned groups, unsigned *
   unsigned mask = 1u << (index % 32);
   if (!(slots[i] & mask))
     return 0;
-  slots[i] &= ~mask;
+  // The bit is set. A single XOR clears it without forming ~mask.
+  slots[i] ^= mask;
   if (i < *first)
     *first = i;
   return 1;
@@ -83,9 +103,11 @@ static inline int cas_counted(unsigned char type) {
 // A well-formed count is below 2^29 (each live gen takes eight bytes).
 // Treat nonpositive counts as immutable. Only the last owner destroys.
 static inline void cas_retain(volatile int * count) {
-  int n = *count;
-  if (n > 0 && n < INT_MAX)
-    *count = n + 1;
+  // Add with unsigned wrap. On SH4 the signed result is above one
+  // exactly for a prior count in [1, INT_MAX - 1].
+  int next = (int)((unsigned)*count + 1u);
+  if (next > 1)
+    *count = next;
 }
 
 static inline int cas_drop(volatile int * count) {

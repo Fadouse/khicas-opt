@@ -212,6 +212,9 @@ namespace giac {
 #if defined(FXCG) && defined(KMALLOC)
   ref_vecteur * new_ref_vecteur(unsigned size);
   ref_vecteur * try_simplify_vector(unsigned size);
+#ifdef KHICAS_OWNER_SLOTS
+  bool simplify_plain_row(const gen & row, gen & result);
+#endif
 #endif
   ref_symbolic * new_ref_symbolic(const symbolic & s);
 
@@ -1877,5 +1880,12 @@ inline unary_function_ptr * gen::ref_FUNCptr() const {
 #ifndef NO_NAMESPACE_GIAC
 } // namespace giac
 #endif // ndef NO_NAMESPACE_GIAC
+
+#ifdef KHICAS_OWNER_SLOTS
+namespace ustl {
+  template <> giac::gen * vector<giac::gen>::append_hole(size_type n);
+  template <> void dtors(giac::gen * first, giac::gen * last) noexcept;
+}
+#endif
 
 #endif // _GIAC_GEN_H

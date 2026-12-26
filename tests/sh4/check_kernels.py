@@ -101,6 +101,18 @@ def matrices():
             b = [[v if (j+k) % 3 else -v for j in range(1 + n % 8)] + [v] for k in range(n)]
             yield 'boundary', matrix(a), matrix(b), matrix(product(a, b))
 
+    # Last safe 64-bit bound and first general fallback, with positive,
+    # negative and cancelling prefixes. Use unbounded Python arithmetic.
+    for n in (2, 3, 5, 8, 17):
+        bound = isqrt((2**63 - 1) // n)
+        for v in (bound, bound + 1):
+            a = [[v] * n, [-v] * n, [v if k % 2 else -v for k in range(n)]]
+            b = [[v, -v, v if k % 2 else -v] for k in range(n)]
+            yield 'wide_matrix', matrix(a), matrix(b), matrix(product(a, b))
+    a = [[65536, 65536], [-65536, 65536]]
+    b = [[-32768, 32767, 32768], [0, 1, -32768]]
+    yield 'wide_matrix', matrix(a), matrix(b), matrix(product(a, b))
+
 
 def workloads():
     """Use the same sequence in both guests. Check setup outputs too."""

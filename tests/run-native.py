@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the actual root-level libbf with native 32/64-bit limb arithmetic."""
+"""Check the actual libbf sources with native 32/64-bit limb arithmetic."""
 
 from repository import source_path
 import os
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="khicas-native-") as tmp:
     work = Path(tmp)
     # Exclude calculator-specific inttypes.h and fenv.h from host compilation.
-    for name in ("libbf.c", "libbf.h", "cutils.c", "cutils.h"):
+    for name in ("libbf.c", "libbf.h", "libbf_limb.inc", "cutils.c", "cutils.h"):
         shutil.copy2(source_path(name), work / name)
     header = work / "libbf.h"
     header.write_text(

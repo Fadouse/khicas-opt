@@ -48,6 +48,24 @@ static bool owner_test() {
       return false;
   }
   {
+    // uSTL passes reversed endpoints to destroy() when resize grows.
+    // Keep shared owners alive on growth and drop only the removed suffix.
+    gen marker(symbolic(at_neg, gen(17)));
+    vecteur v(2, marker);
+    v.resize(6);
+    if (marker.ref_count() != 3 || v.size() != 6 || v[0] != marker || v[1] != marker)
+      return false;
+    v[3] = marker;
+    v[5] = marker;
+    v.resize(2);
+    if (marker.ref_count() != 3 || v[1] != marker)
+      return false;
+    v.clear();
+    v.clear();
+    if (marker.ref_count() != 1 || !v.empty())
+      return false;
+  }
+  {
     // Exercise the real pointer-only index, including aliasing of its
     // last reference and replacement while another owner remains live.
     giac::index_m x(3), y(2);
@@ -67,6 +85,24 @@ static bool owner_test() {
     if (x.riptr->ref_count != 2 || z.riptr->ref_count != 1)
       return false;
   }
+  // Avoid truncating to 32 bits when checking promoted values. The
+  // most negative signed value also exercises unsigned magnitude in libbf.
+  const longlong bounds[] = {-9223372036854775807LL - 1, -4294967297LL, -2147483648LL,
+                             -2147483647LL, 2147483647LL, 2147483648LL, 4294967296LL,
+                             9223372036854775807LL};
+  for (longlong x : bounds) {
+    gen value(x);
+    if (x >= -2147483647LL && x <= 2147483647LL) {
+      if (value.type != _INT_ || value.val != x)
+        return false;
+    } else {
+      int64_t actual;
+      if (value.type != _ZINT || bf_get_int64(&actual, value._ZINTptr, BF_GET_INT_MOD) ||
+          actual != x || mpz_sgn(*value._ZINTptr) != (x < 0 ? -1 : 1))
+        return false;
+    }
+  }
+
   mpz_t number;
   mpz_init_set_ui(number, 123456789);
   char digits[32];
@@ -127,6 +163,40 @@ static bool owner_refusal(unsigned n) {
 }
 
 #ifdef VM_PAIRED_ROWS
+static bool wide_pressure() {
+  using namespace giac;
+  matrice a(1, gen(vecteur(1, gen(-65536)))), b(1, gen(vecteur(1, gen(32768)))), result;
+  const volatile kmalloc_gint_stats_t * stats = kmalloc_get_gint_stats(&ram3M);
+  if (stats->free_memory <= 8192)
+    return false;
+  void * pressure = malloc(stats->free_memory - 8192);
+  if (!pressure)
+    return false;
+  vm_deny_fallback(1);
+  set_abort();
+  mmult(a, b, result);
+  bool low = cas_limit_hit && interrupted && result.size() == 1 && is_undef(result.front());
+  clear_abort();
+  vm_deny_fallback(0);
+  free(pressure);
+  esc_flag = ctrl_c = interrupted = kbd_interrupted = 0;
+  set_abort();
+  esc_flag = 1;
+  mmult(a, b, result);
+  bool cancel = !cas_limit_hit && interrupted && result.size() == 1 && is_undef(result.front());
+  clear_abort();
+  esc_flag = ctrl_c = interrupted = kbd_interrupted = 0;
+  set_abort();
+  mmult(a, b, result);
+  bool ok = !cas_limit_hit && !ctrl_c && !interrupted && result.size() == 1 &&
+            result.front().type == _VECT && result.front()._VECTptr->size() == 1 &&
+            result.front()._VECTptr->front().type == _ZINT &&
+            mpz_sgn(*result.front()._VECTptr->front()._ZINTptr) < 0 &&
+            mpz_get_si(*result.front()._VECTptr->front()._ZINTptr) == -2147483648LL;
+  clear_abort();
+  return low && cancel && ok;
+}
+
 // Refuse the row data allocation after both inputs exist. The remaining
 // arena still accommodates the diagnostic. Retry on the same operands.
 static bool matrix_refusal() {

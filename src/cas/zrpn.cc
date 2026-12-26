@@ -1053,6 +1053,11 @@ static int int_one(const struct dirent * unused) {
       return args;
     if ((args.type != _VECT) || (args._VECTptr->size() != 2))
       return symb_division(args);
+    // Neither argument can require a symbolic or approximate conversion.
+    // Keep zero, signed limits and promotion in the shared division kernel.
+    const vecteur & operands = *args._VECTptr;
+    if (cas_integer_pair(operands))
+      return rdiv(operands.front(), operands.back(), contextptr);
     gen a = args._VECTptr->front(), b = args._VECTptr->back();
     if ((b.type == _IDNT || b.type == _SYMB) && (a.type == _SYMB || a == cst_pi) &&
         (b == cst_pi || b.is_symb_of_sommet(at_prod)) && !approx_mode(contextptr) &&

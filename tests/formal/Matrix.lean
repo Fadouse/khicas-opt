@@ -13,13 +13,13 @@ def dot : List Term → Int
   | a :: rest => value a + dot rest
 
 -- The row kernel drops a leading zero and consumes at most two nonzero
--- coefficients at a time. A skipped second coefficient is handled next.
+-- coefficients at a time. A zero second coefficient is consumed immediately.
 def drive (s : Int) : List Term → Int
   | [] => s
   | [a] => if a.1 = 0 then s else s + value a
   | a :: b :: rest =>
     if a.1 = 0 then drive s (b :: rest)
-    else if b.1 = 0 then drive (s + value a) (b :: rest)
+    else if b.1 = 0 then drive (s + value a) rest
     else drive (s + (value a + value b)) rest
 
 theorem drive_exact (s : Int) (xs : List Term) : drive s xs = s + dot xs := by
@@ -40,8 +40,9 @@ theorem drive_exact (s : Int) (xs : List Term) : drive s xs = s + dot xs := by
         rw [drive_exact s (b :: tail)]
         simp [dot, value, hz]
       split
-      · rw [drive_exact _ (b :: tail)]
-        simp [dot, Int.add_assoc]
+      · rename_i hz
+        rw [drive_exact _ tail]
+        simp [dot, value, hz, Int.add_assoc]
       · rw [drive_exact _ tail]
         simp [dot, Int.add_assoc]
 termination_by xs.length
@@ -68,6 +69,12 @@ theorem dot_bound {xs : List Term} {l r : Nat} (h : Bounded l r xs) :
     have h₂ := ih (fun b hb => h b (by simp [hb]))
     rw [dot, List.length_cons, Nat.add_mul, Nat.one_mul, Nat.add_comm]
     exact Nat.le_trans (Int.natAbs_add_le _ _) (Nat.add_le_add h₁ h₂)
+
+-- With a zero input bound the checked, zero-filled destination is final.
+theorem zero_product {xs : List Term} {l r : Nat}
+    (h : Bounded l r xs) (zero : l = 0 ∨ r = 0) : dot xs = 0 := by
+  have bound := dot_bound h
+  rcases zero with h₀ | h₀ <;> simp [h₀] at bound <;> exact bound
 
 theorem partial_bound {xs : List Term} {l r n : Nat}
     (h : Bounded l r xs) (hlen : xs.length ≤ n) (fit : (l*r)*n ≤ 2147483647) :
@@ -108,6 +115,42 @@ theorem single_safe {xs : List Term} {a : Term} {l r n : Nat}
   rw [dot_append] at ha
   simp only [dot, Int.add_zero] at ha
   exact ⟨Nat.le_trans (term_bound (h a (by simp))) ht, ha⟩
+
+-- SH4 computes the two 32x32 products separately. The low product
+-- contributes a carry to the upper limb of the 96-bit bound.
+theorem wide_guard (n hi lo : Nat) :
+    hi*n*4294967296 + lo*n = n*(hi*4294967296 + lo) ∧
+    (hi*n + lo*n/4294967296 ≤ 2147483647 ↔
+      n*(hi*4294967296 + lo) ≤ 9223372036854775807) := by
+  have h : hi*n*4294967296 + lo*n = n*(hi*4294967296 + lo) := by
+    rw [Nat.mul_add]
+    ac_rfl
+  refine ⟨h, ?_⟩
+  rw [← h]
+  omega
+
+-- Each prefix includes at most n terms. The summation order is the
+-- order of the coefficients in the input row, with no dropped signs.
+theorem wide_safe {xs : List Term} {a : Term} {l r n : Nat}
+    (h : Bounded l r (xs ++ [a])) (hlen : xs.length + 1 ≤ n)
+    (fit : (l*r)*n ≤ 9223372036854775807) :
+    (value a).natAbs ≤ 9223372036854775807 ∧
+    (dot xs + value a).natAbs ≤ 9223372036854775807 := by
+  have ht := Nat.le_trans (Nat.le_mul_of_pos_right (l*r) (by omega : n > 0)) fit
+  have ha := dot_bound h
+  rw [dot_append, List.length_append, List.length_singleton, dot, dot, Int.add_zero] at ha
+  rw [Nat.mul_comm (l*r) n] at fit
+  exact ⟨Nat.le_trans (term_bound (h a (by simp))) ht,
+         Nat.le_trans ha (Nat.le_trans (Nat.mul_le_mul_right _ hlen) fit)⟩
+
+-- Both lanes use this bound independently. INT64_MIN is available to
+-- signal an interrupted pair and cannot collide with a completed sum.
+theorem wide_sentinel {xs : List Term} {l r n : Nat}
+    (h : Bounded l r xs) (hlen : xs.length ≤ n) (fit : (l*r)*n ≤ 9223372036854775807) :
+    dot xs ≠ -9223372036854775808 := by
+  rw [Nat.mul_comm (l*r) n] at fit
+  have hb := Nat.le_trans (dot_bound h) (Nat.le_trans (Nat.mul_le_mul_right _ hlen) fit)
+  omega
 
 -- A structural justification for the tag filters in cas_visit.inc.
 -- A walker state can include the accumulated list and any early exit.
