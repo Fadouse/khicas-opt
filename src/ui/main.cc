@@ -1,6 +1,7 @@
 // Interface: *GUI*, main.cpp, console.*, *Provider*
 #include <stdio.h>
 #include "overclock.h"
+#include "quick_exit.h"
 #include <fxcg/keyboard.h>
 #include "giacPCH.h"
 #include "khicas_version.h"
@@ -1085,6 +1086,8 @@ int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * sh
       *keyptr = 0;
       return -1;
     }
+    if (ret == 1 && quick_exit_pressed())
+      quick_exit_to_menu();
     if (ret == 1 && !shiftstate && (col == 4 && row == 9)) {
       MENU_save();
       set_menu_timer();
@@ -1808,12 +1811,30 @@ int main1() {
   return 1;
 }
 
+// Discard the interrupted evaluation and recover the entry stack before
+// calling the OS. Never resume a partially evaluated session.
+static void * exit_stack[5];
+
+void quick_exit_to_menu() {
+  __builtin_longjmp(exit_stack, 1);
+}
+
 int main() {
+  if (__builtin_setjmp(exit_stack)) {
+    giac::stop_abort_timer();
+    SetQuitHandler(0);
+    clear_menu_timer();
+    if (cpu_speed > 0)
+      clock_set_speed(cpu_speed);
+    SetSetupSetting(0x14, 0);
+    DisplayMainMenu();
+    return 1;
+  }
 #ifdef MICROPY_LIB
   mp_stack_ctrl_init();
   giac::micropy_ptr = micropy_ck_eval;
 #endif
-  main1();
+  return main1();
 }
 
 bool islogo(const gen & g) {

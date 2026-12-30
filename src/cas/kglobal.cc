@@ -27,6 +27,9 @@ using namespace std;
 #endif
 #include "global.h"
 #include "cas_bounds.h"
+#ifdef FXCG
+#include "quick_exit.h"
+#endif
 // #include <time.h>
 #if !defined BESTA_OS && !defined FXCG
 #include <signal.h>
@@ -158,7 +161,14 @@ namespace giac {
 
   int execution_in_progress = 0; // set to 1 during program execution
 
+  static volatile bool exit_requested;
+
   static void check_execution_abort() {
+    // Only latch the request here. Leave the OS timer on its own stack.
+    if (quick_exit_pressed()) {
+      exit_requested = true;
+      return;
+    }
     if (execution_in_progress) {
       HourGlass();
       short unsigned int key = PRGM_GetKey_();
@@ -203,9 +213,8 @@ namespace giac {
       Timer_Start(aborttimer);
   }
 
-  void clear_abort() {
-    if (!abort_depth || --abort_depth)
-      return;
+  void stop_abort_timer() {
+    abort_depth = 0;
 #ifdef GINT_MALLOC
     free_counter = 0;
 #endif
@@ -217,7 +226,17 @@ namespace giac {
     }
   }
 
+  void clear_abort() {
+    if (!abort_depth || --abort_depth)
+      return;
+    stop_abort_timer();
+    if (exit_requested)
+      quick_exit_to_menu();
+  }
+
   void control_c() {
+    if (exit_requested)
+      quick_exit_to_menu();
 #ifdef GINT_MALLOC
     // Reuse existing cancellation points. Once tripped, stay stopped until
     // the outer evaluation unwinds, even if a temporary releases memory.
