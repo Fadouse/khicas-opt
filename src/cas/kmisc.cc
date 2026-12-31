@@ -6134,6 +6134,11 @@ int step_param(const gen & f, const gen & g, const gen & t, gen & tmin, gen & tm
   }
 
   void draw_rectangle(int x, int y, int width, int height, unsigned short color) {
+    if (width == 1 && height == 1 && freeze && VRAM_base && unsigned(x) < LCD_WIDTH_PX &&
+        y >= clip_ymin && unsigned(y) < LCD_HEIGHT_PX) {
+      VRAM_base[y * LCD_WIDTH_PX + x] = color;
+      return;
+    }
     if (width < 0) {
       width = -width;
       x -= width;
@@ -6156,21 +6161,458 @@ int step_param(const gen & f, const gen & g, const gen & t, gen & tmin, gen & tm
       Bdisp_AllClr_VRAM();
       freeze = true;
     }
-    if (x + width > LCD_WIDTH_PX)
+    if (width > LCD_WIDTH_PX - x)
       width = LCD_WIDTH_PX - x;
-    if (y + height > LCD_HEIGHT_PX)
+    if (height > LCD_HEIGHT_PX - y)
       height = LCD_HEIGHT_PX - y;
     if (width <= 0 || height <= 0)
       return;
-    unsigned short * VRAM = (unsigned short *)GetVRAMAddress();
-    VRAM += (y * 384) + x;
-    while (height--) {
-      int i = width;
-      while (i--) {
-        *VRAM++ = color;
+    // Share the framebuffer already used by set_pixel. Most glyph runs
+    // are a single column. Page clears span complete rows.
+    if (!VRAM_base)
+      VRAM_base = (unsigned short *)GetVRAMAddress();
+    unsigned short * row = VRAM_base + y * LCD_WIDTH_PX + x;
+    if (width == LCD_WIDTH_PX && !(LCD_WIDTH_PX % 16) && !(uintptr_t(row) & 3)) {
+      // SH requires aligned word stores. Write both RGB565 pixels together.
+      typedef uint32_t pixel_pair __attribute__((may_alias));
+      pixel_pair * out = reinterpret_cast<pixel_pair *>(row);
+      const pixel_pair pair = (unsigned(color) << 16) | color;
+      for (int n = height * (LCD_WIDTH_PX / 16); n; --n, out += 8) {
+        out[0] = out[1] = out[2] = out[3] = pair;
+        out[4] = out[5] = out[6] = out[7] = pair;
       }
-      VRAM += 384 - width;
+      return;
     }
+    if (width == 1) {
+      for (int j = 0; j < height; ++j)
+        row[j * LCD_WIDTH_PX] = color;
+      return;
+    }
+    for (int j = 0; j < height; ++j) {
+      unsigned short * out = row + j * LCD_WIDTH_PX;
+      for (int i = 0; i < width; ++i)
+        out[i] = color;
+    }
+  }
+
+  // A row stores x, y, width, height and colour in one byte vector.
+  // Resolve only direct local bindings. Never evaluate a speculative
+  // expression, retain a binding across a CAS call, or consume part of
+  // a malformed row before falling back to the general interpreter.
+  static gen * rect_local(const gen & name, GIAC_CONTEXT) {
+    if (name.type != _IDNT || name.subtype)
+      return 0;
+    const char * key = name._IDNTptr->id_name;
+    sym_tab & locals = *contextptr->tabptr;
+#if defined(FXCG) && defined(USTL)
+    // uSTL stores bindings contiguously. A slot is a hint only: verify the
+    // key in the current scope on every access, even after a table resize.
+    static unsigned char slot[26];
+    const unsigned letter = unsigned(*key - 'a');
+    if (letter < 26 && !key[1]) {
+      unsigned char & offset = slot[letter];
+      if (offset < locals.size()) {
+        sym_tab::iterator hit = locals.begin() + offset;
+        if (hit->first[0] == key[0] && !hit->first[1])
+          return &hit->second;
+      }
+      sym_tab::iterator it = locals.find(key);
+      if (it == locals.end())
+        return 0;
+      if (it - locals.begin() < 256)
+        offset = it - locals.begin();
+      return &it->second;
+    }
+#endif
+    if (!strcmp(key, string_pi) || !strcmp(key, string_euler_gamma))
+      return 0;
+    sym_tab::iterator it = locals.find(key);
+    return it == locals.end() ? 0 : &it->second;
+  }
+
+  static const vecteur * rect_pair(const gen & expr, const unary_function_ptr * op) {
+    if (expr.type != _SYMB || expr.subtype == _SPREAD__SYMB || expr._SYMBptr->sommet != *op)
+      return 0;
+    const gen & f = expr._SYMBptr->feuille;
+    return f.type == _VECT && f.subtype == _SEQ__VECT && f._VECTptr->size() == 2 ? f._VECTptr : 0;
+  }
+
+  static bool same_rect_index(const gen & expr, const gen & index) {
+    return expr.type == _IDNT && !expr.subtype && expr == index;
+  }
+
+  struct rect_field {
+    int bias, scale;
+    int value(const gen & byte) const {
+      return bias + scale * byte.val;
+    }
+  };
+
+  // Match a byte at index+column with optional translation, subtraction
+  // or colour scaling. The bounds keep every intermediate in signed int.
+  static bool rect_operand(const gen & expr, const gen & index, int column, const int & pos,
+                           const gen & source, rect_field & field, GIAC_CONTEXT) {
+    const gen * term = &expr;
+    field.bias = 0;
+    field.scale = 1;
+    if (column == 4) {
+      if (const vecteur * product = rect_pair(*term, at_prod)) {
+        const gen & factor = product->back();
+        if (factor.type != _INT_ || factor.subtype || unsigned(factor.val) > 65535)
+          return false;
+        field.scale = factor.val;
+        term = &product->front();
+      }
+    }
+    const vecteur * sum = rect_pair(*term, at_plus);
+    const vecteur * pair = sum ? sum : rect_pair(*term, at_binary_minus);
+    if (pair) {
+      bool first = pair->front().is_symb_of_sommet(at_at);
+      const gen & base = first ? pair->back() : pair->front();
+      const gen * offset = base.type == _INT_ ? &base : rect_local(base, contextptr);
+      if (!offset || offset->type != _INT_ || offset->subtype || &offset->val == &pos ||
+          offset->val < -8192 || offset->val > 8192)
+        return false;
+      field.bias = field.scale * offset->val;
+      if (!sum) {
+        if (first)
+          field.bias = -field.bias;
+        else
+          field.scale = -field.scale;
+      }
+      term = first ? &pair->front() : &pair->back();
+    }
+    const vecteur * access = rect_pair(*term, at_at);
+    if (!access)
+      return false;
+    const gen & name = access->front();
+    if (name.type != _IDNT || name.subtype || source != name)
+      return false;
+    const gen * subscript = &access->back();
+    if (column) {
+      const vecteur * add = rect_pair(*subscript, at_plus);
+      if (!add || add->back().type != _INT_ || add->back().subtype || add->back().val != column)
+        return false;
+      subscript = &add->front();
+    }
+    return same_rect_index(*subscript, index);
+  }
+
+  static const gen * rect_body(const gen & args) {
+    if (args.type != _VECT || args._VECTptr->size() != 4)
+      return 0;
+    const gen * body = &args._VECTptr->back();
+    if (body->is_symb_of_sommet(at_bloc))
+      body = &body->_SYMBptr->feuille;
+    if (body->type == _VECT && body->_VECTptr->size() == 1)
+      body = &body->_VECTptr->front();
+    if (body->subtype == _SPREAD__SYMB || !body->is_symb_of_sommet(at_fill_rect))
+      return 0;
+    return &body->_SYMBptr->feuille;
+  }
+
+  static bool draw_call(const gen & expr) {
+    return expr.subtype != _SPREAD__SYMB &&
+           (expr.is_symb_of_sommet(at_draw_line) || expr.is_symb_of_sommet(at_fill_rect));
+  }
+
+  bool is_drawing_loop(const vecteur & program) {
+    if (program.size() > 32)
+      return false;
+    for (const_iterateur it = program.begin(); it != program.end(); ++it) {
+      if (it->is_symb_of_sommet(at_for) && rect_body(it->_SYMBptr->feuille))
+        return true;
+      if (it->is_symb_of_sommet(at_ifte)) {
+        const gen & f = it->_SYMBptr->feuille;
+        if (f.type == _VECT && f._VECTptr->size() == 3 && draw_call((*f._VECTptr)[1]) &&
+            draw_call(f._VECTptr->back()))
+          return true;
+      }
+    }
+    return false;
+  }
+
+  // Multi-character names may carry a type or a reserved meaning. The
+  // current series variable also needs the full assignment path.
+  static bool rect_target(const gen & name, const gen * slot, GIAC_CONTEXT) {
+    if (!slot || slot->type != _INT_ || slot->subtype)
+      return false;
+    const char * key = name._IDNTptr->id_name;
+    return unsigned(*key - 'a') < 26 && !key[1] &&
+           (*key != series_variable_name(contextptr) || !(series_flags(contextptr) & 0x60));
+  }
+
+  static void rect_assign(const gen & name, int & dest, int value) {
+    if (name._IDNTptr->quoted)
+      *name._IDNTptr->quoted |= 2;
+    dest = value;
+  }
+
+  // At evaluation level one an identifier yields its current binding.
+  // Read only plain integer coordinates in the innermost scope. All
+  // intermediate operands fit in 16 bits, so a product fits in int.
+  static bool rect_integer(const gen & expr, int & result, int depth, GIAC_CONTEXT) {
+    if (expr.type != _SYMB) {
+      const gen * p = expr.type == _INT_ ? &expr : rect_local(expr, contextptr);
+      if (!p || p->type != _INT_ || p->subtype)
+        return false;
+      result = p->val;
+      return true;
+    }
+    if (depth <= 0 || expr.subtype == _SPREAD__SYMB)
+      return false;
+    if (depth == 2) {
+      control_c();
+      if (ctrl_c || interrupted)
+        return false;
+    }
+    const unary_function_ptr & op = expr._SYMBptr->sommet;
+    const gen & f = expr._SYMBptr->feuille;
+    if (f.type != _VECT) {
+      if (op == *at_neg) {
+        int n;
+        if (!rect_integer(f, n, depth - 1, contextptr) || n < -32768 || n > 32767)
+          return false;
+        result = -n;
+        return true;
+      }
+      if (op != *at_size)
+        return false;
+      const gen * data = rect_local(f, contextptr);
+      if (!data || data->type != _VECT || data->subtype)
+        return false;
+      result = data->_VECTptr->size();
+      return true;
+    }
+    if (f.subtype != _SEQ__VECT || f._VECTptr->size() != 2)
+      return false;
+    const vecteur & args = *f._VECTptr;
+    int a, b;
+    if (!rect_integer(args.back(), b, depth - 1, contextptr))
+      return false;
+    if (op == *at_at) {
+      const gen * data = rect_local(args.front(), contextptr);
+      if (!data || data->type != _VECT || data->subtype || unsigned(b) >= data->_VECTptr->size())
+        return false;
+      const gen & v = (*data->_VECTptr)[b];
+      if (v.type != _INT_ || v.subtype)
+        return false;
+      result = v.val;
+      return true;
+    }
+    if (!rect_integer(args.front(), a, depth - 1, contextptr) || a < -32768 || a > 32767 ||
+        b < -32768 || b > 32767)
+      return false;
+    if (op == *at_plus)
+      result = a + b;
+    else if (op == *at_binary_minus)
+      result = a - b;
+    else if (op == *at_prod)
+      result = a * b;
+    else if (a >= 0 && b > 0 && op == *at_iquo)
+      result = a / b;
+    else if (a >= 0 && b > 0 && op == *at_irem)
+      result = a % b;
+    else
+      return false;
+    return true;
+  }
+
+  static bool rect_rows(const gen & args, const gen & index, const gen & source, int & pos,
+                        int start, int stop, GIAC_CONTEXT) {
+    if (args.type != _VECT || args.subtype != _SEQ__VECT || args._VECTptr->size() != 5 ||
+        start < 0 || start >= stop || stop > 4096 || (stop - start) % 5 || !contextptr ||
+        !contextptr->previous || !contextptr->tabptr || contextptr->parent || storcl_38 ||
+        python_compat(contextptr) || array_start(contextptr) || approx_mode(contextptr) || ctrl_c ||
+        interrupted)
+      return false;
+    const gen * counter = rect_local(index, contextptr);
+    if (!counter || counter->type != _INT_ || counter->subtype || &counter->val != &pos)
+      return false;
+    const gen * data = rect_local(source, contextptr);
+    if (!data || data->type != _VECT || data->subtype || data->_VECTptr->size() != unsigned(stop))
+      return false;
+    rect_field fields[5];
+    for (int j = 0; j < 5; ++j)
+      if (!rect_operand((*args._VECTptr)[j], index, j, pos, source, fields[j], contextptr))
+        return false;
+    const vecteur & bytes = *data->_VECTptr;
+    for (int i = 0; i < stop; ++i)
+      if (bytes[i].type != _INT_ || bytes[i].subtype || unsigned(bytes[i].val) > 255)
+        return false;
+    // Only the first cancellation can fall back. After any rectangle
+    // has been drawn the caller must not replay the sequence.
+    for (int i = start; i < stop; i += 5) {
+      control_c();
+      if (ctrl_c || interrupted)
+        return i != start;
+      pos = i + 5;
+      const gen * row = &bytes[i];
+      draw_rectangle(fields[0].value(row[0]), fields[1].value(row[1]), fields[2].value(row[2]),
+                     fields[3].value(row[3]), (unsigned short)fields[4].value(row[4]));
+    }
+    return true;
+  }
+
+  bool draw_rect_sequence(const gen & args, const gen & index, const gen & source, int & pos,
+                          int stop, GIAC_CONTEXT) {
+    return rect_rows(args, index, source, pos, pos, stop, contextptr);
+  }
+
+  // Avoid constructing a new interpreter frame for each glyph. Require
+  // a literal initial index and a pure, local bound before any writes.
+  static bool rect_nested(const gen & f, gen & result, GIAC_CONTEXT) {
+    const gen * body = rect_body(f);
+    if (!body)
+      return false;
+    const vecteur & v = *f._VECTptr;
+    const vecteur * init = rect_pair(v.front(), at_sto);
+    const vecteur * test = rect_pair(v[1], at_inferieur_strict);
+    const vecteur * inc = rect_pair(v[2], at_sto);
+    if (!init || !test || !inc || init->front().type != _INT_ || init->front().subtype)
+      return false;
+    const gen & index = init->back();
+    gen * target = rect_local(index, contextptr);
+    const vecteur * add = rect_pair(inc->front(), at_plus);
+    if (!rect_target(index, target, contextptr) || !add || add->back().type != _INT_ ||
+        add->back().subtype || add->back().val != 5 || !same_rect_index(add->front(), index) ||
+        !same_rect_index(inc->back(), index) || !same_rect_index(test->front(), index) ||
+        !test->back().is_symb_of_sommet(at_size) || test->back().subtype == _SPREAD__SYMB)
+      return false;
+    const gen & source = test->back()._SYMBptr->feuille;
+    const gen * data = rect_local(source, contextptr);
+    if (!data || data->type != _VECT || data->subtype ||
+        !rect_rows(*body, index, source, target->val, init->front().val, data->_VECTptr->size(),
+                   contextptr))
+      return false;
+    if (index._IDNTptr->quoted)
+      *index._IDNTptr->quoted |= 2;
+    ++debug_ptr(contextptr)->current_instruction;
+    result = 1;
+    return true;
+  }
+
+  // For asc(table[i]), the table can be read from an enclosing scope.
+  // Only accept a plain string and leave quoted globals to the interpreter.
+  static const gen * rect_string(const gen & value, GIAC_CONTEXT) {
+    if (value.subtype == _SPREAD__SYMB || !value.is_symb_of_sommet(at_asc))
+      return 0;
+    const vecteur * access = rect_pair(value._SYMBptr->feuille, at_at);
+    int index;
+    if (!access || !rect_integer(access->back(), index, 6, contextptr))
+      return 0;
+    for (const context * scope = contextptr; scope; scope = scope->previous) {
+      if (!scope->tabptr ||
+          (!scope->previous && scope->quoted_global_vars && !scope->quoted_global_vars->empty()))
+        return 0;
+      const gen * table = rect_local(access->front(), scope);
+      if (!table)
+        continue;
+      if (table->type != _VECT || table->subtype || unsigned(index) >= table->_VECTptr->size())
+        return 0;
+      const gen & item = (*table->_VECTptr)[index];
+      return item.type == _STRNG && !item.subtype ? &item : 0;
+    }
+    return 0;
+  }
+
+  // Mixed streams choose between a line and a filled rectangle. Resolve
+  // only the selected branch, and validate every argument before drawing.
+  static bool draw_branch(const vecteur & args, gen & result, GIAC_CONTEXT) {
+    const vecteur * test = rect_pair(args.front(), at_inferieur_strict);
+    int a, b;
+    if (!test || !draw_call(args[1]) || !draw_call(args[2]) ||
+        !rect_integer(test->front(), a, 6, contextptr) ||
+        !rect_integer(test->back(), b, 6, contextptr))
+      return false;
+    const gen & call = args[a < b ? 1 : 2];
+    const gen & f = call._SYMBptr->feuille;
+    if (f.type != _VECT || f.subtype != _SEQ__VECT || f._VECTptr->size() != 5)
+      return false;
+    int v[5];
+    for (int i = 0; i < 5; ++i) {
+      if (!rect_integer((*f._VECTptr)[i], v[i], 6, contextptr) ||
+          (i < 4 && (v[i] < -8192 || v[i] > 8192)))
+        return false;
+    }
+    if (call.is_symb_of_sommet(at_draw_line))
+      draw_line(v[0], v[1], v[2], v[3], v[4]);
+    else
+      draw_rectangle(v[0], v[1], v[2], v[3], (unsigned short)v[4]);
+    debug_ptr(contextptr)->current_instruction += 2;
+    result = 1;
+    return true;
+  }
+
+  bool eval_drawing_step(const gen & expr, gen & result, GIAC_CONTEXT) {
+    if (expr.type != _SYMB || expr.subtype == _SPREAD__SYMB || !contextptr ||
+        !contextptr->previous || !contextptr->tabptr || contextptr->parent ||
+        eval_level(contextptr) != 1 || python_compat(contextptr) || storcl_38 ||
+        array_start(contextptr) || approx_mode(contextptr))
+      return false;
+    debug_struct * dbg = debug_ptr(contextptr);
+    if (dbg->debug_mode || int(dbg->sst_at_stack.size()) >= MAX_RECURSION_LEVEL)
+      return false;
+    control_c();
+    if (ctrl_c || interrupted)
+      return false;
+    const unary_function_ptr & op = expr._SYMBptr->sommet;
+    const gen & f = expr._SYMBptr->feuille;
+    if (op == *at_for)
+      return rect_nested(f, result, contextptr);
+    if (f.type != _VECT || (f.subtype != _SEQ__VECT && !(op == *at_ifte && !f.subtype)))
+      return false;
+    const vecteur & args = *f._VECTptr;
+    int a, b;
+    if (op == *at_ifte && args.size() == 3) {
+      if (args.back().type != _INT_)
+        return draw_branch(args, result, contextptr);
+      const vecteur * eq = rect_pair(args.front(), at_same);
+      if (!eq || !rect_integer(eq->front(), a, 6, contextptr) ||
+          !rect_integer(eq->back(), b, 6, contextptr) || a == b)
+        return false;
+      increment_instruction(args[1], dbg);
+      ++dbg->current_instruction;
+      result = args.back();
+      return true;
+    }
+    if (args.size() != 2)
+      return false;
+    if (op == *at_inferieur_strict) {
+      if (!rect_integer(args.front(), a, 6, contextptr) ||
+          !rect_integer(args.back(), b, 6, contextptr))
+        return false;
+      result = int(a < b);
+      result.subtype = _INT_BOOLEAN;
+      return true;
+    }
+    if (op == *at_sto) {
+      gen * target = rect_local(args.back(), contextptr);
+      if (target && target->type == _VECT) {
+        const gen * text = rect_string(args.front(), contextptr);
+        if (!text)
+          return false;
+        result = sto(_asc(*text, contextptr), args.back(), false, contextptr);
+      } else {
+        if (!rect_target(args.back(), target, contextptr) ||
+            !rect_integer(args.front(), a, 6, contextptr))
+          return false;
+        rect_assign(args.back(), target->val, a);
+        result = a;
+      }
+      return true;
+    }
+    if (op == *at_increment) {
+      gen * target = rect_local(args.front(), contextptr);
+      if (!target || target->type != _INT_ || target->subtype || target->val < -32768 ||
+          target->val > 32767 || !rect_integer(args.back(), b, 6, contextptr) || b < -32768 ||
+          b > 32767)
+        return false;
+      target->val += b;
+      result = target->val;
+      return true;
+    }
+    return false;
   }
 
   void draw_line(int x1, int y1, int x2, int y2, int color) {
@@ -6233,46 +6675,39 @@ int step_param(const gen & f, const gen & g, const gen & t, gen & tmin, gen & tm
   static define_unary_function_eval(__set_pixel, &_set_pixel, _set_pixel_s);
   define_unary_function_ptr5(at_set_pixel, alias_at_set_pixel, &__set_pixel, 0, true);
 
-  gen draw_line_or_rectangle(const gen & a_, GIAC_CONTEXT, int rect) {
-    gen a(a_);
+  gen draw_line_or_rectangle(const gen & a, GIAC_CONTEXT, int rect) {
     if (a.type == _STRNG && a.subtype == -1)
       return a;
     if (a.type != _VECT || a._VECTptr->size() < 2)
       return gentypeerr(contextptr);
     const vecteur & v = *a._VECTptr;
-    size_t vs = v.size();
-    if (vs >= 4) {
-      gen x0 = v.front();
-      gen y0 = v[1];
-      gen x1 = v[2];
-      gen y1 = v[3];
-      if (x0.type == _DOUBLE_)
-        x0 = int(x0._DOUBLE_val + .5);
-      if (y0.type == _DOUBLE_)
-        y0 = int(y0._DOUBLE_val + .5);
-      if (x1.type == _DOUBLE_)
-        x1 = int(x1._DOUBLE_val + .5);
-      if (y1.type == _DOUBLE_)
-        y1 = int(y1._DOUBLE_val + .5);
-      if (x0.type == _INT_ && y0.type == _INT_ && x1.type == _INT_ && y1.type == _INT_) {
-        if (rect) {
-          int attr = vs == 4 ? 0 : remove_at_display(v[4]).val;
-          if (rect == 2 || (attr & 0x40000000))
-            draw_rectangle(x0.val, y0.val, x1.val, y1.val, attr & 0xffff);
-          else {
-            draw_line(x0.val, y0.val, x0.val + x1.val, y0.val, attr & 0xffff);
-            draw_line(x0.val + x1.val, y0.val, x0.val + x1.val, y0.val + y1.val, attr & 0xffff);
-            draw_line(x0.val + x1.val, y0.val + y1.val, x0.val, y0.val + y1.val, attr & 0xffff);
-            draw_line(x0.val, y0.val, x0.val, y0.val + y1.val, attr & 0xffff);
-          }
-        } else
-          draw_line(x0.val, y0.val, x1.val, y1.val, vs == 4 ? 0 : remove_at_display(v[4]).val);
-        return 1;
-      }
+    if (v.size() < 4)
+      return gensizeerr(contextptr);
+    int xy[4];
+    for (int i = 0; i < 4; ++i) {
+      if (v[i].type == _INT_)
+        xy[i] = v[i].val;
+      else if (v[i].type == _DOUBLE_)
+        xy[i] = int(v[i]._DOUBLE_val + .5);
+      else
+        return gensizeerr(contextptr);
     }
-    return gensizeerr(contextptr);
-    //static gen PIXEL(identificateur("PIXON_P"));
-    //return _of(makesequence(PIXEL,a_),contextptr);
+    const int x = xy[0], y = xy[1], w = xy[2], h = xy[3];
+    int attr = 0;
+    if (v.size() > 4)
+      attr = v[4].type == _INT_ ? v[4].val : remove_at_display(v[4]).val;
+    if (!rect)
+      draw_line(x, y, w, h, attr);
+    else if (rect == 2 || (attr & 0x40000000))
+      draw_rectangle(x, y, w, h, attr & 0xffff);
+    else {
+      const int ink = attr & 0xffff;
+      draw_line(x, y, x + w, y, ink);
+      draw_line(x + w, y, x + w, y + h, ink);
+      draw_line(x + w, y + h, x, y + h, ink);
+      draw_line(x, y, x, y + h, ink);
+    }
+    return 1;
   }
   gen _draw_line(const gen & a_, GIAC_CONTEXT) {
     return draw_line_or_rectangle(a_, contextptr, 0);
@@ -6568,45 +7003,39 @@ int step_param(const gen & f, const gen & g, const gen & t, gen & tmin, gen & tm
     PrintXY(x, y, nmsg, mode, color);
   }
 
+  static bool draw_integer(const gen & value, int & out) {
+    if (value.type == _INT_) {
+      out = value.val;
+      return true;
+    }
+    gen converted(value);
+    if (!is_integral(converted))
+      return false;
+    out = converted.val;
+    return true;
+  }
+
   gen _draw_string(const gen & a, GIAC_CONTEXT) {
     if (a.type == _STRNG && a.subtype == -1)
       return a;
     if (a.type != _VECT)
       return gensizeerr(contextptr);
-    vecteur v(*a._VECTptr);
+    const vecteur & v = *a._VECTptr;
     if (v.size() < 3 || v.size() > 5)
       return gendimerr(contextptr);
-    if (v[2].type == _STRNG) {
-      gen g = v[2];
-      v[2] = v[1];
-      v[1] = v[0];
-      v[0] = g;
-    }
-    if (v[0].type != _STRNG || !is_integral(v[1]) || !is_integral(v[2]))
+    // Both (text,x,y) and (x,y,text) use the original string buffer.
+    const int coord = v[2].type == _STRNG ? 0 : 1;
+    const gen & s = v[coord ? 0 : 2];
+    int x, y, c = _BLACK, bg = _WHITE;
+    if (s.type != _STRNG || !draw_integer(v[coord], x) || !draw_integer(v[coord + 1], y) ||
+        (v.size() >= 4 && !draw_integer(v[3], c)) || (v.size() == 5 && !draw_integer(v[4], bg)))
       return gensizeerr(contextptr);
-    gen s = v[0];
-    int x = v[1].val, y = v[2].val, c = _BLACK, bg = _WHITE;
-    if (v.size() >= 4) {
-      if (!is_integral(v[3]))
-        return gensizeerr(contextptr);
-      c = v[3].val;
-      if (v.size() == 5) {
-        if (!is_integral(v[4]))
-          return gensizeerr(contextptr);
-        bg = v[4].val;
-      }
-    }
     if (!freeze) {
       Bdisp_AllClr_VRAM();
       freeze = true;
     }
-#if 0
-    y-=24;
-    PrintMiniMini((int*)&x, (int*)&y, (unsigned char *)s._STRNGptr->c_str(), 0, c, 0);
-#else
     y -= 24;
     PrintMini(&x, &y, (unsigned char *)s._STRNGptr->c_str(), 0, 0xFFFFFFFF, 0, 0, c, bg, 1, 0);
-#endif
     return 1;
   }
   static const char _draw_string_s[] = "draw_string";

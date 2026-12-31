@@ -2554,8 +2554,11 @@ const int rand_max2 = RAND_MAX;
     }
     return !is_undef(res);
   }
-  inline bool for_test(const gen & test, gen & testf, int eval_lev, context * contextptr) {
-    // ck_is_one( (testf=test.eval(eval_lev,newcontextptr).evalf(1,newcontextptr)) )
+  inline bool for_test(const gen & test, gen & testf, int eval_lev, context * contextptr,
+                       bool drawing) {
+    if (drawing && test.is_symb_of_sommet(at_inferieur_strict) &&
+        eval_drawing_step(test, testf, contextptr))
+      return testf.val != 0;
     if (!test.in_eval(eval_lev, testf, contextptr))
       testf = test;
     //testf=test.eval(eval_lev,contextptr);
@@ -2752,8 +2755,23 @@ const int rand_max2 = RAND_MAX;
           it = cur->tabptr->find(index._IDNTptr->id_name);
           itend = cur->tabptr->end();
         }
-        // compute idx
-        if (it != itend && it->second.type == _INT_ && (stop - it->second.val) / step >= 5) {
+        // Packed rectangles have a pure bound and a fixed stride. Check
+        // them before the general loop threshold so small glyphs benefit too.
+        const bool integer_index = it != itend && it->second.type == _INT_;
+        const gen & inc = increment._SYMBptr->feuille;
+        if (integer_index && step == 5 && eval_lev == 1 && forprog.size() == 1 &&
+            itbeg->subtype != _SPREAD__SYMB && itbeg->is_symb_of_sommet(at_fill_rect) &&
+            test.is_symb_of_sommet(at_inferieur_strict) && test.subtype != _SPREAD__SYMB &&
+            stopg.is_symb_of_sommet(at_size) && stopg.subtype != _SPREAD__SYMB &&
+            increment.is_symb_of_sommet(at_increment) && increment.subtype != _SPREAD__SYMB &&
+            inc.type == _VECT && inc._VECTptr->size() == 2 &&
+            inc._VECTptr->back().type == _INT_ && !inc._VECTptr->back().subtype &&
+            draw_rect_sequence(itbeg->_SYMBptr->feuille, index, stopg._SYMBptr->feuille,
+                               it->second.val, stop, newcontextptr)) {
+          // Use the usual exit path for debugger accounting and interrupts.
+          idx = &it->second.val;
+          res = 1;
+        } else if (integer_index && step && (stop - it->second.val) / step >= 5) {
           idx = &it->second.val;
           // adjust stop for a loop with condition *idx!=stop
           int niter = -1;
@@ -2794,6 +2812,8 @@ const int rand_max2 = RAND_MAX;
         }
       }
       bool oneiter = idx && (itend - itbeg == 1) && !dbgptr->debug_mode;
+      const bool drawing = eval_lev == 1 && !for_in && !dbgptr->debug_mode &&
+                           (!idx || *idx != stop) && is_drawing_loop(forprog);
       if (oneiter) {
         for (; !interrupted && *idx != stop; *idx += step) {
 #ifdef SMARTPTR64
@@ -2801,7 +2821,8 @@ const int rand_max2 = RAND_MAX;
 #else
       oldres = res;
 #endif
-          if (!itbeg->in_eval(eval_lev, res, newcontextptr))
+          if (!(drawing && eval_drawing_step(*itbeg, res, newcontextptr)) &&
+              !itbeg->in_eval(eval_lev, res, newcontextptr))
             res = *itbeg;
           if (res.type != _SYMB)
             continue;
@@ -2827,7 +2848,7 @@ const int rand_max2 = RAND_MAX;
              idx ? *idx != stop
                  : ((for_in && test.val)
                         ? set_for_in(counter, for_in, for_in_v, for_in_s, index_name, newcontextptr)
-                        : for_test(test, testf, eval_lev, newcontextptr));
+                        : for_test(test, testf, eval_lev, newcontextptr, drawing));
              ++counter,
              idx ? * idx += step
                  : ((test.val && increment.type) ? increment.eval(eval_lev, newcontextptr).val : 0)
@@ -2856,8 +2877,8 @@ const int rand_max2 = RAND_MAX;
               }
             }
             if (!findlabel) {
-              // res=it->eval(eval_lev,newcontextptr);
-              if (!it->in_eval(eval_lev, res, newcontextptr))
+              if (!(drawing && eval_drawing_step(*it, res, newcontextptr)) &&
+                  !it->in_eval(eval_lev, res, newcontextptr))
                 res = *it;
               if (res.type <= _POLY)
                 continue;
@@ -4596,13 +4617,13 @@ const int rand_max2 = RAND_MAX;
     if (args.type == _STRNG && args.subtype == -1)
       return args;
     if (args.type == _STRNG) {
-      int l = int(args._STRNGptr->size());
-      vecteur v(l);
-      for (int i = 0; i < l; ++i)
-        v[i] = int((unsigned char)((*args._STRNGptr)[i]));
-      if (abs_calc_mode(contextptr) == 38)
-        return gen(v, _LIST__VECT);
-      return v;
+      const string & text = *args._STRNGptr;
+      const unsigned char * data = (const unsigned char *)text.c_str();
+      // New vector entries are plain integer zeroes.
+      vecteur v(text.size());
+      for (iterateur it = v.begin(), end = v.end(); it != end; ++it)
+        it->val = *data++;
+      return gen(take_vector(v), abs_calc_mode(contextptr) == 38 ? _LIST__VECT : 0);
     }
     if (args.type == _VECT) {
       if ((args._VECTptr->size() != 2) || (args._VECTptr->front().type != _STRNG) ||

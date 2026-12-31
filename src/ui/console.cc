@@ -926,18 +926,23 @@ int run_session(int start = 0) {
   Edit_Line[0] = 0;
   if (v.empty())
     return 0;
-  //Console_Init();
   for (int i = 0; i < v.size(); ++i) {
-    Console_Output((const unsigned char *)v[i].c_str());
-    //int j=Last_Line;
+    const string & input = v[i];
+    Console_Output((const unsigned char *)input.c_str());
     Console_NewLine(LINE_TYPE_INPUT, 1);
-    Console_Disp();
-    Bdisp_PutDisp_DD();
-    // Line[j].type=LINE_TYPE_INPUT;
-    run(v[i].c_str(), 6); /* show logo and graph but not eqw */
-    // j=Last_Line;
+    // Keep every command in history. Long, silent Xcas data assignments
+    // need only occasional progress frames, not a full repaint per chunk.
+    const size_t n = input.size();
+    const bool silent =
+        !xcas_python_eval && n > COL_DISP_MAX && input[n - 2] == ':' && input[n - 1] == ';' &&
+        (input[n - 3] == ']' || (input[n - 3] == ')' && input[n - 4] == ']'));
+    const giac::debug_struct * debug = giac::debug_ptr(contextptr);
+    if (!silent || !(i & 7) || i + 1 == v.size() || !debug || debug->debug_mode) {
+      Console_Disp();
+      Bdisp_PutDisp_DD();
+    }
+    run(input.c_str(), 6); /* show logo and graph but not eqw */
     Console_NewLine(LINE_TYPE_OUTPUT, 1);
-    // Line[j].type=LINE_TYPE_OUTPUT;
   }
   int cl = Current_Line;
   Cursor.y += (Start_Line - savestartline);
@@ -1279,19 +1284,20 @@ int Console_GetActualPos(const unsigned char * str, int disp_pos) {
 */
 
 int Console_GetDispLen(const unsigned char * str) {
-  int i, len;
-
-  for (i = len = 0; str[i] != '\0'; len++) {
-    if (is_wchar(str[i])) {
-      if (!str[i + 1])
+  // Session data is predominantly ASCII. Check lead bytes only for
+  // characters outside the printable range, preserving two-byte columns.
+  const unsigned char * p = str;
+  int extra = 0;
+  while (*p) {
+    const unsigned char c = *p++;
+    if (c >= 0x7f && is_wchar(c)) {
+      if (!*p)
         return CONSOLE_ARG_ERR;
-      i += 2;
-    } else {
-      i++;
+      ++p;
+      ++extra;
     }
   }
-
-  return len;
+  return int(p - str) - extra;
 }
 
 /*
@@ -1477,56 +1483,55 @@ int Console_MoveCursor(int direction) {
   return CONSOLE_SUCCEEDED;
 }
 
-/*
-  The following function is used for input.
-  String input to the cursor, the cursor will automatically move.
-*/
-
-int Console_Input(const unsigned char * str) {
+static int console_insert_text(const unsigned char * str, bool output) {
   console_changed = 1;
-  int old_len, i, return_val;
-
-  if (!Line[Current_Line].readonly) {
-    old_len = Line[Current_Line].disp_len;
-    return_val = Console_InsStr(Edit_Line, str, Current_Col);
-    if (return_val != CONSOLE_SUCCEEDED)
-      return return_val;
-    if ((Line[Current_Line].disp_len = Console_GetDispLen(Edit_Line)) == CONSOLE_ARG_ERR)
-      return CONSOLE_ARG_ERR;
-    for (i = 0; i < Line[Current_Line].disp_len - old_len; i++) {
-      Console_MoveCursor(CURSOR_RIGHT);
-    }
-    return CONSOLE_SUCCEEDED;
-  } else {
+  console_line & row = Line[Current_Line];
+  if (row.readonly)
     return CONSOLE_ARG_ERR;
+  const int previous = row.disp_len;
+  // When loading a complete ASCII row, its byte count is also its
+  // display width. Keep editing and wide characters on the usual path.
+  size_t n = 0;
+  if (!previous && !Cursor.x && !row.start_col && !*Edit_Line && str != Edit_Line) {
+    while (n < EDIT_LINE_MAX && str[n] >= 0x20 && str[n] < 0x7f)
+      ++n;
   }
+  if (n && n < EDIT_LINE_MAX && !str[n]) {
+    memmove(Edit_Line, str, n + 1);
+    row.disp_len = n;
+  } else {
+    const int result = Console_InsStr(Edit_Line, str, Current_Col);
+    if (result != CONSOLE_SUCCEEDED)
+      return result;
+    row.disp_len = Console_GetDispLen(Edit_Line);
+    if (row.disp_len == CONSOLE_ARG_ERR)
+      return CONSOLE_ARG_ERR;
+  }
+  if (output)
+    row.type = LINE_TYPE_OUTPUT;
+
+  // XW loading and session replay insert entire lines at column zero.
+  // CURSOR_RIGHT scrolls by one third of the visible width each time
+  // another column would overflow. Count display columns, not bytes.
+  if (!previous && !Cursor.x && !row.start_col) {
+    const int shift = COL_DISP_MAX / 3;
+    const int extra = row.disp_len - COL_DISP_MAX;
+    if (extra > 0)
+      row.start_col = ((extra + shift - 1) / shift) * shift;
+    Cursor.x = row.disp_len - row.start_col;
+  } else {
+    for (int i = previous; i < row.disp_len; ++i)
+      Console_MoveCursor(CURSOR_RIGHT);
+  }
+  return CONSOLE_SUCCEEDED;
 }
 
-/*
-  The following functions are used to output the string to the current line.
-*/
+int Console_Input(const unsigned char * str) {
+  return console_insert_text(str, false);
+}
 
 int Console_Output(const unsigned char * str) {
-  console_changed = 1;
-  int return_val, old_len, i;
-
-  if (!Line[Current_Line].readonly) {
-    old_len = Line[Current_Line].disp_len;
-
-    return_val = Console_InsStr(Edit_Line, str, Current_Col);
-    if (return_val != CONSOLE_SUCCEEDED)
-      return return_val;
-    if ((Line[Current_Line].disp_len = Console_GetDispLen(Edit_Line)) == CONSOLE_ARG_ERR)
-      return CONSOLE_ARG_ERR;
-    Line[Current_Line].type = LINE_TYPE_OUTPUT;
-
-    for (i = 0; i < Line[Current_Line].disp_len - old_len; i++) {
-      Console_MoveCursor(CURSOR_RIGHT);
-    }
-    return CONSOLE_SUCCEEDED;
-  } else {
-    return CONSOLE_ARG_ERR;
-  }
+  return console_insert_text(str, true);
 }
 
 void dConsolePut(const char * S) {

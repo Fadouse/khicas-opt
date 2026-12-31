@@ -713,8 +713,23 @@ int confirm(const char * msg1,const char * msg2,bool acexit=false);
       /* if (l && ( (s[l-1]==';') || (s[l-1]==':')))
 	 l--; */
       string ss;
-      ss.reserve(s.size()*1.1);
       for (int i=0;i<l;++i){
+        // Copy unchanged ASCII runs at once. Keep the original offsets for
+        // escapes, ranges, comments and multibyte operator substitutions.
+        const int begin = i;
+        while (i < l && (unsigned char)s[i] < 0x80 && s[i] != '\\' &&
+               s[i] != '.' && s[i] != '#')
+          ++i;
+        if (!begin && i == l) {
+          ss.swap(s);
+          break;
+        }
+        if (!begin)
+          ss.reserve(s.size()*1.1);
+        if (i > begin)
+          ss.append(s.c_str() + begin, i - begin);
+        if (i == l)
+          break;
 	if (s[i]=='\\' && s[i+1]=='\n'){
 	  ++i;
 	  continue;

@@ -354,6 +354,10 @@ extern unary_function_eval __input;
   extern "C" void console_freeze();
   extern "C" void sync_screen();
   void draw_rectangle(int x, int y, int width, int height, unsigned short color);
+  bool is_drawing_loop(const vecteur & program);
+  bool eval_drawing_step(const gen & expr, gen & result, GIAC_CONTEXT);
+  bool draw_rect_sequence(const gen & args, const gen & index, const gen & source,
+                          int & pos, int stop, GIAC_CONTEXT);
   void draw_polygon(std::vector<std::vector<int>> & v1, int color);
   void draw_filled_polygon(std::vector<std::vector<int>> & L, int xmin, int xmax, int ymin,
                            int ymax, int color);

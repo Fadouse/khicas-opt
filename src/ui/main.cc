@@ -2752,12 +2752,8 @@ void do_run(const char * s, gen & g, gen & ge) {
     char c = s[i];
     if (c == 0x1e || c == char(0x9c))
       buf[i] = '\n';
-    else {
-      if (c == 0x0d)
-        buf[i] = ' ';
-      else
-        buf[i] = c;
-    }
+    else if (c == 0x0d)
+      buf[i] = ' ';
   }
   g = gen(buf, contextptr);
   //Console_Output(g.print(contextptr).c_str()); return ;

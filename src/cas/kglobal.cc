@@ -3110,40 +3110,21 @@ static void newlinestobr(string & s, const string & add) {
   // elif ...: -> elif ... then [nothing in stack]
   // try: ... except: ...
   std::string python2xcas(const std::string & s_orig, GIAC_CONTEXT) {
-    if (xcas_mode(contextptr) > 0 && abs_calc_mode(contextptr) != 38)
+    if (s_orig.empty() || (xcas_mode(contextptr) > 0 && abs_calc_mode(contextptr) != 38))
       return s_orig;
-    // quick check for python-like syntax: search line ending with :
     int first = 0, sss = s_orig.size();
-    first = s_orig.find("maple_mode");
-    if (first >= 0 && first < sss)
-      return s_orig;
-    first = s_orig.find("xcas_mode");
-    if (first >= 0 && first < sss)
-      return s_orig;
-    first = s_orig.find('\n');
-    if (first < 0 || first >= sss) {
-      first = s_orig.find('\''); // derivative or Python string delimiter?
-      if (first >= 0 && first < sss) {
-        if (first == sss - 1 || s_orig[first + 1] == '\'') // '' is a second derivative
-          return s_orig;
-        first = s_orig.find('\'', first + 1); // FIXME USTL?
-        if (first < 0 || first >= sss)
-          return s_orig;
-      }
-    }
     bool pythoncompat = python_compat(contextptr);
     bool pythonmode = false;
-    first = 0;
     if (sss > 19 && s_orig.substr(first, 17) == "add_autosimplify(")
       first += 17;
     if (s_orig[first] == '/')
       return s_orig;
-    //if (sss>first+2 && s_orig[first]=='@' && s_orig[first+1]!='@') return s_orig.substr(first+1,sss-first-1);
     if (sss > first + 2 && s_orig.substr(first, 2) == "@@") {
       pythonmode = true;
       pythoncompat = true;
     }
-    if (s_orig[first] == '#' || (s_orig[first] == '_' && !isalpha(s_orig[first + 1])) ||
+    if (s_orig[first] == '#' ||
+        (s_orig[first] == '_' && (first + 1 == sss || !isalpha((unsigned char)s_orig[first + 1]))) ||
         s_orig.substr(first, 4) == "from" || s_orig.substr(first, 7) == "import " ||
         s_orig.substr(first, 4) == "def ") {
       pythonmode = true;
@@ -3163,54 +3144,49 @@ static void newlinestobr(string & s, const string & add) {
       if (pos >= 0 && pos < sss - 1 && s_orig[pos + 1] != ';')
         pythonmode = true;
     }
-    for (first = 0; !pythonmode && first < sss;) {
-      int pos = s_orig.find(":]");
-      if (pos >= 0 && pos < sss) {
-        pythonmode = true;
-        break;
-      }
-      pos = s_orig.find("[:");
-      if (pos >= 0 && pos < sss) {
-        pythonmode = true;
-        break;
-      }
-      pos = s_orig.find(",:");
-      if (pos >= 0 && pos < sss) {
-        pythonmode = true;
-        break;
-      }
-      pos = s_orig.find(":,");
-      if (pos >= 0 && pos < sss) {
-        pythonmode = true;
-        break;
-      }
-      pos = s_orig.find('#', 0);
-      if (pos < 0 || pos >= sss) {
-        first = s_orig.find(':', first); // FIXME USTL?
-        if (first < 0 || first >= sss) {
-          return s_orig; // not Python like
-        }
-      }
-      pos = s_orig.find("lambda");
-      if (pos >= 0 && pos < sss)
-        break;
-      int endl = s_orig.find('\n', first);
-      if (endl < 0 || endl >= sss)
-        endl = sss;
-      ++first;
-      if (first < endl && (s_orig[first] == ';' || s_orig[first] == '='))
-        continue; // ignore :;
-      // search for line finishing with : (or with # comment)
-      for (; first < endl; ++first) {
-        char ch = s_orig[first];
-        if (ch != ' ') {
-          if (ch == '#')
-            first = endl;
+    // Scan the line once for slices, comments and trailing colons. A
+    // colon inside encoded drawing data is common and usually ordinary.
+    if (!pythonmode && sss) {
+      bool convert = false, colon = false, lambda = false;
+      const char * p = s_orig.c_str();
+      for (int i = 0; i < sss; ++i) {
+        if (p[i] == '#')
+          convert = true;
+        if (p[i] == 'l' && sss - i >= 6 && !memcmp(p + i, "lambda", 6))
+          lambda = true;
+        if (p[i] != ':')
+          continue;
+        colon = true;
+        if ((i && (p[i - 1] == '[' || p[i - 1] == ',')) ||
+            (i + 1 < sss && (p[i + 1] == ']' || p[i + 1] == ','))) {
+          pythonmode = true;
           break;
         }
+        while (i + 1 < sss && p[i + 1] == ' ')
+          ++i;
+        if (i + 1 == sss || p[i + 1] == '\n')
+          convert = true;
       }
-      if (first == endl)
-        break;
+      if (!pythonmode && !convert && !(colon && lambda))
+        return s_orig;
+    }
+    // These exceptions matter only if translation is still possible.
+    first = s_orig.find("maple_mode");
+    if (first >= 0 && first < sss)
+      return s_orig;
+    first = s_orig.find("xcas_mode");
+    if (first >= 0 && first < sss)
+      return s_orig;
+    first = s_orig.find('\n');
+    if (first < 0 || first >= sss) {
+      first = s_orig.find('\''); // derivative or Python string delimiter?
+      if (first >= 0 && first < sss) {
+        if (first == sss - 1 || s_orig[first + 1] == '\'') // '' is a second derivative
+          return s_orig;
+        first = s_orig.find('\'', first + 1); // FIXME USTL?
+        if (first < 0 || first >= sss)
+          return s_orig;
+      }
     }
     // probably Python-like
     string res;
